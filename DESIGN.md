@@ -1,0 +1,192 @@
+# Design notes: the author tool (level a)
+
+This explains the choices behind the author pages and the author API, and what each test file checks. The smaller assumptions are listed in `ASSUMPTIONS.md`, and how to run the tests is in `TESTING.md`.
+
+**Context.** SimLab's student side existed. Level (a) asks for a way to write challenges on the existing simulations, and the task says the review looks at "how you design problems around a simulation, and how you grade the answers". Two facts shaped almost every decision:
+
+1. **PhET sims are black boxes.** The page can't read or set them, so a question's written set-up steps and its answer key carry all the weight.
+2. **Level (b) comes next.** AI-generated challenges must be checked and then reviewed by an author before students see them. So the validation, the checks and the editor are built once here and reused there.
+
+---
+
+## The shape of it
+
+```
+AUTHOR (new)                                   STUDENT (starter, unchanged)
+/author  /author/new  /author/:id/edit         /challenges/:id
+  AuthorList, AddChallenge                       ChallengePage, QuestionCard
+        │ Save                                         │ Submit
+        ▼                                              ▼
+/api/author/challenges/  (new)                 /api/questions/:id/attempts/
+  ChallengeWriteSerializer → 400 errors          grade() (next step)
+  save_challenge()  → one transaction
+  check_challenge() → warnings
+        │                                              │
+        └──────────────► Postgres ◄────────────────────┘
+                 Challenge ──< Question ──< Attempt
+```
+
+---
+
+## Data model: as few changes as possible
+
+| Change | Why |
+|---|---|
+| New `Question.choice_feedback` (a JSON list, one text per option) | Feedback for a choice question is most useful when it targets the misconception behind the option the student picked ("a heavier bob gets a bigger pull, but…"). A single feedback text can't do that. |
+| New `Question.measured_with` (optional) | Names the sim card's tool or readout a measurement uses, so the save checks can confirm the sim actually has it. |
+| A text question's `answer` holds a **list** of reference answers | Gives the grader more than one accepted wording to compare against. `answer` was already a JSON field, so no migration was needed. |
+| `rubric` **stays a text field**, one criterion per line | Converting it to JSON would fail on the existing placeholder text. One line per criterion is simple to edit and to split. |
+| `sim_setup` is **reused for PhET questions** | It already exists. For PhET it isn't sent to the sim; instead it's the structured version of the set-up, which the checks compare against the sim card and the editor turns into prose. |
+
+There's one migration (`0003`). Everything else uses the starter's columns.
+
+---
+
+## Backend
+
+**A separate author API.** The author API (`/api/author/challenges/`) is kept apart from the student endpoints, because author responses include the answer keys and student responses must never do so. The starter's `views.py` and `serializers.py` are untouched.
+
+**Three files, three jobs:**
+
+| File | Job | Why on its own |
+|---|---|---|
+| `author_serializers.py` | Validation only: what is allowed in | One serializer serves both POST and PUT, and level (b)'s generator can push its output through the same rules. |
+| `authoring.py` | `save_challenge()`: all the writes | Writes are kept in one small function, which is easy to read and to wrap in a transaction. |
+| `checks.py` | `check_challenge()`: non-blocking warnings | Pure logic with no database access, so level (b) can run it on a generated challenge before anything is saved. |
+
+**Validation by answer type.** Each type (`numeric`, `choice`, `text`) has one small function that checks its key and returns the full set of key fields: the active ones cleaned, the inactive ones empty. A question switched from numeric to choice therefore can't keep an old tolerance lying around.
+
+**Errors versus warnings.**
+- **Errors** are things that make a question unusable or ungradeable: a missing prompt, a non-numeric key, no correct option. They return a 400 and nothing is written.
+- **Warnings** are judgement calls: a value outside the sim card's range, a tolerance under 1%, a wrong option without feedback, an answer that appears in text students can see. The author may know better, and sim cards are incomplete, so warnings never block a save.
+- **All checks are plain code, with no LLM call.** Saving stays instant, free and predictable.
+
+**Edits update in place.** On PUT, questions with an id are updated, new ones are created, and missing ones are deleted. The obvious shortcut, deleting every question and recreating them, would also delete every student attempt, because `Attempt` cascades from `Question`. The whole save runs in one `transaction.atomic()`, so a failure leaves nothing half written.
+
+**Security, without logins.** There are no users in the starter, so everything else was done:
+- **Keys only on author endpoints,** with a test proving the student view never contains them.
+- **No mass assignment:** fields are listed explicitly. A client can't set `status`, `order`, `error` or a question's challenge. The server sets `status` to ready, and `order` comes from list position.
+- **Ownership:** a question id must belong to the challenge being edited. The lookup is scoped to that challenge, so one challenge can never overwrite another's questions.
+- **Size caps** on every field and list.
+- **ORM only,** and errors are DRF field errors, never raw exception text.
+- **Throttling:** the author views are limited to 120 requests a minute.
+- **One switch for logins later:** `AUTHOR_PERMISSIONS`, currently `AllowAny`.
+
+**Plain `APIView`, like the starter.** No ViewSets, routers or extra packages. That keeps every line explainable, and counts come from SQL (`annotate(Count(...))`), not Python loops.
+
+---
+
+## Frontend
+
+**One editor for create and edit.** `/author/new` and `/author/:id/edit` are the same page. Level (b) needs an author to review and fix a generated challenge, and that is exactly the edit page, so it's built once. `/author` lists every challenge with its question and attempt counts, plus Preview, Edit and Delete.
+
+**The sim sits next to the form.** The layout mirrors the student page: the form on the left, and on the right a live, collapsible copy of the simulation and its sim card. Authors write against the sim card's controls, readouts and tools, and need the hidden physics model to work out answer keys. So the card is shown in full, with the physics model marked "authors only".
+
+**State: one reducer, and a form shaped for editing.**
+- **One `useReducer`.** The whole form is one object, and every edit is a named action (`add_question`, `move_question`, `update_question`, `saved`, …), so state only changes in one place.
+- **Pure converters.** The form is shaped for the UI, not the API, and two pure functions in `authoring/form.js` translate between them: `toPayload` (form → API) and `fromAuthorChallenge` (API → form). They are the most tested code in the frontend.
+- **Every question keeps all three answer keys,** so switching the type and back never loses what was typed.
+- **Numbers stay as typed text** until `toPayload` converts them. An input showing "1." doesn't jump to "1".
+- **Choice options keep text and feedback together,** and the correct option is remembered by the option itself rather than its position. Deleting option 1 can't quietly make a different option correct.
+- **React keys are generated ids, never list positions,** so reordering questions keeps each one's typed text with it.
+
+**Checks on Save, shown where the problem is.**
+- **Checks run only when Save is pressed** (`authoring/validate.js`), never while typing, so an author isn't nagged mid-sentence.
+- **The same rules as the server,** mostly with the same wording, so a mistake is caught without a round trip.
+- **Where problems show:**
+  - Each bad input is outlined with its message.
+  - Each question shows an error count.
+  - A dialog lists every problem, grouped by question. Clicking one jumps to that field.
+  - Server errors and post-save warnings use the same dialog, with server field names mapped to the matching inputs.
+
+**Never lose the author's work.**
+- **A failed save changes nothing** (no network, server down): the form stays exactly as it was, with an alert.
+- **After the first save,** the page moves to the edit address and stores the new question ids, so the next Save updates instead of creating a duplicate.
+- **Removing a question that students have answered** asks first, and only takes effect on Save.
+- **Deleting a challenge** states how many questions and student attempts go with it.
+
+**Small helpers for authors.**
+- **"Write steps from values"** turns the set-up rows into readable steps using the sim card's labels and units ("Set Length 1 to 0.5 m. Set Gravity to Planet X.").
+- **`/author/new?sample=1`** opens a complete example challenge, "Gravity on Planet X".
+
+**Plain MUI with the default theme; no new packages and no form library.** The form is small enough that one reducer is clearer than a library's conventions, and every file stays short enough to explain.
+
+---
+
+## Tests: what each file checks
+
+The tests are spread across three levels: **48 backend, 65 frontend unit and 8 end-to-end**.
+
+### Backend (`docker compose exec api python manage.py test challenges`)
+
+**`challenges/tests.py`:** the starter's 11 tests for the student API. They still pass, which shows the student side wasn't broken.
+
+**`challenges/tests_author.py`:** the author API, 33 tests.
+
+| Group | What it proves |
+|---|---|
+| Create | A valid challenge saves with questions in order, `status` "ready", and the inactive answer fields empty. A client-sent `status` or `order` is ignored. |
+| Validation | Each rule gives a 400 under the right question and field, and nothing is saved. Covered: a choice index out of range or given as `true`, a non-numeric answer, tolerance 0, a text question with no rubric, one option, blank set-up steps, an unknown simulation, a nested `sim_setup`, a question id sent on create. |
+| Update | **An edit keeps the question ids and the students' attempts.** A question left out is deleted, a new one is created, a question id from another challenge is rejected (and that challenge is unchanged), duplicate ids are rejected, and PUT can't set `status` either. |
+| Read | **The author view has the answer keys and the student view has none of them.** The list counts questions and attempts correctly. |
+| Delete | Deleting removes the questions and attempts; an unknown id gives 404. |
+| Warnings | A clean challenge gives no warnings, and each rule fires when it should: friction given a number, a length above the maximum, an unknown control or tool, set-up steps that don't mention a value, an answer leaked into student text (also written as "0.50" for 0.5), a tolerance that is too loose or too tight, a single rubric criterion, a wrong option without feedback. PUT returns warnings too. |
+
+**`challenges/tests_cleanup.py`:** the `cleanup_test_data` command, 4 tests.
+- Without `--yes` it deletes nothing.
+- By default it deletes only `[e2e]` challenges, with their questions and attempts, and keeps a real challenge with a similar title.
+- `--all-authored` keeps only the seeded example and all 5 sims.
+- It reports when there is nothing to delete.
+
+### Frontend unit tests (`npm test` in `frontend/`)
+
+These use Node's built-in test runner, so no test packages were added. They test the pure logic that the editor is built on.
+
+**`tests/form.test.js`:** converting between the form and the API.
+- `toPayload` on the sample gives exactly the agreed API payload, compared with a saved fixture (`tests/sample-payload.json`).
+- A % tolerance becomes absolute.
+- Empty numbers become `null`, and junk is sent as typed so the server can reject it.
+- `sim_setup` rows become numbers or text.
+- The correct option becomes an index.
+- Blank reference answers and rubric lines are dropped.
+- Question ids and `measured_with` are sent only when they apply.
+- `fromAuthorChallenge` round trips exactly, and copes with old or unfinished rows: the starter's placeholder has an empty answer type and kind, and a choice question may have no answer.
+- Server error fields map to the right inputs, and the nested 400 body is flattened onto question numbers.
+- `parseNumber` and "Write steps from values" behave as described above.
+- The reducer:
+  - moving a question keeps its text with it
+  - switching type and back keeps the key
+  - `saved` puts the server ids on the right questions
+  - it never changes the state it's given
+  - new items get unique ids
+
+**`tests/validate.test.js`:** every pre-Save rule.
+- Each broken rule gives exactly one error, on the right question and field.
+- The sample gives none.
+- The cases that must not be errors are tested too: a fully empty set-up row, a % tolerance of exactly 100, an absolute tolerance over 100, an empty unit, empty choice feedback, and junk in the inactive answer types.
+
+### End-to-end (`npm run test:e2e` in `frontend/`, needs the backend running)
+
+**`tests/e2e/author-flow.e2e.js`** drives the live API with the frontend's own form code, the same path the editor takes:
+1. The sample passes the client checks.
+2. It saves with no warnings.
+3. Loading it back gives the identical payload.
+4. Students see it as ready, with no answer keys.
+5. A student submits an answer.
+6. Editing it keeps the ids and that answer, creates no duplicate, and returns the expected warning.
+7. A bad save gives a 400 under the right question and changes nothing.
+8. Deleting it works.
+
+The unit tests check each side alone. This test is the one that proves the two sides agree. It cleans up after itself even when a step fails.
+
+### Not covered by automated tests
+
+The React components themselves (clicks, focus, dialogs) aren't covered. Adding a browser test framework would mean new packages for a small UI. They are covered by the manual checklist in `TESTING.md`, which was run through in the browser.
+
+---
+
+## What's next
+
+- **`grade()`.** Numeric and choice answers are graded in code. A written answer passes without any LLM call when it exactly matches a reference answer (after normalising case, spaces and punctuation); otherwise one small-model call checks it against the rubric. Every call is logged in `LLMCall`, and the grader gets its own eval.
+- **The two real challenges,** on two different PhET sims, written with this editor.
+- **Level (b) reuses** the write serializer, `check_challenge()` and the editor, and adds a draft/review status so generated challenges stay hidden until an author approves them.
