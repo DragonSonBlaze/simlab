@@ -105,7 +105,7 @@ LLM_MODEL_SETTINGS = {  # reasoning models reject temperature
     "gpt-5.5": {"reasoning": {"effort": "low"}},
 }
 LLM_STAGES = {
-    "grade_text": {"model": "gpt-5.4-mini", "prompt": "prompts/grade_text_v1.md", "max_output_tokens": 2000},
+    "grade_text": {"model": "gpt-5.4-mini", "prompt": "prompts/grade_text_v1", "max_output_tokens": 2000},
     "judge_feedback": {"model": "gpt-5.5", "prompt": "evals/judges/feedback_v1.md", "max_output_tokens": 2000},
     # A prompt folder: its NN_*.md files are joined in order (llm.load_prompt). 25 s because the
     # model answers the question and writes text for every option, and the author is waiting, not a student.

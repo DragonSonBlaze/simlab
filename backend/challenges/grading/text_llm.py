@@ -13,7 +13,7 @@ import json
 from django.conf import settings
 from django.core.cache import cache
 
-from ..checks import number_tokens
+from ..checks import fmt, number_tokens
 from ..llm import LLMError, complete_json, load_prompt
 from . import messages
 from .standardize import standardize
@@ -109,9 +109,45 @@ def validator(point_count):
     return validate
 
 
-def grade_text_with_llm(question, text):
-    """Wired in the next step: the call, the checks and the cache."""
-    raise NotImplementedError
+def grade_text_with_llm(question, text, points, *, use_cache=True, model=None, prompt=None, eval_run=None, hidden=None):
+    """One call (or a cache hit), checked by finish(). An LLMError becomes a "failed", ungraded result."""
+    stage = settings.LLM_STAGES[STAGE]
+    model = model or stage["model"]
+    prompt = prompt or stage["prompt"]
+    instructions = load_prompt(prompt)
+    misconceptions = misconceptions_for(question, len(points))
+    # Given values (the eval passes numbers, e.g. [14.2]) are written the way number_tokens() writes
+    # them, so the hidden-number check compares like with like.
+    if hidden is None:
+        hidden = hidden_numbers(question)
+    else:
+        hidden = {fmt(abs(h)) if isinstance(h, (int, float)) else str(h) for h in hidden}
+    answer_std = standardize(text)
+
+    if use_cache:
+        key = cache_key(question, answer_std, instructions, model, points)
+        stored = cache.get(key)
+        if stored is not None:
+            return TextGrade(**{**stored, "path": "cache"})
+
+    try:
+        raw = complete_json(
+            STAGE,
+            instructions,
+            build_payload(question, text, points, misconceptions),
+            GRADE_SCHEMA,
+            validate=validator(len(points)),
+            model=model,
+            challenge=question.challenge if question.challenge_id else None,
+            eval_run=eval_run,
+        )
+    except LLMError as error:
+        return TextGrade(path="failed", feedback=messages.NOT_GRADED, error=str(error))
+
+    grade = finish(raw, text, points, misconceptions, hidden, references(question))
+    if use_cache:
+        cache.set(key, grade.to_dict(), CACHE_SECONDS)  # only an "llm" grade is ever cached
+    return grade
 
 
 def quote_found(quote, answer_std):

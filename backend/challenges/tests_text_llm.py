@@ -1,7 +1,9 @@
 """The text grader (grading/text_points.py, text_llm.py, text.py), with the LLM always faked."""
 
 import json
+from unittest import mock
 
+from django.core.cache import cache
 from django.test import SimpleTestCase
 
 from .grading import messages
@@ -17,7 +19,9 @@ from .grading.text_llm import (
     validator,
 )
 from .grading.standardize import standardize
+from .grading.text import grade_text_detailed
 from .grading.text_points import hidden_numbers, misconceptions_for, points_for, references
+from .llm import LLMError
 from .models import Question
 
 RUBRIC = "Mass cancels\n\n  Period depends only on length and g  \n"
@@ -271,3 +275,98 @@ class FeedbackOrderTests(SimpleTestCase):
         self.assertEqual(score_prefix(0.8333), "8.3/10. ")
         self.assertEqual(score_prefix(0.5), "5/10. ")
         self.assertEqual(score_prefix(0.0), "0/10. ")
+
+
+# --- grade_text_with_llm and grade_text_detailed, with complete_json and load_prompt patched ---
+
+GRAVITY = "Because gravity is the same."
+
+
+def met_twice(next=""):
+    """A valid output for text_question() (2 points) graded on GRAVITY: both met."""
+    return {
+        "points": [{"id": i, "evidence": "gravity is the same", "credit": "met"} for i in (1, 2)],
+        "diagnosis": diagnosis("none", 0),
+        "feedback": {"right": "", "next": next},
+    }
+
+
+class GradeWithLlmTests(SimpleTestCase):
+    def setUp(self):
+        cache.clear()
+        self.prompt_text = "TEST PROMPT"
+        patches = [
+            mock.patch("challenges.grading.text_llm.complete_json", return_value=met_twice()),
+            mock.patch("challenges.grading.text_llm.load_prompt", side_effect=lambda path: self.prompt_text),
+        ]
+        self.complete_json = patches[0].start()
+        patches[1].start()
+        for patch in patches:
+            self.addCleanup(patch.stop)
+
+    def grade(self, response=GRAVITY, question=None, **options):
+        return grade_text_detailed(question or text_question(), response, **options)
+
+    def test_an_llm_error_is_failed_and_not_graded(self):
+        self.complete_json.side_effect = LLMError("timeout")
+        grade = self.grade()
+        self.assertEqual((grade.path, grade.score, grade.feedback, grade.error), ("failed", None, messages.NOT_GRADED, "timeout"))
+
+    def test_the_same_answer_twice_is_one_call(self):
+        first = self.grade()
+        second = self.grade("because GRAVITY is the same!")  # standardises to the same answer
+        self.assertEqual(self.complete_json.call_count, 1)
+        self.assertEqual((first.path, second.path), ("llm", "cache"))
+        self.assertEqual((second.score, second.feedback), (first.score, first.feedback))
+
+    def test_any_change_that_matters_makes_a_new_call(self):
+        self.grade()
+        self.grade("Gravity is the same, so mass cancels.")  # a different answer
+        self.grade(question=text_question(rubric="Mass cancels\nPeriod depends on length"))  # a changed rubric
+        self.prompt_text = "ANOTHER PROMPT"
+        self.grade()  # a different prompt text
+        self.grade(model="gpt-4.1-mini")  # a different model
+        self.assertEqual(self.complete_json.call_count, 5)
+
+    def test_use_cache_false_never_reads_or_writes_it(self):
+        with mock.patch("challenges.grading.text_llm.cache") as fake_cache:
+            self.grade(use_cache=False)
+            self.grade(use_cache=False)
+        fake_cache.get.assert_not_called()
+        fake_cache.set.assert_not_called()
+        self.assertEqual(self.complete_json.call_count, 2)
+
+    def test_a_failed_grade_is_never_cached(self):
+        self.complete_json.side_effect = [LLMError("timeout"), met_twice()]
+        self.assertEqual(self.grade().path, "failed")
+        self.assertEqual(self.grade().path, "llm")
+        self.assertEqual(self.complete_json.call_count, 2)
+
+    def test_skip_exact_match_sends_a_reference_to_the_model(self):
+        reference = "The mass cancels out."
+        self.assertEqual(self.grade(reference).path, "exact_match")
+        self.complete_json.assert_not_called()
+        self.complete_json.return_value = {
+            "points": [{"id": i, "evidence": "the mass cancels out", "credit": "met"} for i in (1, 2)],
+            "diagnosis": diagnosis("none", 0),
+            "feedback": {"right": "", "next": ""},
+        }
+        self.assertEqual(self.grade(reference, skip_exact_match=True).path, "llm")
+        self.assertEqual(self.complete_json.call_count, 1)
+
+    def test_no_rubric_points_is_no_key_without_a_call(self):
+        grade = self.grade(question=text_question(rubric=" \n "))
+        self.assertEqual((grade.path, grade.score, grade.feedback), ("no_key", None, messages.NO_KEY))
+        self.complete_json.assert_not_called()
+
+    def test_given_hidden_values_override_the_questions(self):
+        self.complete_json.return_value = met_twice(next="On Planet X, g is 14.2.")
+        self.assertEqual(self.grade(use_cache=False).feedback_source, "llm")  # an unsaved question hides nothing
+        self.assertEqual(self.grade(use_cache=False, hidden=[14.2]).feedback_source, "fallback")
+
+    def test_the_call_gets_no_challenge_for_an_unsaved_question_and_the_given_model_and_run(self):
+        run = object()  # stands in for an EvalRun; complete_json is fake
+        self.grade(model="gpt-4.1-mini", eval_run=run)
+        kwargs = self.complete_json.call_args.kwargs
+        self.assertEqual((kwargs["challenge"], kwargs["model"], kwargs["eval_run"]), (None, "gpt-4.1-mini", run))
+        self.assertEqual(self.complete_json.call_args.args[:2], ("grade_text", "TEST PROMPT"))

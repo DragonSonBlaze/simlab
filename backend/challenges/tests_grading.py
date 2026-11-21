@@ -4,6 +4,7 @@ import json
 import zlib
 from unittest import mock
 
+from django.core.cache import cache
 from django.test import SimpleTestCase, TestCase
 from rest_framework.test import APIClient
 
@@ -13,6 +14,8 @@ from .grading.choice import grade_choice
 from .grading.numeric import grade_numeric
 from .grading.standardize import standardize
 from .grading.text import MAX_LENGTH, grade_text
+from .grading.text_llm import score_prefix
+from .llm import LLMError
 from .models import Attempt, Challenge, Question
 
 KEYS = {"is_correct", "score", "feedback"}
@@ -222,7 +225,27 @@ class StandardizeTests(SimpleTestCase):
         self.assertEqual(standardize(None), "")
 
 
+def all_met(evidence, count):
+    """A valid fake grading output with every point met, quoting `evidence` from the answer."""
+    return {
+        "points": [{"id": i + 1, "evidence": evidence, "credit": "met"} for i in range(count)],
+        "diagnosis": {"type": "none", "point": 0, "misconception_id": "", "step_from": "", "step_to": ""},
+        "feedback": {"right": "", "next": ""},
+    }
+
+
+def fake_llm(**complete_json):
+    """Patch the grading call and its prompt, so no test reaches the real complete_json or a prompt file."""
+    return (
+        mock.patch("challenges.grading.text_llm.complete_json", **complete_json),
+        mock.patch("challenges.grading.text_llm.load_prompt", return_value="TEST PROMPT"),
+    )
+
+
 class TextTests(SimpleTestCase):
+    def setUp(self):
+        cache.clear()  # graded text answers are cached
+
     def test_empty(self):
         for response in ["", "   \n ", None, "?!"]:
             with self.subTest(response=response):
@@ -239,16 +262,19 @@ class TextTests(SimpleTestCase):
 
     def test_exact_match_ignores_case_and_punctuation(self):
         result = grade_text(text_question(), "  mass CANCELS so the period doesn\u2019t depend on it ")
-        self.assertEqual(result, {"is_correct": True, "score": 1.0, "feedback": messages.TEXT_EXACT_MATCH})
+        self.assertEqual(result, {"is_correct": True, "score": 1.0, "feedback": score_prefix(1.0) + messages.TEXT_EXACT_MATCH})
         self.assertTrue(grade_text(text_question(), "The mass cancels out")["is_correct"])  # the second reference
 
     def test_old_string_answer_still_matches(self):
         question = text_question(answer="The mass cancels out.")
         self.assertTrue(grade_text(question, "the mass cancels out")["is_correct"])
 
-    def test_anything_else_goes_to_the_llm_stub(self):
-        with self.assertRaises(NotImplementedError):
-            grade_text(text_question(), "Because gravity is the same.")
+    def test_anything_else_calls_the_llm_once(self):
+        call, prompt = fake_llm(return_value=all_met("gravity is the same", 2))
+        with call as complete_json, prompt:
+            result = grade_text(text_question(), "Because gravity is the same.")
+        self.assertEqual(complete_json.call_count, 1)
+        self.assertEqual(result["score"], 1.0)
 
 
 class GradeTests(SimpleTestCase):
@@ -263,8 +289,9 @@ class GradeTests(SimpleTestCase):
         self.assertEqual(result, {"is_correct": False, "score": None, "feedback": messages.NOT_GRADED})
 
     def test_not_implemented_passes_through(self):
-        with self.assertRaises(NotImplementedError):
-            grade(text_question(), "Because gravity is the same.")
+        with mock.patch.dict(GRADERS, {"text": mock.Mock(side_effect=NotImplementedError)}):
+            with self.assertRaises(NotImplementedError):
+                grade(text_question(), "Because gravity is the same.")
 
     def test_every_branch_returns_exactly_three_keys(self):
         cases = [
@@ -289,6 +316,9 @@ class GradeTests(SimpleTestCase):
 class AttemptViewTests(TestCase):
     fixtures = ["examples"]
 
+    def setUp(self):
+        cache.clear()  # graded text answers are cached
+
     def test_numeric_attempt_is_graded_and_saved(self):
         challenge = Challenge.objects.create(title="Grading", status="ready", simulation_id=1)
         question = Question.objects.create(
@@ -302,15 +332,28 @@ class AttemptViewTests(TestCase):
         self.assertEqual(attempt.feedback, messages.NUMERIC_CLOSE)
         self.assertEqual(response.data["feedback"], messages.NUMERIC_CLOSE)
 
-    def test_text_answer_for_the_llm_branch_is_saved_ungraded(self):
+    def post_text_answer(self, **complete_json):
         challenge = Challenge.objects.create(title="Grading", status="ready", simulation_id=1)
         question = Question.objects.create(
             challenge=challenge, prompt="Explain.", answer_type="text", answer=["Mass cancels."], rubric="Mass cancels"
         )
-        response = APIClient().post(f"/api/questions/{question.id}/attempts/", {"response": "Gravity."}, format="json")
+        call, prompt = fake_llm(**complete_json)
+        with call, prompt:
+            response = APIClient().post(f"/api/questions/{question.id}/attempts/", {"response": "Gravity."}, format="json")
         self.assertEqual(response.status_code, 201)
-        self.assertIsNone(Attempt.objects.get(question=question).score)
-        self.assertIsNone(json.loads(response.content)["score"])  # sent as null, not 0
+        return Attempt.objects.get(question=question), json.loads(response.content)
+
+    def test_text_answer_graded_by_the_llm_is_saved(self):
+        attempt, body = self.post_text_answer(return_value=all_met("Gravity", 1))
+        self.assertEqual(attempt.score, 1.0)
+        self.assertTrue(attempt.feedback.startswith("10/10. "))
+        self.assertEqual(body["score"], 1.0)
+
+    def test_text_answer_is_saved_ungraded_when_the_llm_fails(self):
+        attempt, body = self.post_text_answer(side_effect=LLMError("timeout"))
+        self.assertIsNone(attempt.score)
+        self.assertEqual(attempt.feedback, messages.NOT_GRADED)
+        self.assertIsNone(body["score"])  # sent as null, not 0
 
     def test_ungraded_attempts_return_a_null_score(self):
         challenge = Challenge.objects.create(title="Grading", status="ready", simulation_id=1)
