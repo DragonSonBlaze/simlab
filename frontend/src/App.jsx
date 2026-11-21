@@ -9,6 +9,7 @@ import SimulationLibrary from "./pages/SimulationLibrary";
 import SimulationDetail from "./pages/SimulationDetail";
 import AuthorList from "./pages/AuthorList";
 import AddChallenge from "./pages/AddChallenge";
+import Evaluation from "./pages/Evaluation";
 
 export default function App() {
   return (
@@ -40,6 +41,7 @@ export default function App() {
           <Route path="/challenges/:id" element={<ChallengePage />} />
           <Route path="/simulations" element={<SimulationLibrary />} />
           <Route path="/simulations/:id" element={<SimulationDetail />} />
+          <Route path="/evaluation" element={<Evaluation />} />
           <Route path="/author" element={<AuthorList />} />
           {/* One editor for both modes: create when there's no :id, edit when there is. */}
           <Route path="/author/new" element={<AddChallenge />} />
