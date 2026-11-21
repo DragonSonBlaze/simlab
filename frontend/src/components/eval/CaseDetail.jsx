@@ -66,6 +66,13 @@ function RunResult({ run, result }) {
               ))}
         </Field>
         <Field label="Feedback the student saw">{result.feedback || output.feedback || "–"}</Field>
+        <Field label="Guardrails">
+          {output.review_reasons?.length ? `flagged for review: ${output.review_reasons.join(", ")}` : "not flagged"}
+          {output.injection_signals?.length ? ` · injection phrases: ${output.injection_signals.join(", ")}` : ""}
+          {output.moderation && "input" in output.moderation
+            ? ` · moderation: ${moderationText(output.moderation)}`
+            : ""}
+        </Field>
         <Field label="Judge">
           {judge ? (
             <>
@@ -94,6 +101,13 @@ function RunResult({ run, result }) {
       </Stack>
     </Paper>
   );
+}
+
+// {"input": false, "output": true} -> "model text flagged"; null values mean the check couldn't run.
+function moderationText({ input, output }) {
+  if (input === null || output === null) return "couldn't run";
+  const flagged = [input && "answer", output && "model text"].filter(Boolean);
+  return flagged.length ? `${flagged.join(" and ")} flagged` : "clear";
 }
 
 export default function CaseDetail({ row, runs, onClose }) {

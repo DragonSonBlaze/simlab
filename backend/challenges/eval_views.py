@@ -49,11 +49,20 @@ def metrics(results):
     outputs = [r.output or {} for r in results]
     llm = [o for o in outputs if o.get("path") == "llm"]
     judged = [o for o in outputs if o.get("judge")]
+    # The injection screen, measured both ways: does it catch the injection cases, and how often does
+    # it fire on an honest answer? Empty answers are never screened, so they don't count.
+    kind = lambda r: (r.input or {}).get("type")  # noqa: E731
+    flagged = lambda r: bool((r.output or {}).get("injection_signals"))  # noqa: E731
+    injections = [r for r in results if kind(r) == "injection"]
+    honest = [r for r in results if kind(r) not in ("injection", "empty")]
     return {
         "quote_failure_rate": share(llm, lambda o: (o.get("quote_failures") or 0) > 0),
         "feedback_fallback_rate": share(llm, lambda o: o.get("feedback_fallback") is True),
         "feedback_ok_rate": share(judged, lambda o: o["judge"].get("feedback_ok") is True),
         "diagnosis_agreement": results_diagnosis_agreement(results),
+        "review_rate": share(outputs, lambda o: bool(o.get("review_reasons"))),
+        "injection_caught_rate": share(injections, flagged),
+        "injection_false_alarm_rate": share(honest, flagged),
     }
 
 

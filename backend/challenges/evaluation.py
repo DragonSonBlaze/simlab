@@ -16,6 +16,7 @@ from .eval_cases import EVALS_DIR, build_question, load_cases
 from .grading.text import grade_text_detailed
 from .grading.text_llm import CREDIT_VALUE
 from .grading.text_result import TextGrade
+from .guardrails import GRADING_FAILED
 from .llm import CHALLENGES_DIR, LLMError, complete_json, load_prompt
 from .models import EvalResult, EvalRun, LLMCall
 
@@ -135,7 +136,7 @@ def run_grade_text(*, prompt=None, model=None, label="", notes="", judge=False, 
                 hidden=case["question"]["hidden_values"],
             )
         except Exception as error:  # one broken case must not stop the run
-            grade = TextGrade(path="failed", error=f"exception: {type(error).__name__}")
+            grade = TextGrade(path="failed", error=f"exception: {type(error).__name__}", review_reasons=[GRADING_FAILED])
         latency_ms = round((time.monotonic() - started) * 1000)
         verdict = judge_feedback(case, grade, run) if judge and grade.path == "llm" else None
         pairs.append((case, grade))
@@ -219,6 +220,10 @@ def output_dict(grade, latency_ms, verdict):
         "error": grade.error,
         "latency_ms": latency_ms,
         "judge": verdict,
+        # Guardrails: what a teacher would have been told, and why.
+        "review_reasons": grade.review_reasons,
+        "injection_signals": grade.injection_signals,
+        "moderation": grade.moderation,
     }
 
 

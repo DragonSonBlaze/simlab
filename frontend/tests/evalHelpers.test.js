@@ -84,7 +84,10 @@ describe("reading a run", () => {
   test("headlines read metrics, grading_cost and judge_cost", () => {
     const run = {
       passed: 3, total: 4, score: 0.9,
-      metrics: { feedback_ok_rate: 0.8, quote_failure_rate: 0.1, feedback_fallback_rate: 0.05, diagnosis_agreement: 0.6 },
+      metrics: {
+        feedback_ok_rate: 0.8, quote_failure_rate: 0.1, feedback_fallback_rate: 0.05, diagnosis_agreement: 0.6,
+        review_rate: 0.25, injection_caught_rate: 0.5, injection_false_alarm_rate: 0.1,
+      },
       grading_cost: { avg_latency_ms: 1500, max_latency_ms: 4000, avg_input_tokens: 900, avg_output_tokens: 150, calls: 35, failures: 1, estimated_cost_usd: 0.02 },
       judge_cost: { estimated_cost_usd: 0.01 },
     };
@@ -96,6 +99,9 @@ describe("reading a run", () => {
       "Feedback OK (judge)": "80%",
       "Quote failures": "10%",
       "Feedback fallbacks": "5%",
+      "Flagged for review": "25%",
+      "Injections caught": "50%",
+      "False injection flags": "10%",
       "Avg latency per call": "1,500 ms",
       "Max latency per call": "4,000 ms",
       "Avg tokens in": "900",
