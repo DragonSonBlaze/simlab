@@ -1,0 +1,106 @@
+import { useState } from "react";
+import { Box, Button, Chip, Divider, IconButton, MenuItem, Paper, Stack, TextField, Typography } from "@mui/material";
+import ArrowDownwardIcon from "@mui/icons-material/ArrowDownward";
+import ArrowUpwardIcon from "@mui/icons-material/ArrowUpward";
+import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
+import { ANSWER_TYPES, KINDS, stepsFromSetup } from "../../authoring/form";
+import AnswerKeyEditor from "./AnswerKeyEditor";
+import ConfirmDialog from "./ConfirmDialog";
+import SetupValuesEditor from "./SetupValuesEditor";
+
+// One question card. It never changes state itself: every edit goes up through onChange(patch),
+// which AddChallenge turns into an update_question action.
+export default function QuestionEditor({ question, number, isFirst, isLast, sim, errorCount, onChange, onMove, onRemove }) {
+  const [confirmSteps, setConfirmSteps] = useState(false);
+  const steps = stepsFromSetup(question.setup_rows, sim);
+
+  const writeSteps = () => {
+    // Don't silently overwrite steps the author wrote by hand.
+    if (question.setup_instructions.trim()) setConfirmSteps(true);
+    else onChange({ setup_instructions: steps });
+  };
+
+  return (
+    <Paper variant="outlined" sx={{ p: 2 }}>
+      <Stack spacing={2}>
+        <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+          <Typography variant="subtitle1" sx={{ mr: 1 }}>
+            Question {number}
+          </Typography>
+          <TextField select label="Kind" value={question.kind} onChange={(e) => onChange({ kind: e.target.value })} size="small">
+            {KINDS.map((kind) => (
+              <MenuItem key={kind} value={kind}>
+                {kind}
+              </MenuItem>
+            ))}
+          </TextField>
+          <TextField
+            select
+            label="Answer type"
+            value={question.answer_type}
+            onChange={(e) => onChange({ answer_type: e.target.value })}
+            size="small"
+          >
+            {ANSWER_TYPES.map((type) => (
+              <MenuItem key={type} value={type}>
+                {type}
+              </MenuItem>
+            ))}
+          </TextField>
+          {errorCount > 0 && <Chip size="small" color="error" label={`${errorCount} error${errorCount > 1 ? "s" : ""}`} />}
+          <Box sx={{ flexGrow: 1 }} />
+          <IconButton aria-label="Move up" onClick={() => onMove(-1)} disabled={isFirst}>
+            <ArrowUpwardIcon fontSize="small" />
+          </IconButton>
+          <IconButton aria-label="Move down" onClick={() => onMove(1)} disabled={isLast}>
+            <ArrowDownwardIcon fontSize="small" />
+          </IconButton>
+          <IconButton aria-label="Delete question" onClick={onRemove}>
+            <DeleteOutlineIcon fontSize="small" />
+          </IconButton>
+        </Stack>
+
+        <TextField
+          label="Prompt"
+          value={question.prompt}
+          onChange={(e) => onChange({ prompt: e.target.value })}
+          multiline
+          minRows={2}
+          fullWidth
+        />
+
+        <Stack spacing={1}>
+          <TextField
+            label="Set-up steps (students see these)"
+            value={question.setup_instructions}
+            onChange={(e) => onChange({ setup_instructions: e.target.value })}
+            multiline
+            minRows={2}
+            fullWidth
+          />
+          <Button size="small" onClick={writeSteps} disabled={!steps} sx={{ alignSelf: "flex-start" }}>
+            Write steps from values
+          </Button>
+        </Stack>
+
+        <SetupValuesEditor rows={question.setup_rows} sim={sim} onChange={(setup_rows) => onChange({ setup_rows })} />
+
+        <Divider />
+        <Typography variant="subtitle2">Answer key</Typography>
+        <AnswerKeyEditor question={question} onChange={onChange} />
+      </Stack>
+
+      <ConfirmDialog
+        open={confirmSteps}
+        title="Replace the set-up steps?"
+        message={`This replaces what's in the box with: "${steps}"`}
+        confirmLabel="Replace"
+        onConfirm={() => {
+          onChange({ setup_instructions: steps });
+          setConfirmSteps(false);
+        }}
+        onClose={() => setConfirmSteps(false)}
+      />
+    </Paper>
+  );
+}

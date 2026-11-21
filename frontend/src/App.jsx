@@ -7,6 +7,8 @@ import ChallengeList from "./pages/ChallengeList";
 import ChallengePage from "./pages/ChallengePage";
 import SimulationLibrary from "./pages/SimulationLibrary";
 import SimulationDetail from "./pages/SimulationDetail";
+import AuthorList from "./pages/AuthorList";
+import AddChallenge from "./pages/AddChallenge";
 
 export default function App() {
   return (
@@ -27,7 +29,7 @@ export default function App() {
           <Button color="inherit" component={RouterLink} to="/evaluation" startIcon={<AssessmentOutlinedIcon />}>
             Evaluation
           </Button>
-          <Button color="inherit" component={RouterLink} to="/add" startIcon={<AddCircleOutlineIcon />}>
+          <Button color="inherit" component={RouterLink} to="/author" startIcon={<AddCircleOutlineIcon />}>
             Add challenge
           </Button>
         </Toolbar>
@@ -38,6 +40,10 @@ export default function App() {
           <Route path="/challenges/:id" element={<ChallengePage />} />
           <Route path="/simulations" element={<SimulationLibrary />} />
           <Route path="/simulations/:id" element={<SimulationDetail />} />
+          <Route path="/author" element={<AuthorList />} />
+          {/* One editor for both modes: create when there's no :id, edit when there is. */}
+          <Route path="/author/new" element={<AddChallenge />} />
+          <Route path="/author/:id/edit" element={<AddChallenge />} />
         </Routes>
       </Container>
     </Box>

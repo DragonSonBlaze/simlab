@@ -18,3 +18,10 @@ export const submitAttempt = (questionId, payload) =>
 
 export const logSimulationEvent = (simulationId, payload) =>
   api.post(`/simulations/${simulationId}/events/`, payload).then((res) => res.data);
+
+// Author endpoints (backend not built yet; contract in FRONTEND_BRIEF.md section 8).
+export const listAuthorChallenges = () => api.get("/author/challenges/").then((r) => r.data);
+export const getAuthorChallenge = (id) => api.get(`/author/challenges/${id}/`).then((r) => r.data);
+export const createChallenge = (payload) => api.post("/author/challenges/", payload).then((r) => r.data);
+export const updateChallenge = (id, payload) => api.put(`/author/challenges/${id}/`, payload).then((r) => r.data);
+export const deleteChallenge = (id) => api.delete(`/author/challenges/${id}/`);
