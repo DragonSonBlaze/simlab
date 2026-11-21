@@ -5,7 +5,7 @@ Three levels of tests cover the author pages and the author API. Run the command
 | Level | Where | Count | Needs the apps running? | Leaves data behind? |
 |---|---|---|---|---|
 | Backend unit tests | `backend/challenges/tests*.py` | 113 | the `api` container | no (Django uses a throwaway test database) |
-| Frontend unit tests | `frontend/tests/*.test.js` | 77 | the `web` container, or Node on the host | no (pure functions only) |
+| Frontend unit tests | `frontend/tests/*.test.js` | 98 | the `web` container, or Node on the host | no (pure functions only) |
 | End-to-end test | `frontend/tests/e2e/author-flow.e2e.js` | 8 steps | the backend | no (deletes its own challenge, even when a step fails) |
 
 ## Backend unit tests
@@ -35,6 +35,7 @@ docker compose exec web npm test     # or on the host: npm test
 | File | What it covers |
 |---|---|
 | `tests/form.test.js` | converting the form to the API payload and back (`toPayload`, `fromAuthorChallenge`), number parsing, % tolerance, writing set-up steps from values, mapping server errors to form fields, and the form reducer |
+| `tests/evalHelpers.test.js` | the Evaluation page's logic: number formatting, headline numbers and their differences between two runs, pass rate by case type, merging two runs' cases, the "failures only" and "only where the runs differ" filters, and every field showing "–" when a run lacks it |
 | `tests/validate.test.js` | every pre-Save check in `validate.js`, including the cases that must not raise an error |
 
 Node's built-in test runner is used, so no test packages are installed.

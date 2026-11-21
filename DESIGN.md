@@ -149,11 +149,19 @@ Every LLM call goes through one function, `complete_json()`. It is built and tes
 - **Every request is logged** as one `LLMCall` row: stage, model, tokens, latency, and ok or a short error code. This is what the Evaluation page uses to show cost and speed. No prompt or student text is stored, and a failure to log never breaks grading.
 - **Per-model settings live in one place** (`simlab/settings.py`): which model each stage uses, its token limit, and options such as `temperature`, which reasoning models reject.
 
+### The Evaluation page (`/evaluation`)
+
+The README asks to compare eval runs, for example two prompts or two models on the same cases, and to show what the pipeline costs.
+- **A runs table:** pass rate, agreement with the hand labels, feedback quality, latency, tokens and estimated cost per run, with the run's notes. At most two runs can be ticked.
+- **A comparison:** two runs side by side, with the differences coloured by whether they got better. It warns when the runs used different case sets, because their numbers then aren't comparable. Below it, a case table filtered to "failures only" or "only where the runs differ", where each case opens the student answer, the expected rubric lines and each run's verdict, evidence and feedback. Reference answers are never shown there.
+- **A live box:** the cost and speed of real student grading, taken from `LLMCall`.
+- **Display logic lives in one plain module** (`evaluation/evalHelpers.js`), tested on its own, so the components only lay things out. The page is built against the eval API's agreed contract; until that API and the first run exist, it explains how to start one.
+
 ---
 
 ## Tests: what each file checks
 
-The tests are spread across three levels: **113 backend, 77 frontend unit and 8 end-to-end**.
+The tests are spread across three levels: **113 backend, 98 frontend unit and 8 end-to-end**.
 
 ### Backend (`docker compose exec api python manage.py test challenges`)
 
@@ -224,6 +232,8 @@ These use Node's built-in test runner, so no test packages were added. They test
   - `saved` puts the server ids on the right questions
   - it never changes the state it's given
   - new items get unique ids
+
+**`tests/evalHelpers.test.js`:** the Evaluation page's logic, 21 tests: formatting, the headline numbers and differences between two runs, pass rate by type, merging the cases of two runs, both filters, and a run with no optional fields showing "–" everywhere.
 
 **`tests/validate.test.js`:** every pre-Save rule.
 - Each broken rule gives exactly one error, on the right question and field.
