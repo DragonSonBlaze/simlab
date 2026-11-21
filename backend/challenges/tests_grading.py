@@ -1,14 +1,14 @@
 """Unit tests for grading/. Messages are referenced by constant, never copied, so Max can reword them."""
 
 import json
-import math
+import zlib
 from unittest import mock
 
 from django.test import SimpleTestCase, TestCase
 from rest_framework.test import APIClient
 
 from .checks import fmt, number_tokens
-from .grading import GRADERS, grade, messages
+from .grading import GRADERS, grade, messages, numeric
 from .grading.choice import grade_choice
 from .grading.numeric import grade_numeric
 from .grading.standardize import standardize
@@ -87,36 +87,40 @@ class NumericTests(SimpleTestCase):
         self.assertEqual(self.grade("1.27"), {"is_correct": False, "score": 0.5, "feedback": messages.NUMERIC_CLOSE})
         self.assertEqual(self.grade("1.279")["score"], 0.5)  # exactly 2x is still close
 
-    def test_one_case_per_mistake_row(self):
-        key = 1.179
-        cases = [
-            (-key, messages.MISTAKE_SIGN),
-            (key * 10, messages.MISTAKE_TEN),
-            (key / 10, messages.MISTAKE_TEN),
-            (key * 100, messages.with_unit(messages.MISTAKE_UNIT, "s", factor=100)),
-            (key / 1000, messages.with_unit(messages.MISTAKE_UNIT, "s", factor=1000)),
-            (key / 2, messages.MISTAKE_HALF),
-            (key * 2, messages.MISTAKE_HALF),
-            (key * 2 * math.pi, messages.MISTAKE_TWO_PI),
-            (key * 180 / math.pi, messages.MISTAKE_DEGREES),
-            (key * math.pi / 180, messages.MISTAKE_DEGREES),
-        ]
-        for x, feedback in cases:
-            with self.subTest(x=x):
-                self.assertEqual(self.grade(str(x)), {"is_correct": False, "score": 0.0, "feedback": feedback})
+    def test_far_off_gets_a_generic_message(self):
+        result = self.grade("3")
+        self.assertEqual((result["is_correct"], result["score"]), (False, 0.0))
+        self.assertIn(result["feedback"], messages.NUMERIC_WRONG_MESSAGES)
 
-    def test_unit_factor_is_never_shown_as_a_fraction(self):
-        feedback = self.grade(str(1.179 / 100))["feedback"]
-        self.assertEqual(feedback, messages.with_unit(messages.MISTAKE_UNIT, "s", factor=100))
-        self.assertNotIn("0.01", feedback)
+    def test_old_times_ten_case_is_now_generic(self):
+        # 11.79 used to get a "factor of 10" hint; the automatic mistakes table is gone.
+        self.assertIn(self.grade("11.79")["feedback"], messages.NUMERIC_WRONG_MESSAGES)
 
-    def test_far_off_is_wrong(self):
-        self.assertEqual(self.grade("3"), {"is_correct": False, "score": 0.0, "feedback": messages.NUMERIC_WRONG})
+    def test_all_five_generic_messages_are_reachable(self):
+        seen = {self.grade(str(3 + i / 10))["feedback"] for i in range(100)}
+        self.assertEqual(seen, set(messages.NUMERIC_WRONG_MESSAGES))
+        self.assertEqual(len(messages.NUMERIC_WRONG_MESSAGES), 5)
 
-    def test_key_zero_skips_mistakes(self):
-        # 50 would match the x1000 unit row (|50 - 0| <= 1000 * 0.1) if mistakes were checked.
-        self.assertEqual(self.grade("50", answer=0, tolerance=0.1)["feedback"], messages.NUMERIC_WRONG)
+    def test_same_answer_same_message(self):
+        self.assertEqual(self.grade("3")["feedback"], self.grade("3")["feedback"])
+        self.assertEqual(self.grade("3")["feedback"], self.grade(3.0)["feedback"])  # the parsed number decides
+        # Stable across processes: crc32 of "<question pk>:<the number>", never Python's hash().
+        expected = messages.NUMERIC_WRONG_MESSAGES[zlib.crc32(b"None:3.0") % 5]
+        self.assertEqual(self.grade("3")["feedback"], expected)
+
+    def test_message_depends_on_the_question_too(self):
+        picks = {grade_numeric(numeric_question(pk=pk), "3")["feedback"] for pk in range(1, 40)}
+        self.assertGreater(len(picks), 1)
+
+    def test_key_zero(self):
+        self.assertIn(self.grade("50", answer=0, tolerance=0.1)["feedback"], messages.NUMERIC_WRONG_MESSAGES)
         self.assertTrue(self.grade("0.05", answer=0, tolerance=0.1)["is_correct"])
+
+    def test_docstring_describes_the_order(self):
+        doc = numeric.__doc__
+        steps = ["correct", "common wrong answers", "close", "generic"]
+        self.assertEqual([doc.index(step) for step in steps], sorted(doc.index(step) for step in steps))
+        self.assertNotIn("known mistake", doc)
 
     def test_not_a_number(self):
         expected = messages.with_unit(messages.NUMERIC_INVALID, "s")
@@ -129,11 +133,6 @@ class NumericTests(SimpleTestCase):
         self.assertEqual(feedback, messages.NUMERIC_INVALID_NO_UNIT)
         self.assertNotIn("{unit}", feedback)
         self.assertNotIn(" in ", feedback)
-
-    def test_blank_unit_mistake_message_has_no_unit(self):
-        feedback = self.grade(str(2 * 100), answer=2, tolerance=0.5, unit="")["feedback"]
-        self.assertEqual(feedback, messages.MISTAKE_UNIT_NO_UNIT.format(factor=100))
-        self.assertNotIn("{unit}", feedback)
 
     def test_missing_key_or_tolerance(self):
         for fields in [{"tolerance": None}, {"tolerance": 0}, {"tolerance": -1}, {"answer": None}, {"answer": "1.179"}]:
@@ -149,6 +148,8 @@ class NumericTests(SimpleTestCase):
                 tokens = number_tokens(self.grade(response)["feedback"])
                 self.assertNotIn(fmt(key), tokens)
                 self.assertNotIn(fmt(tol), tokens)
+        for message in messages.NUMERIC_WRONG_MESSAGES:
+            self.assertEqual(number_tokens(message), set())  # no number at all, so never the key
 
     def test_every_result_has_exactly_three_keys(self):
         for response in ["1.18", "1.25", "11.79", "3", "abc"]:
@@ -322,14 +323,14 @@ class WrongAnswerTests(SimpleTestCase):
             with self.subTest(x=x):
                 self.assertEqual(self.grade(x), {"is_correct": False, "score": 0.0, "feedback": EARTH})
         self.assertEqual(self.grade("0.6")["feedback"], HALF)
-        self.assertEqual(self.grade("1.5")["feedback"], messages.NUMERIC_WRONG)  # outside every row
+        self.assertIn(self.grade("1.5")["feedback"], messages.NUMERIC_WRONG_MESSAGES)  # outside every row
 
     def test_author_hint_beats_close(self):
         rows = [{"value": 1.26, "feedback": "Specific hint."}]
         self.assertEqual(self.grade("1.25", rows), {"is_correct": False, "score": 0.0, "feedback": "Specific hint."})
 
-    def test_author_hint_beats_the_generic_table(self):
-        self.assertEqual(self.grade("0.5895")["feedback"], HALF)  # without it: MISTAKE_HALF
+    def test_author_hint_beats_the_generic_messages(self):
+        self.assertEqual(self.grade("0.5895")["feedback"], HALF)  # without the row: a generic message
         rows = [{"value": 11.79, "feedback": "Divide by the 10 swings you timed."}]
         self.assertEqual(self.grade("11.79", rows)["feedback"], "Divide by the 10 swings you timed.")
 
@@ -349,7 +350,7 @@ class WrongAnswerTests(SimpleTestCase):
         self.assertEqual(self.grade("1.5", junk + [good])["feedback"], "Good row.")
         for rows in [junk, None, "junk", {"value": 1.5}]:
             with self.subTest(rows=str(rows)[:40]):
-                self.assertEqual(self.grade("1.5", rows)["feedback"], messages.NUMERIC_WRONG)
+                self.assertIn(self.grade("1.5", rows)["feedback"], messages.NUMERIC_WRONG_MESSAGES)
 
     def test_hint_never_contains_the_key_unless_the_author_wrote_it(self):
         for x in ["1.419", "0.59", "1.25", "11.79", "3"]:
