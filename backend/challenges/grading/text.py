@@ -3,18 +3,9 @@
 from . import messages
 from .standardize import standardize
 from .text_llm import grade_text_with_llm
+from .text_points import references  # moved; still importable from here, because other code imports it from text.py
 
 MAX_LENGTH = 1500  # characters, after trimming
-
-
-def references(question):
-    """The reference answers: a list of strings, or a single string from older data."""
-    answer = question.answer
-    if isinstance(answer, str):
-        return [answer]
-    if isinstance(answer, list):
-        return [r for r in answer if isinstance(r, str)]
-    return []
 
 
 def grade_text(question, response):
