@@ -9,4 +9,5 @@ export const challengeDeleteMessage = (title, questionCount, attemptCount) =>
 
 // A removed question is only deleted on the server when the author saves (the PUT leaves it out).
 export const questionDeleteMessage = (attemptCount) =>
-  `This question has ${plural(attemptCount, "student attempt")}. They'll be deleted when you save.`;
+  `This question has ${plural(attemptCount, "student attempt")}. ` +
+  `${attemptCount === 1 ? "It'll" : "They'll"} be deleted when you save.`;

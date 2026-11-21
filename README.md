@@ -1,5 +1,11 @@
 # SimLab Hackathon
 
+> **Start here (submission notes):**
+> - [`DESIGN.md`](DESIGN.md): the choices behind the author tool, grading and question metadata, and what each test checks
+> - [`ASSUMPTIONS.md`](ASSUMPTIONS.md): where the task left a choice open, what I assumed
+> - [`TESTING.md`](TESTING.md): how to run the tests, and a manual browser check
+> - [`FUTURE_SCOPE.md`](FUTURE_SCOPE.md): what I would have built with more time
+
 SimLab is a platform for simulation-based physics problems. A student solves a challenge next to a live simulation: they set up the scenario each question describes, experiment, measure, and submit answers.
 
 New to simulation-based learning? Browse the PhET simulations at [phet.colorado.edu/en/simulations](https://phet.colorado.edu/en/simulations) and try a few. Students learn physics by changing what they control and watching what happens. The simulations in this project come from PhET.

@@ -19,6 +19,8 @@ AUTHOR (new)                                   STUDENT (starter, unchanged)
         ▼                                              ▼
 /api/author/challenges/  (new)                 /api/questions/:id/attempts/
   ChallengeWriteSerializer → 400 errors          grade() (grading/ package)
+  build_metadata()  → AI check per changed         no LLM call for choice
+                      choice question (LLM)
   save_challenge()  → one transaction
   check_challenge() → warnings
         │                                              │
@@ -38,9 +40,10 @@ AUTHOR (new)                                   STUDENT (starter, unchanged)
 | New `Question.measured_with` (optional) | Names the sim card's tool or readout a measurement uses, so the save checks can confirm the sim actually has it. |
 | A text question's `answer` holds a **list** of reference answers | Gives the grader more than one accepted wording to compare against. `answer` was already a JSON field, so no migration was needed. |
 | `rubric` **stays a text field**, one criterion per line | Converting it to JSON would fail on the existing placeholder text. One line per criterion is simple to edit and to split. |
+| New `Question.metadata` (JSON, made on Save) | The AI check of a question: its own blind answer, the idea behind each option, a suggested feedback per option, concepts and sim-card links. Only the author API returns it; students never get it. See "Question metadata" below. |
 | `sim_setup` is **reused for PhET questions** | It already exists. For PhET it isn't sent to the sim; instead it's the structured version of the set-up, which the checks compare against the sim card and the editor turns into prose. |
 
-There are three small migrations (`0003` to `0005`). Everything else uses the starter's columns.
+There are four small migrations (`0003` to `0006`). Everything else uses the starter's columns.
 
 ---
 
@@ -61,7 +64,7 @@ There are three small migrations (`0003` to `0005`). Everything else uses the st
 **Errors versus warnings.**
 - **Errors** are things that make a question unusable or ungradeable: a missing prompt, a non-numeric key, no correct option. They return a 400 and nothing is written.
 - **Warnings** are judgement calls: a value outside the sim card's range, a tolerance under 1%, a wrong option without feedback, an answer that appears in text students can see. The author may know better, and sim cards are incomplete, so warnings never block a save.
-- **All checks are plain code, with no LLM call.** Saving stays instant, free and predictable.
+- **The checks themselves are plain code.** The one LLM call on Save is the question metadata (below), and code checks what it returns.
 
 **Edits update in place.** On PUT, questions with an id are updated, new ones are created, and missing ones are deleted. The obvious shortcut, deleting every question and recreating them, would also delete every student attempt, because `Attempt` cascades from `Question`. The whole save runs in one `transaction.atomic()`, so a failure leaves nothing half written.
 
@@ -121,7 +124,9 @@ There are three small migrations (`0003` to `0005`). Everything else uses the st
 
 ```
 grade()
- ├─ choice  → the author's feedback for the option picked       no LLM
+ ├─ choice  → the author's feedback for the option picked,      no LLM
+ │            else the AI suggestion stored at Save (if checked),
+ │            else a general message
  ├─ numeric → correct / author's wrong answer / close /         no LLM
  │            polite generic message
  ├─ text    → empty or too long → fixed message                 no LLM
@@ -136,7 +141,7 @@ grade()
 - **Never a direction, never the key.** "Too high" or "too low" is never said: students can resubmit freely, so a direction would let them home in on the answer without the sim. The key and tolerance never appear in feedback, and a test checks this.
 - **The author's common wrong answers come first** (after "correct"). If the answer matches one within the question's tolerance, its hint is shown. A diagnosis written by someone who knows the problem ("that's the period with Earth's gravity") beats both "close" and a generic message. The editor recommends adding them, with guidance to assume students skip a unit conversion or use g = 10 instead of 9.8, and a save warning appears when a numeric question has none, when one sits inside the correct answer's tolerance, or when two are too close to tell apart.
 - **Close earns half credit.** Within twice the tolerance means the method was right but the measurement was rough; the feedback asks for a more careful measurement.
-- **Choice feedback comes from the author,** per option, because the author knows which misconception each wrong option stands for. A general fallback covers blank feedback, and it never names the right option.
+- **Choice feedback comes from the author first,** per option, because the author knows which misconception each wrong option stands for. When the author leaves an option blank, the suggestion made by the AI check at Save is used, but only if it passed the code checks and the AI's own answer matched the key. Otherwise a general fallback, which never names the right option. Grading a choice answer still makes no LLM call: the suggestion was written and checked once, when the question was saved.
 - **Written answers: an exact match is checked first.** Both sides are standardised (case, apostrophes, punctuation, spaces), and an exact match with a reference answer is correct with no LLM call. There's no fuzzy matching: "mass cancels" and "mass doesn't cancel" are nearly identical strings with opposite meanings.
 - **Grading never breaks a submission.** An unexpected error is logged, and the attempt is saved with "couldn't be checked right now", never a 500.
 - **Every student-facing sentence is in one file**, `grading/messages.py`, so the wording can be reviewed and changed in one place. The tests refer to messages by name, not by text.
@@ -145,9 +150,21 @@ grade()
 
 Every LLM call goes through one function, `complete_json()`. It is built and tested, and will be used by the written-answer grader and its eval.
 - **Structured output only.** Each call names a strict JSON schema, and the caller can add its own check for what a schema can't express. The reply is still validated in code.
-- **One deadline, at most one retry.** The whole call, retry included, has 10 seconds, because a student is waiting. Only a malformed reply is retried: one cut off before it finished, which reasoning models can do when their hidden thinking uses up the token budget, or one that isn't valid JSON. A retry is skipped if less than 2 seconds are left. Timeouts, rate limits and server errors are not retried: they won't fix themselves in a second, and a 429 is also what a used-up spending cap looks like. The OpenAI SDK's own automatic retries are switched off, or they would add two more.
+- **One deadline, at most one retry.** The whole call, retry included, has 10 seconds, because a student is waiting. A stage can set its own: the metadata call on Save has 25, because the author is waiting, not a student, and the reply is longer. Only a malformed reply is retried: one cut off before it finished, which reasoning models can do when their hidden thinking uses up the token budget, or one that isn't valid JSON. A retry is skipped if less than 2 seconds are left. Timeouts, rate limits and server errors are not retried: they won't fix themselves in a second, and a 429 is also what a used-up spending cap looks like. The OpenAI SDK's own automatic retries are switched off, or they would add two more.
 - **Every request is logged** as one `LLMCall` row: stage, model, tokens, latency, and ok or a short error code. This is what the Evaluation page uses to show cost and speed. No prompt or student text is stored, and a failure to log never breaks grading.
 - **Per-model settings live in one place** (`simlab/settings.py`): which model each stage uses, its token limit, and options such as `temperature`, which reasoning models reject.
+
+### Question metadata (made on Save)
+
+After the call with Sailesh, every question gets **metadata made by an LLM when the author saves it**. Only choice questions have a generator so far (`backend/challenges/metadata/`); text and algebra will plug into the same framework. Numeric is frozen: it works and is tested, but isn't used in the challenges.
+
+- **Why at authoring time.** A question is written once, and students answer it many times. Paying for one call per question on Save, instead of one per student answer, keeps grading instant and free. Only questions whose content changed get a call: a hash of what the call depends on (prompt, set-up, options, key, the prompt file and the model) is stored with the metadata, so fixing a title or rewording an option's feedback makes no call.
+- **Why blind.** The model is never shown the key, the option feedback or a rubric. It answers the question itself, and code compares its pick with the author's. A model shown the key tends to just agree with it. A disagreement becomes a warning ("The AI picked option 2…"), and the AI's suggestions are then not used for students. The LLM never changes the key.
+- **Why before the transaction.** The calls run after validation and before `transaction.atomic()`. A call takes seconds, and a database transaction must not stay open across a network call.
+- **Save never fails because of it.** If a call fails (timeout, rate limit, a reply that is still malformed after one retry), the question is saved with its metadata marked `failed`, the author gets a warning, grading uses the plain path, and the next Save tries again.
+- **What code checks.** The option count and numbering (a mismatch counts as malformed and gets one retry); sim-card links (names that aren't on the card are dropped, and recorded for the author); concepts and issues (trimmed and capped; each issue becomes a warning). Each suggested feedback is marked `usable` only if it is short, has no number from the hidden physics model, and, on a wrong option, doesn't contain the right option's text. An unusable suggestion is kept, so the author can read it, but students never get it.
+- **What the author sees.** Under each choice question, a panel shows the AI's answer (with a red chip when it differs from the key), its concepts, sim links, issues and the idea behind each option. Under each option's feedback box, the editor says what a student who picks it will see: the author's text, the AI's suggestion (with a **Use this** button that copies it into the box) or the generic message. An edit to what the check depends on marks the panel "changed since the AI check" until the next Save.
+- **The prompt** is in `challenges/prompts/metadata_choice_v1/`, one file per part. It's a DRAFT by Claude, to be rewritten in my own words before the metadata eval. The first real run showed why the code checks matter: wrong-option feedback stated the answer in other words, and sim links used labels instead of names. The prompt was tightened for both, but a paraphrase can't be caught by code, which is what the metadata eval is for.
 
 ### The Evaluation page (`/evaluation`)
 
@@ -161,7 +178,7 @@ The README asks to compare eval runs, for example two prompts or two models on t
 
 ## Tests: what each file checks
 
-The tests are spread across three levels: **113 backend, 98 frontend unit and 8 end-to-end**.
+The tests are spread across three levels: **144 backend, 109 frontend unit and 8 end-to-end**.
 
 ### Backend (`docker compose exec api python manage.py test challenges`)
 
@@ -184,9 +201,9 @@ The tests are spread across three levels: **113 backend, 98 frontend unit and 8 
 - `--all-authored` keeps only the seeded example and all 5 sims.
 - It reports when there is nothing to delete.
 
-**`challenges/tests_grading.py`:** `grade()` without the LLM, 46 tests.
+**`challenges/tests_grading.py`:** `grade()` without the LLM, 50 tests.
 - **Standardising:** case, apostrophes ("doesn't" equals "doesnt"), punctuation and spaces, and `None`.
-- **Choice:** the author's feedback for right and wrong options; the fallbacks when feedback is blank or the list is short; invalid responses (`True`, `"1"`, out of range); a missing or broken key.
+- **Choice:** the author's feedback for right and wrong options; the fallbacks when feedback is blank or the list is short; invalid responses (`True`, `"1"`, out of range); a missing or broken key. The AI suggestion is used only for blank author feedback, and only when it's usable and the AI agreed with the key; grading a choice answer never builds an LLM client.
 - **Numeric:**
   - an answer exactly on the tolerance edge is correct
   - half credit just inside twice the tolerance
@@ -204,12 +221,15 @@ The tests are spread across three levels: **113 backend, 98 frontend unit and 8 
   - answers that weren't graded (no key, invalid input) get an empty score, also through the endpoint
   - the attempts endpoint saves the score and feedback
 
-**`challenges/tests_llm.py`:** the LLM layer, 11 tests, with the OpenAI client replaced by a fake (no real calls).
+**`challenges/tests_llm.py`:** the LLM layer, 15 tests, with the OpenAI client replaced by a fake (no real calls).
 - A good reply gives one logged row; a malformed reply (cut off, not JSON, or failing the caller's check) is retried once, giving two rows.
 - A timeout, a rate limit (429) or another HTTP error is not retried.
 - A retry is skipped when less than 2 s of the 10 s deadline is left, and each request only gets the time that's left.
 - Reasoning models aren't sent `temperature`; the others are.
 - The row is linked to its challenge or eval run, and a failure while logging never breaks the call.
+- A stage's own deadline is used when it sets one; a prompt folder is joined from its numbered parts without its README; metadata on Save is off under `manage.py test`.
+
+**`challenges/tests_metadata.py`:** metadata on Save, 23 tests, with a fake OpenAI client. One call per new or changed choice question and none for unchanged, text or numeric ones; the model never receives the key, option feedback or rubric; a failed or twice-malformed call still saves, with a warning, and the next Save retries; a disagreement warns; `clean()` drops unknown sim links and flags unusable suggestions; the author view returns metadata, the student view never does, and a client can't write it.
 
 ### Frontend unit tests (`npm test` in `frontend/`)
 
@@ -233,6 +253,8 @@ These use Node's built-in test runner, so no test packages were added. They test
   - it never changes the state it's given
   - new items get unique ids
 
+**`tests/metadata.test.js`:** metadata in the editor, 11 tests. It's kept from GET and Save but never sent; Save stores it by position; editing the prompt, kind, set-up, an option or the key marks it stale, and editing feedback doesn't; the five panel states; and "what students will see" follows the same order as `grading/choice.py`.
+
 **`tests/evalHelpers.test.js`:** the Evaluation page's logic, 21 tests: formatting, the headline numbers and differences between two runs, pass rate by type, merging the cases of two runs, both filters, and a run with no optional fields showing "–" everywhere.
 
 **`tests/validate.test.js`:** every pre-Save rule.
@@ -244,11 +266,11 @@ These use Node's built-in test runner, so no test packages were added. They test
 
 **`tests/e2e/author-flow.e2e.js`** drives the live API with the frontend's own form code, the same path the editor takes:
 1. The sample passes the client checks.
-2. It saves with no warnings.
+2. It saves with no warnings from the code checks, and the choice question gets its AI check (a real OpenAI call: the AI's own warnings are printed, not asserted, since its wording varies).
 3. Loading it back gives the identical payload.
 4. Students see it as ready, with no answer keys.
 5. A student submits an answer.
-6. Editing it keeps the ids and that answer, creates no duplicate, and returns the expected warning.
+6. Editing it keeps the ids and that answer, creates no duplicate, returns the expected warning, and reuses the unchanged choice question's AI check instead of making a new call.
 7. A bad save gives a 400 under the right question and changes nothing.
 8. Deleting it works.
 
@@ -266,9 +288,10 @@ The React components themselves (clicks, focus, dialogs) aren't covered. Adding 
 - **The two real challenges,** on two different PhET sims, written with this editor.
 - **Level (b) reuses** the write serializer, `check_challenge()` and the editor, and adds a draft/review status so generated challenges stay hidden until an author approves them.
 
-Further ahead, `FUTURE_SCOPE.md` covers five larger pieces:
-- checking that a question fits its simulation, using question metadata;
+Further ahead, `FUTURE_SCOPE.md` covers six larger pieces:
+- checking that a question fits its simulation, using question metadata (the sim-link part is now built);
 - hints that get more specific on later tries;
 - separate student and teacher access;
 - versioning questions and answer keys, so an attempt is always graded against the version it answered.
-- an LLM that drafts hints for wrong answers while the author writes the question (reviewed by the author; code computes the wrong values).
+- an LLM that drafts hints for wrong answers while the author writes the question (the multiple-choice part is now built as metadata on Save);
+- retrieval (RAG) to ground the question metadata in misconception research and earlier reviewed questions.

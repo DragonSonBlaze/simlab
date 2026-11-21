@@ -4,9 +4,9 @@ Three levels of tests cover the author pages and the author API. Run the command
 
 | Level | Where | Count | Needs the apps running? | Leaves data behind? |
 |---|---|---|---|---|
-| Backend unit tests | `backend/challenges/tests*.py` | 113 | the `api` container | no (Django uses a throwaway test database) |
-| Frontend unit tests | `frontend/tests/*.test.js` | 98 | the `web` container, or Node on the host | no (pure functions only) |
-| End-to-end test | `frontend/tests/e2e/author-flow.e2e.js` | 8 steps | the backend | no (deletes its own challenge, even when a step fails) |
+| Backend unit tests | `backend/challenges/tests*.py` | 144 | the `api` container | no (Django uses a throwaway test database) |
+| Frontend unit tests | `frontend/tests/*.test.js` | 109 | the `web` container, or Node on the host | no (pure functions only) |
+| End-to-end test | `frontend/tests/e2e/author-flow.e2e.js` | 8 steps | the backend (and makes one real OpenAI call) | no (deletes its own challenge, even when a step fails) |
 
 ## Backend unit tests
 
@@ -21,8 +21,9 @@ docker compose exec api python manage.py test challenges
 | `tests.py` | the starter's 11 tests for the student API |
 | `tests_author.py` | the author API: create, validation errors (400), update in place keeping student attempts, ownership of question ids, `status` can't be set by the client, the author view has the answer keys and the student view has none, delete with cascade, list counts, and every save warning |
 | `tests_cleanup.py` | the `cleanup_test_data` command: dry run, `[e2e]`-only by default, `--all-authored` keeps the seeded examples |
-| `tests_llm.py` | the LLM layer with a fake OpenAI client: one retry only on a malformed reply, no retry on timeouts, rate limits or HTTP errors, the 10 s deadline, one logged `LLMCall` row per request |
-| `tests_grading.py` | `grade()` without the LLM: text standardising, choice (the author's feedback and fallbacks, invalid responses), numeric (the tolerance edge, the author's common wrong answers first, half credit within 2× the tolerance, the five generic messages, invalid input, no answer key), text (empty, too long, exact match), feedback never containing the key, unexpected errors becoming "not graded", and the attempts endpoint saving the grade |
+| `tests_llm.py` | the LLM layer with a fake OpenAI client: one retry only on a malformed reply, no retry on timeouts, rate limits or HTTP errors, the 10 s deadline and a stage's own deadline, one logged `LLMCall` row per request, a prompt folder joined from its numbered parts, metadata off under `manage.py test` |
+| `tests_metadata.py` | question metadata on Save, with a fake OpenAI client: one call per new or changed choice question, none when nothing that matters changed, none for text or numeric; the call never gets the key, option feedback or rubric; a failed or twice-malformed call still saves with a warning and the next Save retries; a disagreement with the key warns; `clean()` drops unknown sim links, flags unusable suggestions and caps concepts and issues; off means no call; the author GET returns metadata, the student view never does, and a client can't write it |
+| `tests_grading.py` | `grade()` without the LLM: text standardising, choice (the author's feedback first, then the stored AI suggestion only when usable and agreeing with the key, then the fallbacks; invalid responses; no LLM client is built), numeric (the tolerance edge, the author's common wrong answers first, half credit within 2× the tolerance, the five generic messages, invalid input, no answer key), text (empty, too long, exact match), feedback never containing the key, unexpected errors becoming "not graded", and the attempts endpoint saving the grade |
 
 ## Frontend unit tests
 
@@ -35,6 +36,7 @@ docker compose exec web npm test     # or on the host: npm test
 | File | What it covers |
 |---|---|
 | `tests/form.test.js` | converting the form to the API payload and back (`toPayload`, `fromAuthorChallenge`), number parsing, % tolerance, writing set-up steps from values, mapping server errors to form fields, and the form reducer |
+| `tests/metadata.test.js` | question metadata in the editor: never sent by `toPayload`, kept by `fromAuthorChallenge`, stored by position on Save, marked stale only by edits the server re-checks (not by feedback edits or **Use this**), the five panel states, and "what students will see" in the same order as the backend |
 | `tests/evalHelpers.test.js` | the Evaluation page's logic: number formatting, headline numbers and their differences between two runs, pass rate by case type, merging two runs' cases, the "failures only" and "only where the runs differ" filters, and every field showing "–" when a run lacks it |
 | `tests/validate.test.js` | every pre-Save check in `validate.js`, including the cases that must not raise an error |
 
@@ -50,15 +52,17 @@ npm run test:e2e
 
 The steps:
 1. The sample passes the client checks.
-2. Creating it returns 201 with no warnings.
+2. Creating it returns 201 with no warnings from the code checks, and metadata for the choice question.
 3. Loading it back gives the same payload.
 4. Students see it, with no answer keys.
 5. A student submits an answer.
-6. Editing it keeps the question ids and that answer, and returns warnings.
+6. Editing it keeps the question ids and that answer, returns warnings, and reuses the choice question's metadata.
 7. A bad save gives a 400 under the right question and changes nothing.
 8. Deleting it returns 204.
 
 Its challenge is titled `[e2e] Gravity on Planet X`.
+
+**It makes one real OpenAI call:** the sample's choice question gets its AI check on the POST (about 4 s). Step 2 asserts that the metadata is there and that the code checks give no warnings; the AI's own warnings are printed, not asserted, because a real model's wording varies. Step 6 checks that the unchanged question's metadata is reused, with no new call. If OpenAI is down, the metadata is `failed` and the test still passes, as Save does.
 
 ## Manual check in the browser (http://localhost:5173)
 
@@ -67,11 +71,12 @@ Its challenge is titled `[e2e] Gravity on Planet X`.
 3. **Warnings:** set Length 1 to 2 in a question and Save. An amber "Saved with warnings" dialog appears, and clicking a warning jumps to its question.
 4. **Errors:** click Save on an empty form. A dialog lists every problem, and clicking one jumps to that field.
 5. **Student side:** Preview, then answer and Submit. With the sample challenge:
-   - Choice: each option shows the author's feedback for it.
+   - Choice: each option shows the author's feedback for it (or, for a blank one, the AI's checked suggestion).
    - Numeric: 1.18 is correct (green), 1.25 is close (amber, half credit), 1.419 and 0.59 get the author's hints (Earth's gravity, half a swing), 3 or 11.79 is wrong (red, one of the polite generic messages), and "abc" asks for a number (blue, not graded). The feedback never shows the key or the tolerance.
    - Written: the second model answer in a different case counts as correct. Other text says grading isn't implemented yet; the LLM branch comes next.
-6. **Removing an answered question:** the editor warns that its student attempts will be deleted on Save.
-7. **Delete:** from the list or the editor header. The message states the question and attempt counts.
+6. **AI check on a choice question:** save the sample. Under the choice question, the "AI check" panel shows the AI's answer, concepts and sim links. Blank one wrong option's feedback: the line under it says what students will see (the AI's suggestion, with **Use this**, or the generic message). **Use this** copies the suggestion into the box. Edit the prompt: the panel says "Changed since the AI check". Save: it's fresh again. Preview, pick the blank option, and the AI's suggestion comes back as feedback. Mark a wrong key and Save: a warning says the AI picked a different option, and the panel shows a red "differs from your key".
+7. **Removing an answered question:** the editor warns that its student attempts will be deleted on Save.
+8. **Delete:** from the list or the editor header. The message states the question and attempt counts.
 
 ## Undoing test data
 

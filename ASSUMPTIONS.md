@@ -7,6 +7,7 @@ It covers what is built so far:
 - the author API (`/api/author/challenges/`)
 - the save checks
 - grading without the LLM
+- question metadata made by an LLM on Save (choice questions so far)
 - the tests
 
 The LLM grading of written answers and its eval will be added here when they land.
@@ -73,13 +74,33 @@ The LLM grading of written answers and its eval will be added here when they lan
     - a numeric answer written anywhere students can see it
     - the rubric and feedback points above
   - A warning is a judgement call. A tight tolerance can be deliberate, and a sim card can be incomplete. So the author keeps the final say.
-- **The save checks are code rules only, with no LLM call.** Saving is fast and costs nothing. Code can't tell whether the prose makes sense or whether an answer key is physically right; that is the author's job here, and level (b)'s problem to solve for generated keys.
+- **The save checks are code rules only.** Code can't tell whether the prose makes sense or whether an answer key is physically right. For choice questions, the AI check made on Save (see "Question metadata") now gives a second opinion on the key and flags unclear wording, as warnings only; for other types it's still the author's job, and level (b)'s problem to solve for generated keys.
 - **The server tidies what it stores:** text is trimmed, blank learning goals and blank extra reference answers are dropped, and the rubric keeps only its non-blank lines.
 - **A saved challenge is `ready` and students see it straight away.** There's no draft or review step yet; level (b) needs one for generated challenges. The status is set by the server, never by the client, and a save also clears any old generation `error`.
 - **Edits update questions in place**, matched by id, so students' attempts survive an edit. A question id must belong to the challenge being edited, and a create (POST) may not carry question ids at all.
 - **Removing a question deletes its attempts** (the starter's cascade). The editor asks first, shows how many attempts there are, and the removal only happens on the next Save. Deleting a challenge works the same way.
 - **Each save is one database transaction:** a challenge is never half saved.
 - **Size limits** on every text and list (for example 50 questions, 10 options, 20 set-up values, 255 characters for a title), so one request can't store anything huge.
+
+## Question metadata (made by an LLM on Save)
+
+After the call with Sailesh, LLM-made metadata on each question is the default, because a question is written once and its cost is paid once.
+
+- **One call per changed question, on Save,** and only for answer types that have a generator: choice so far. Text and numeric questions get empty metadata (`{}`). A question whose prompt, set-up, options and key haven't changed (and with the same prompt file and model) reuses its stored metadata, so editing a title or an option's feedback makes no call.
+- **Save never fails because of it.** A failed call (timeout, rate limit, a reply still malformed after one retry, a missing key) saves the question with metadata `{"status": "failed", …}` and a warning; the next Save tries again. I chose this over blocking Save, which would stop all authoring whenever OpenAI is down.
+- **A blind key check.** The model never sees the answer key, the option feedback or a rubric. It answers the question itself, and code compares its pick with the author's key. If they differ, the author gets a warning and students never see the AI's suggestions for that question. The LLM never changes the key.
+- **Students see AI text only when it passed the checks and the model agreed with the key,** and only for an option whose author feedback is blank. The author's own feedback always wins. A suggestion passes the checks when it is at most 300 characters, contains no number from the sim card's hidden physics model, and, on a wrong option, doesn't contain the correct option's text (only checked when that text is at least 2 words, so "Yes"/"No" options don't misfire). A paraphrase of the answer can't be caught by code; the prompt forbids it, and the metadata eval is meant to measure it.
+- **The model sees the sim card's `physics_model`,** because answering needs it. Its numbers are kept out of student text by the check above.
+- **Sim-card links are kept only if they are exact `name`s on the card.** The rest are dropped and recorded in `dropped_links`, without a warning: it's the model's mistake, not the author's.
+- **The metadata is never sent to students,** and any `metadata` a client sends is ignored. Only the author API returns it (read-only).
+- **`LLMCall.challenge` is empty for a create.** The calls run before the challenge exists, so only calls made on an edit are linked to their challenge.
+- **On by default; `LLM_METADATA_ON_SAVE=0` turns it off** (metadata `{"status": "off"}`). It is always off under `manage.py test`, so no unit test can reach OpenAI. The end-to-end test does make a real call.
+- **The prompt and the warning wording are DRAFTs** (`challenges/prompts/metadata_choice_v1/`, `challenges/metadata/messages.py`), to be rewritten in my own words.
+- **The model is gpt-5.4-mini.** gpt-4.1-mini was timed on the same question at about the same speed (about 3.5 s a call for both), and tended to link every control on the sim card, not just the ones the question uses.
+
+## Numeric questions are frozen
+
+Numeric grading (the tolerance, the author's common wrong answers, half credit, the generic messages) works and is tested, but after the call with Sailesh the challenges don't use it: the time went into the choice, text and algebra pipelines. It stays in the code rather than being deleted, which would cost time and put the migrations at risk. Numeric questions get no metadata.
 
 ## Tests and test data
 
@@ -101,6 +122,7 @@ The LLM grading of written answers and its eval will be added here when they lan
 - **Attempts don't record which version of a question they answered.** Edits update questions in place, so after an edit an old attempt's grade may reflect the old answer key. How I would have added versioning with more time is in `FUTURE_SCOPE.md`.
 - **The checks can't tell whether a question's prose fits the sim**, only its structured set-up values and `measured_with`. `FUTURE_SCOPE.md` sketches how question metadata could close that gap, and how student and teacher access could be separated.
 - **Written answers are only partly graded.** Empty, too-long and exact-match answers are graded in code. Any other written answer is saved with "Grading is not implemented yet" until the LLM branch is built.
+- **Saving takes a few seconds when a choice question changed:** about 4 s per changed choice question, one after another. The Save button says "Saving and checking questions…" meanwhile.
 - **The student-facing feedback messages are a first draft** (`backend/challenges/grading/messages.py`). They follow the rules below but will be reworded.
 
 ## Grading (code only, no LLM)
@@ -108,7 +130,8 @@ The LLM grading of written answers and its eval will be added here when they lan
 - **Choice and numeric answers never use an LLM.** Code decides them instantly and for free, so they need unit tests but no eval.
 - **Choice:**
   - The student's answer must be an option index sent as a whole number.
-  - The feedback is the author's text for the option picked. If that text is blank, a general "correct" or "try it in the sim" message is shown, which never names the right option.
+  - The feedback is the author's text for the option picked. If that text is blank, the AI check's suggestion is used when it passed the checks and the AI agreed with the key (see "Question metadata"). Otherwise a general "correct" or "try it in the sim" message is shown, which never names the right option.
+  - Grading a choice answer makes no LLM call.
   - There's no partial credit.
 - **Numeric:**
   - The answer box takes a plain number. "1,2" or "1.2 s" is rejected with a request for a number, not guessed at.
@@ -116,7 +139,7 @@ The LLM grading of written answers and its eval will be added here when they lan
   - **The author's common wrong answers:** next, in the author's order. The first one within the tolerance gives its hint.
   - **Close:** within twice the tolerance, for half credit.
   - **Wrong:** anything else gets one of five polite generic messages, such as "Not quite. Please check the values you set in the simulation and try again." The message is chosen from the answer, so resubmitting the same value gives the same message.
-- **Hints are a property of the question.** Specific feedback only comes from what the author wrote. No automatic guessing at slips, and no LLM writing feedback for choice or numeric answers.
+- **Hints are a property of the question.** Specific feedback comes from what the author wrote, or, for a blank choice option, from the AI suggestion checked and stored when the question was saved, which the author can see and adopt. No automatic guessing at slips, and no LLM writing feedback while a student waits.
 - **Feedback never reveals the key or the tolerance, and never says "too high" or "too low".** Students can resubmit freely, so a direction would let them home in on the answer without using the sim.
 - **Written answers are compared after standardising both sides:** lowercase; apostrophes removed, so "doesn't" equals "doesnt"; other punctuation turned into spaces; spaces collapsed. Only an exact match counts. There's no fuzzy matching, because "mass cancels" and "mass doesn't cancel" look almost the same.
 - **A written answer over 1,500 characters is sent back** to be shortened rather than graded.

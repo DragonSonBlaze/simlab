@@ -1,6 +1,6 @@
 # Future scope
 
-If I had more time, these are the things I would have built next, and how I would have approached them. None of them is built. What's built and why is in `DESIGN.md`, and the current assumptions and limits are in `ASSUMPTIONS.md`.
+If I had more time, these are the things I would have built next, and how I would have approached them. Parts of sections 1 and 5 have since been built, as question metadata on Save; each section says what. What's built and why is in `DESIGN.md`, and the current assumptions and limits are in `ASSUMPTIONS.md`.
 
 ---
 
@@ -24,7 +24,9 @@ The checks could then go beyond the set-up values:
 - the prompt and set-up steps actually mention what the metadata says (extending today's "set-up steps don't mention this value" warning);
 - a "measure" question has something to measure with, and a "predict" question has a control to change.
 
-**How I would approach it.** The author would fill the metadata from dropdowns built from the sim card, the same way set-up values are picked today. Level (b)'s generator would be required to produce it too. I would start with code rules, like the current warnings, so the checks stay fast, free and predictable. A model could later judge whether the prose matches the metadata, as a warning the author can override, never as a block.
+**Part of this is now built.** Choice questions get LLM-made metadata on Save, and it includes `sim_links`: the controls, readouts and tools the question uses. Code keeps only names that are on the sim card and drops the rest. The author sees the links under the question. The rest is still future scope: the measured quantity and its unit, the controls held fixed, checking the prose against the metadata, and metadata for the other answer types.
+
+**How I would approach the rest.** The author would fill the metadata from dropdowns built from the sim card, the same way set-up values are picked today. Level (b)'s generator would be required to produce it too. I would start with code rules, like the current warnings, so the checks stay fast, free and predictable. A model could later judge whether the prose matches the metadata, as a warning the author can override, never as a block.
 
 ## 2. Hints that get more specific on later tries
 
@@ -70,6 +72,8 @@ This matters when a question is edited after students have submitted:
 
 ## 5. An LLM to help authors write hints for wrong answers
 
+**Update: the multiple-choice part is now built,** as question metadata made on Save (`DESIGN.md`, "Question metadata"). For every option, the model drafts the idea behind it and a suggested feedback, without seeing the key. The author sees each suggestion under the option and can adopt it with **Use this**. Students only see a suggestion for an option the author left blank, and only when it passed the code checks and the model's own answer matched the key. The numeric part is moot for now: numeric questions are frozen and not used in the challenges. What follows is the original plan.
+
 **Today.** Hints are part of the question, written by the author: the feedback on each multiple-choice option, and the common wrong answers (a value plus a hint) on numeric questions. When an author leaves them out, students get a polite generic message. No LLM is involved, so a student's feedback is always something the author wrote or approved, it's the same every time, and it costs nothing when they submit.
 
 **With more time, I would have added an LLM that drafts these hints while the author is writing the question**, never while a student is answering:
@@ -78,3 +82,25 @@ This matters when a question is edited after students have submitted:
 - **The author reviews everything,** and saves it as part of the question like any hand-written hint. Students would still only ever see stored, reviewed text.
 
 Like every LLM task here, it would need its prompt in the repo, every call logged in `LLMCall`, and its own eval. For example: do the computed wrong values match the mistakes they claim, and do the hints avoid giving the answer away?
+
+## 6. Ground the question metadata with retrieval (RAG)
+
+**Today.** The metadata call on Save sees only the question and the sim card. So the misconceptions it names and the concept tags it writes come from the model's general knowledge, and the tags are free text: two questions about the same idea can be tagged differently.
+
+**With more time, I would have added retrieval:** at Save, find the material most relevant to the question and put it into the same metadata call. The sources, roughly in the order I'd add them:
+1. **A fixed concept list per sim,** so tags come from a controlled vocabulary instead of free text.
+2. **Published physics-misconception research and PhET's teacher guides** for each sim, so the idea behind a wrong option is grounded in what students are known to think.
+3. **Earlier questions whose metadata an author reviewed,** as worked examples.
+4. **Once real students use it, the most common wrong answers from `Attempt`,** anonymised.
+
+**How I would approach it.**
+- Embeddings stored in the existing Postgres with `pgvector`, so there's no new database to run.
+- One embedding call per changed question, at authoring time only, like the metadata itself. It's cheap, and students never wait for it.
+- The retrieved passages would be listed in the metadata, so the author can see where a misconception came from.
+
+**How I'd know it helps.** It would get its own eval. First, does retrieval find the right passages (recall on a small labelled set)? Second, do the metadata's code checks and its agreement with the author's key improve with RAG compared with without it? That's two runs on the same cases, compared on the Evaluation page.
+
+**Risks I would have to handle.**
+- Retrieved text is untrusted input, just like the question, so the prompt would treat it as data, never as instructions.
+- Hidden values from `physics_model` must still never reach students, so the same number check would apply to anything retrieval adds.
+- Student answers would have to be anonymised before they're stored for retrieval.
