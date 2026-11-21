@@ -44,6 +44,7 @@ EMPTY_KEY = {
     "choice_feedback": [],
     "rubric": "",
     "wrong_answers": [],
+    "symbols": [],
 }
 
 
@@ -145,7 +146,36 @@ def text_key(attrs):
     }
 
 
-ANSWER_KEYS = {"numeric": numeric_key, "choice": choice_key, "text": text_key}
+MAX_SYMBOLS = 10
+
+
+def algebra_key(attrs):
+    """A LaTeX reference expression and the symbols an answer may use; the key must read with them."""
+    from .grading.algebra.parse import Unreadable, read, symbol_name
+
+    latex, symbols = attrs.get("answer"), attrs.get("symbols")
+    if symbols is None:
+        symbols = []
+    if not isinstance(symbols, list) or len(symbols) > MAX_SYMBOLS:
+        raise error("symbols", f"List the symbols as a list of at most {MAX_SYMBOLS}.")
+    symbols = [s.strip() if isinstance(s, str) else s for s in symbols]
+    names = [symbol_name(s) if isinstance(s, str) else None for s in symbols]
+    if any(name is None for name in names):
+        raise error("symbols", "Each symbol must be one LaTeX symbol, like L, g, \\theta or m_1.")
+    if len(set(names)) != len(names):
+        raise error("symbols", "A symbol is listed twice.")
+    if not isinstance(latex, str) or not latex.strip():
+        raise error("answer", "Write the reference answer in LaTeX.")
+    try:
+        read(latex, set(names))
+    except Unreadable as problem:
+        if problem.code == "unknown_symbols":
+            raise error("answer", f"The reference answer uses {', '.join(problem.detail['unknown'])}: add it to the symbols.")
+        raise error("answer", "The reference answer couldn't be read as LaTeX, or is too long to check.")
+    return {**EMPTY_KEY, "answer": latex.strip(), "symbols": symbols}
+
+
+ANSWER_KEYS = {"numeric": numeric_key, "choice": choice_key, "text": text_key, "algebra": algebra_key}
 
 
 class QuestionWriteSerializer(serializers.Serializer):
@@ -173,6 +203,7 @@ class QuestionWriteSerializer(serializers.Serializer):
     choice_feedback = serializers.JSONField(required=False, allow_null=True)
     rubric = serializers.JSONField(required=False, allow_null=True)
     wrong_answers = serializers.JSONField(required=False, allow_null=True)
+    symbols = serializers.JSONField(required=False, allow_null=True)
 
     def validate_sim_setup(self, setup):
         # Flat {control name: number or text}: it's sent straight to a generated sim's set_params.
@@ -285,6 +316,7 @@ class AuthorQuestionSerializer(serializers.ModelSerializer):
             "rubric",
             "measured_with",
             "wrong_answers",
+            "symbols",
             "metadata",  # read-only: made by the server on Save. The write serializer has no such field.
             "attempt_count",
         ]

@@ -46,7 +46,8 @@ class ChallengeSummarySerializer(serializers.ModelSerializer):
 class QuestionSerializer(serializers.ModelSerializer):
     class Meta:
         model = Question
-        fields = ["id", "order", "kind", "prompt", "setup_instructions", "sim_setup", "answer_type", "choices", "unit"]
+        # symbols: the LaTeX symbols an algebra answer may use. Never the answer itself.
+        fields = ["id", "order", "kind", "prompt", "setup_instructions", "sim_setup", "answer_type", "choices", "unit", "symbols"]
 
 
 class ChallengeDetailSerializer(serializers.ModelSerializer):

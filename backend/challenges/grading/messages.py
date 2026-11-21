@@ -29,6 +29,37 @@ TEXT_SCORE_PREFIX = "{score}/10. "
 # The nudge when nothing more specific is usable (no stored feedback, no usable model sentence, no hint).
 TEXT_FALLBACK = "Check your explanation against what you saw in the simulation: which key idea is still missing or unclear?"
 
+# --- Algebra (LaTeX answers, checked by SymPy). DRAFT, like the rest of this file: Max rewrites these.
+# None of them shows the key: they name the kind of mistake, never the fix.
+ALGEBRA_CORRECT = "Correct: your expression is equivalent to the expected one."
+ALGEBRA_WRONG = "Not quite. Check your working step by step, starting from the relationship the simulation shows."
+ALGEBRA_UNKNOWN_SYMBOLS = "Your answer uses {unknown}, which this question doesn't. Use only: {allowed}."
+ALGEBRA_UNREADABLE = {
+    "empty": "Write your answer in LaTeX, then submit.",
+    "unreadable": "This couldn't be read as a math expression. Check it in the preview, then submit again.",
+    "too_big": "This expression is too long or too large to check. Write it in a simpler form.",
+    "equation": "Write your answer as one expression, or as \"T = …\" with one symbol on the left.",
+}
+ALGEBRA_MISTAKES = {
+    "sign": "Close: your expression has the right form but the opposite sign. Check the signs.",
+    "inverted": "Your expression is upside down: check what belongs in the numerator and what in the denominator.",
+    "constant_factor": "The way your answer depends on the variables is right. Check a constant factor.",
+    "root": {
+        "missing": "Check your square roots: one seems to be missing.",
+        "extra": "Check your square roots: there seems to be one too many.",
+    },
+    "power": "Check the power of {0}.",
+    "trig": {
+        "sin_cos_swapped": "Check which trig function you used: sine and cosine may be the wrong way round.",
+        "small_angle": "Check whether this question wants the exact trig function or the small-angle form.",
+    },
+    "swapped": "Two of your variables seem to be in each other's places: check {0} and {1}.",
+    "terms": {
+        "constant_term": "Your expression is off by a constant term. Check each term.",
+        "one_term": "One term is missing, extra or wrong. Check each term.",
+    },
+}
+
 # The version used when the question has no unit (e.g. a count), so no "in ." is left behind.
 NUMERIC_INVALID_NO_UNIT = "Enter your answer as a plain number."
 

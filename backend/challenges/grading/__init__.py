@@ -11,13 +11,14 @@ import logging
 
 from ..guardrails import GRADING_FAILED
 from . import messages
+from .algebra import grade_algebra
 from .choice import grade_choice
 from .numeric import grade_numeric
 from .text import grade_text
 
 logger = logging.getLogger(__name__)
 
-GRADERS = {"choice": grade_choice, "numeric": grade_numeric, "text": grade_text}
+GRADERS = {"choice": grade_choice, "numeric": grade_numeric, "text": grade_text, "algebra": grade_algebra}
 
 
 def grade(question, response):
@@ -32,5 +33,5 @@ def grade(question, response):
         # A grading bug must never become a 500 for the student: log it and save the answer ungraded.
         logger.exception("Grading failed for question %s", question.pk)
         return {"is_correct": False, "score": None, "feedback": messages.NOT_GRADED, "review_reasons": [GRADING_FAILED]}
-    # Choice and numeric are decided by code: nothing for a teacher to review.
+    # Choice, numeric and algebra are decided by code: nothing for a teacher to review.
     return {"review_reasons": [], **result}

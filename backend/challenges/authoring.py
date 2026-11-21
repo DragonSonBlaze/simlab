@@ -20,6 +20,7 @@ QUESTION_FIELDS = [
     "rubric",
     "measured_with",
     "wrong_answers",
+    "symbols",
 ]
 
 

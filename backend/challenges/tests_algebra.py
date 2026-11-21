@@ -1,0 +1,221 @@
+"""Algebra answers (grading/algebra/): safe reading, equivalence, each mistake module, the author API.
+
+Everything here is SymPy in code: no LLM, so no fakes are needed.
+"""
+
+import time
+
+from django.core.cache import cache
+from django.test import SimpleTestCase, TestCase
+from rest_framework.test import APIClient
+
+from .grading import grade, messages
+from .grading.algebra import grade_algebra_detailed
+from .grading.algebra.mistakes import DETECTORS
+from .grading.algebra.parse import Unreadable, read, symbol_name
+from .models import Attempt, Challenge, Question
+from .tests_author import AUTHOR_URL, example_payload
+
+G_KEY = r"\frac{4\pi^2 L}{T^2}"  # g from a pendulum's length and period
+
+
+def question(answer=G_KEY, symbols=("L", "T")):
+    return Question(answer_type="algebra", answer=answer, symbols=list(symbols))
+
+
+def graded(response, **fields):
+    """The student's `response` graded against question(**fields) (whose `answer` is the key)."""
+    return grade_algebra_detailed(question(**fields), response)
+
+
+class ReadTests(SimpleTestCase):
+    def test_symbols(self):
+        self.assertEqual([symbol_name(s) for s in ["L", r"\theta", "m_1", " g "]], ["L", "theta", "m_{1}", "g"])
+        for bad in ["", "Lg", r"\frac{1}{2}", r"\pi", "2", "x" * 31]:
+            with self.subTest(bad=bad):
+                self.assertIsNone(symbol_name(bad))
+
+    def test_pi_is_the_number_and_symbols_are_positive(self):
+        expr = read(r"2\pi\sqrt{L/g}", {"L", "g"})
+        self.assertEqual({s.name for s in expr.free_symbols}, {"L", "g"})
+        self.assertTrue(all(s.is_positive for s in expr.free_symbols))
+
+    def test_a_symbol_before_a_bracket_is_a_product_not_a_function(self):
+        self.assertEqual(read(r"2\pi (L/g)", {"L", "g"}), read(r"2\pi \cdot (L/g)", {"L", "g"}))
+        self.assertEqual(read(r"m (g + L)", {"m", "g", "L"}), read(r"m g + m L", {"m", "g", "L"}).factor())
+
+    def test_t_equals_is_read_as_its_right_hand_side(self):
+        self.assertEqual(read(r"T = 2L", {"L"}), read(r"2L", {"L"}))
+        with self.assertRaises(Unreadable) as caught:
+            read(r"2L = T^2", {"L", "T"})
+        self.assertEqual(caught.exception.code, "equation")
+
+    def test_what_cant_be_read_is_named(self):
+        cases = {
+            "": "empty",
+            "   ": "empty",
+            r"\frac{L}{T": "unreadable",
+            r"\input{L}": "unknown_symbols",  # not a file read: just the symbols "input" and L
+            "x" * 301: "too_big",
+            "123456789 L": "too_big",
+            r"L^{13}": "too_big",
+            r"L^{L^{L}}": "too_big",
+            "+".join(["L"] * 200): "too_big",
+            r"L < T": "equation",
+        }
+        for latex, code in cases.items():
+            with self.subTest(latex=latex[:30]):
+                with self.assertRaises(Unreadable) as caught:
+                    read(latex, {"L", "T"})
+                self.assertEqual(caught.exception.code, code)
+
+    def test_hostile_input_is_refused_quickly(self):
+        started = time.monotonic()
+        for latex in [r"2^{2^{100}}", r"9^{9^{9}}", r"10^{1000000}", "+".join(["L"] * 500), r"(L+1)^{50}"]:
+            with self.assertRaises(Unreadable):
+                read(latex, {"L"})
+        self.assertLess(time.monotonic() - started, 5)
+
+
+class EquivalenceTests(SimpleTestCase):
+    def test_equivalent_forms_are_correct_with_no_llm(self):
+        for answer in [G_KEY, r"4\pi^2 L/T^2", r"\frac{(2\pi)^2 L}{T^{2}}", r"g = \frac{4 \pi^{2} L}{T^2}", r"4\pi^2 L T^{-2}", r"\left(\frac{2\pi}{T}\right)^2 L"]:
+            with self.subTest(answer=answer):
+                result = graded(answer)
+                self.assertEqual((result.path, result.is_correct, result.score), ("correct", True, 1.0))
+                self.assertEqual(result.feedback, messages.ALGEBRA_CORRECT)
+
+    def test_roots_split_or_joined_are_the_same(self):
+        q = {"answer": r"2\pi\sqrt{\frac{L}{g}}", "symbols": ("L", "g")}
+        for answer in [r"2\pi\sqrt{L}/\sqrt{g}", r"\sqrt{\frac{4\pi^2 L}{g}}", r"2\pi (L/g)^{1/2}"]:
+            with self.subTest(answer=answer):
+                self.assertTrue(graded(answer, **q).is_correct)
+
+    def test_photoelectric_key(self):
+        q = {"answer": r"\frac{hf-\phi}{e}", "symbols": ("h", "f", r"\phi", "e")}
+        self.assertTrue(graded(r"\frac{hf}{e} - \frac{\phi}{e}", **q).is_correct)
+        self.assertEqual(graded(r"\frac{\phi-hf}{e}", **q).mistake, "sign")
+
+
+class MistakeTests(SimpleTestCase):
+    def test_each_module_names_its_mistake(self):
+        cases = [
+            (r"-\frac{4\pi^2 L}{T^2}", "sign", {}),
+            (r"\frac{T^2}{4\pi^2 L}", "inverted", {}),
+            (r"\frac{L}{T^2}", "constant_factor", None),
+            (r"\frac{2\pi^2 L}{T^2}", "constant_factor", None),
+            (r"\frac{4\pi^2 L^2}{T^2}", "power", {"symbol": "L", "off_by": 1}),
+            (r"\frac{4\pi^2 L}{T}", "power", {"symbol": "T", "off_by": 1}),
+            (r"\frac{4\pi^2 T}{L^2}", "swapped", {"symbols": ["L", "T"]}),
+            (r"2\pi\sqrt{L}/T", "root", {"which": "extra"}),
+            (r"\frac{4\pi^2 L}{T^2} + 1", "terms", {"which": "constant_term"}),
+            (r"\frac{4\pi^2 L}{T^2} + L", "terms", {"which": "one_term"}),
+        ]
+        for answer, code, detail in cases:
+            with self.subTest(answer=answer):
+                result = graded(answer)
+                self.assertEqual((result.path, result.mistake, result.score, result.is_correct), ("mistake", code, 0.0, False))
+                if detail is not None:
+                    self.assertEqual(result.detail, detail)
+
+    def test_missing_root(self):
+        result = graded(r"\frac{4\pi^2 L^2}{g^2}", answer=r"\frac{2\pi L}{g}", symbols=("L", "g"))
+        self.assertEqual((result.mistake, result.detail), ("root", {"which": "missing"}))
+
+    def test_trig(self):
+        q = {"answer": r"m g \sin\theta", "symbols": ("m", "g", r"\theta")}
+        self.assertEqual(graded(r"mg\cos\theta", **q).detail, {"which": "sin_cos_swapped"})
+        self.assertEqual(graded(r"mg\theta", **q).detail, {"which": "small_angle"})
+        self.assertTrue(graded(r"m g \sin(\theta)", **q).is_correct)
+
+    def test_feedback_names_symbols_as_declared_and_never_shows_the_key(self):
+        q = {"answer": r"m g \sin\theta", "symbols": ("m", "g", r"\theta")}
+        self.assertEqual(graded(r"m \theta \sin(g)", **q).feedback, messages.ALGEBRA_MISTAKES["swapped"].format("g", r"\theta"))
+        for answer in [r"-\frac{4\pi^2 L}{T^2}", r"\frac{L}{T^2}", r"\frac{4\pi^2 L^2}{T^2}", r"\sin(L)"]:
+            feedback = graded(answer).feedback
+            self.assertNotIn("4", feedback)
+            self.assertNotIn("frac", feedback)
+
+    def test_anything_else_is_a_general_nudge(self):
+        result = graded(r"\sin(L) + T")
+        self.assertEqual((result.path, result.mistake, result.feedback), ("unexplained", "", messages.ALGEBRA_WRONG))
+
+    def test_the_detectors_run_in_a_fixed_order(self):
+        self.assertEqual([m.CODE for m in DETECTORS], ["sign", "inverted", "constant_factor", "root", "power", "trig", "swapped", "terms"])
+
+
+class NotGradedTests(SimpleTestCase):
+    def test_unreadable_answers_are_sent_back_ungraded(self):
+        unknown = graded(r"\frac{4\pi^2 L}{g}")
+        self.assertEqual((unknown.path, unknown.score), ("unreadable", None))
+        self.assertEqual(unknown.feedback, messages.ALGEBRA_UNKNOWN_SYMBOLS.format(unknown="g", allowed="L, T"))
+        self.assertEqual(graded(r"\frac{L}{T").feedback, messages.ALGEBRA_UNREADABLE["unreadable"])
+        self.assertEqual(graded(None).feedback, messages.ALGEBRA_UNREADABLE["empty"])
+
+    def test_a_broken_key_is_no_key(self):
+        for fields in [{"answer": None}, {"answer": r"\frac{L}{"}, {"symbols": ("Lg",)}, {"answer": r"L q"}]:
+            with self.subTest(fields=fields):
+                self.assertEqual(graded("L", **fields).feedback, messages.NO_KEY)
+
+    def test_grade_dispatches_algebra_with_no_review(self):
+        self.assertEqual(
+            grade(question(), r"4\pi^2 L/T^2"),
+            {"is_correct": True, "score": 1.0, "feedback": messages.ALGEBRA_CORRECT, "review_reasons": []},
+        )
+
+
+class AlgebraApiTests(TestCase):
+    fixtures = ["examples"]
+
+    def setUp(self):
+        cache.clear()
+        self.client = APIClient()
+
+    def payload(self, **algebra):
+        payload = example_payload()
+        payload["questions"] = [
+            {
+                "kind": "explain",
+                "answer_type": "algebra",
+                "prompt": "Write g in terms of the length L and the period T.",
+                "setup_instructions": "No new set-up.",
+                "answer": G_KEY,
+                "symbols": ["L", "T"],
+                **algebra,
+            }
+        ]
+        return payload
+
+    def test_create_and_the_student_sees_symbols_not_the_key(self):
+        response = self.client.post(AUTHOR_URL, self.payload(), format="json")
+        self.assertEqual(response.status_code, 201, response.data)
+        stored = Question.objects.get(id=response.data["question_ids"][0])
+        self.assertEqual((stored.answer, stored.symbols), (G_KEY, ["L", "T"]))
+        student = self.client.get(f"/api/challenges/{response.data['id']}/").json()["questions"][0]
+        self.assertEqual(student["symbols"], ["L", "T"])
+        self.assertNotIn("answer", student)
+
+        attempt = self.client.post(f"/api/questions/{stored.id}/attempts/", {"response": r"4\pi^2 L/T^2"}, format="json")
+        self.assertEqual((attempt.status_code, attempt.json()["score"]), (201, 1.0))
+        self.assertEqual(Attempt.objects.get().review_reasons, [])
+
+    def test_bad_keys_are_400_under_the_right_field(self):
+        cases = {
+            "no key": ({"answer": ""}, "answer"),
+            "unreadable key": ({"answer": r"\frac{L}{"}, "answer"),
+            "undeclared symbol": ({"symbols": ["L"]}, "answer"),
+            "not one symbol": ({"symbols": ["L", "Tg"]}, "symbols"),
+            "listed twice": ({"symbols": ["L", "T", "L"]}, "symbols"),
+            "not a list": ({"symbols": "L, T"}, "symbols"),
+        }
+        for name, (change, field) in cases.items():
+            with self.subTest(name):
+                response = self.client.post(AUTHOR_URL, self.payload(**change), format="json")
+                self.assertEqual(response.status_code, 400)
+                self.assertIn(field, response.data["questions"][0])
+
+    def test_other_types_store_no_symbols(self):
+        payload = example_payload()
+        payload["questions"][0]["symbols"] = ["L"]
+        response = self.client.post(AUTHOR_URL, payload, format="json")
+        self.assertEqual(Question.objects.get(id=response.data["question_ids"][0]).symbols, [])
