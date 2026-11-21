@@ -210,7 +210,7 @@ export default function AddChallenge() {
     try {
       const result = form.id ? await updateChallenge(form.id, payload) : await createChallenge(payload);
       const warnings = withUids(result.warnings ?? [], uids);
-      dispatch(saved(result.id, result.question_ids, uids));
+      dispatch(saved(result.id, result.question_ids, uids, result.metadata ?? []));
       // Questions kept by id keep their attempts; new ones have none; removed ones are gone.
       setSavedCounts({
         questions: result.question_ids.length,
@@ -251,7 +251,8 @@ export default function AddChallenge() {
 
   const saveButton = (
     <Button variant="contained" onClick={save} disabled={saving || !loaded}>
-      {saving ? "Saving…" : "Save"}
+      {/* Save takes seconds when choice questions changed: each gets an AI check on the server. */}
+      {saving ? "Saving and checking questions…" : "Save"}
     </Button>
   );
 

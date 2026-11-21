@@ -1,4 +1,4 @@
-import { emptyQuestion } from "./form.js";
+import { emptyQuestion, metadataSource } from "./form.js";
 
 // The only place the author form changes. Every edit in the UI dispatches one of these actions.
 
@@ -11,7 +11,11 @@ export const moveQuestion = (uid, dir) => ({ type: "move_question", uid, dir });
 export const updateQuestion = (uid, patch) => ({ type: "update_question", uid, patch });
 // uids = the question uids in the order they were sent, so ids land on the right questions
 // even if the author added or moved one while the request was running.
-export const saved = (id, question_ids, uids) => ({ type: "saved", id, question_ids, uids });
+// metadata: the response's list, in the same (payload) order as question_ids.
+export const saved = (id, question_ids, uids, metadata = []) => ({ type: "saved", id, question_ids, uids, metadata });
+
+// A question has metadata once the server stored a status for it (ok, failed or off).
+const hasMetadata = (q) => Boolean(q.metadata?.status);
 
 export function formReducer(form, action) {
   switch (action.type) {
@@ -40,22 +44,34 @@ export function formReducer(form, action) {
     }
 
     // Shallow merge: nested blocks are replaced whole, e.g. { numeric: { ...q.numeric, value } }.
+    // An edit to what the AI check depends on marks its metadata stale until the next Save.
     case "update_question":
       return {
         ...form,
-        questions: form.questions.map((q) => (q.uid === action.uid ? { ...q, ...action.patch } : q)),
+        questions: form.questions.map((q) => {
+          if (q.uid !== action.uid) return q;
+          const next = { ...q, ...action.patch };
+          if (hasMetadata(q) && metadataSource(next) !== metadataSource(q)) next.metadataStale = true;
+          return next;
+        }),
       };
 
     // After a save, remember the server ids so the next Save is a PUT, never a duplicate create.
     case "saved": {
       const idByUid = {};
+      const metadataByUid = {};
       action.uids.forEach((uid, i) => {
         idByUid[uid] = action.question_ids?.[i];
+        metadataByUid[uid] = action.metadata?.[i] ?? {};
       });
       return {
         ...form,
         id: action.id,
-        questions: form.questions.map((q) => (idByUid[q.uid] ? { ...q, id: idByUid[q.uid] } : q)),
+        questions: form.questions.map((q) =>
+          idByUid[q.uid]
+            ? { ...q, id: idByUid[q.uid], metadata: metadataByUid[q.uid], metadataStale: false }
+            : q
+        ),
       };
     }
 

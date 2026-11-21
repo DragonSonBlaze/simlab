@@ -27,6 +27,9 @@ export const emptyQuestion = (answer_type = "numeric") => ({
   // `correct` holds the option's uid, not its index, so removing an earlier option can't move the right answer.
   choice: { options: [emptyOption(), emptyOption()], correct: null },
   text: { references: [""], rubric: [""] },
+  // Made by the server on Save (the AI check); shown to the author, never sent back.
+  metadata: {},
+  metadataStale: false, // edited since the last AI check, in a way that makes the next Save re-run it
 });
 
 export const emptyForm = () => ({
@@ -112,6 +115,15 @@ function questionPayload(q, order) {
   return payload;
 }
 
+// What the AI check depends on, mirroring the server's source_hash (backend/challenges/metadata/common.py):
+// kind, prompt, set-up, options and key. Option feedback isn't in it, so editing feedback (or "Use this")
+// doesn't make the metadata stale, and the server doesn't re-run the check for it either.
+export function metadataSource(q) {
+  const { order, measured_with, choice_feedback, wrong_answers, id, ...source } = questionPayload(q, 0);
+  return JSON.stringify(source);
+}
+
+// Never includes `metadata`: the server makes it, and ignores any a client sends.
 export function toPayload(form) {
   return {
     simulation: form.simulation,
@@ -138,6 +150,7 @@ function questionFromApi(q) {
     setup_instructions: q.setup_instructions ?? "",
     setup_rows: Object.entries(q.sim_setup ?? {}).map(([param, value]) => ({ uid: uid(), param, value: asText(value) })),
     measured_with: q.measured_with ?? "",
+    metadata: q.metadata ?? {},
   };
   if (answer_type === "numeric") {
     const wrong = (q.wrong_answers ?? []).map((w) => ({ uid: uid(), value: asText(w.value), feedback: w.feedback ?? "" }));

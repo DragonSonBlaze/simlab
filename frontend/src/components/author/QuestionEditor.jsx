@@ -7,6 +7,7 @@ import { ANSWER_TYPES, KINDS, stepsFromSetup } from "../../authoring/form";
 import AnswerKeyEditor from "./AnswerKeyEditor";
 import ConfirmDialog from "./ConfirmDialog";
 import { errorProps, fieldKey } from "./fieldErrors";
+import MetadataPanel from "./MetadataPanel";
 import SetupValuesEditor from "./SetupValuesEditor";
 
 // One question card. It never changes state itself: every edit goes up through onChange(patch),
@@ -139,6 +140,7 @@ export default function QuestionEditor({
         <Divider />
         <Typography variant="subtitle2">Answer key</Typography>
         <AnswerKeyEditor question={question} errors={errors} onClearError={onClearError} onChange={onChange} />
+        <MetadataPanel question={question} />
       </Stack>
 
       <ConfirmDialog

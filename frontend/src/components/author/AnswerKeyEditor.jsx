@@ -13,6 +13,7 @@ import {
 import AddIcon from "@mui/icons-material/Add";
 import CloseIcon from "@mui/icons-material/Close";
 import { emptyOption, parseNumber } from "../../authoring/form";
+import { studentFeedbackFor } from "../../authoring/metadataView";
 import { errorProps, fieldKey } from "./fieldErrors";
 import StringListEditor from "./StringListEditor";
 import WrongAnswersEditor from "./WrongAnswersEditor";
@@ -95,7 +96,25 @@ function NumericKey({ numeric, quid, errors, onClearError, onChange }) {
   );
 }
 
-function ChoiceKey({ choice, quid, errors, onClearError, onChange }) {
+// Under an option's feedback box: what a student who picks it will see when the author leaves it blank.
+function StudentSees({ question, index, onUse }) {
+  const { source, text } = studentFeedbackFor(question, index);
+  if (source === "author") return null;
+  if (source === "generic") {
+    return <FormHelperText sx={{ mt: 0 }}>Students will see the generic message.</FormHelperText>;
+  }
+  return (
+    <Stack direction="row" spacing={1} alignItems="center">
+      <FormHelperText sx={{ mt: 0, flexGrow: 1 }}>Students will see the AI's suggestion: “{text}”</FormHelperText>
+      {/* Copies it into the box: from then on it's the author's own text. */}
+      <Button size="small" onClick={() => onUse(text)}>
+        Use this
+      </Button>
+    </Stack>
+  );
+}
+
+function ChoiceKey({ question, choice, quid, errors, onClearError, onChange }) {
   const setOption = (uid, patch) => {
     onChange({ ...choice, options: choice.options.map((o) => (o.uid === uid ? { ...o, ...patch } : o)) });
     if ("text" in patch) onClearError(`choice.options.${uid}.text`);
@@ -147,6 +166,11 @@ function ChoiceKey({ choice, quid, errors, onClearError, onChange }) {
                   size="small"
                   fullWidth
                   multiline
+                />
+                <StudentSees
+                  question={question}
+                  index={index}
+                  onUse={(text) => setOption(option.uid, { feedback: text })}
                 />
               </Stack>
               <IconButton aria-label="Remove option" onClick={() => removeOption(option.uid)}>
@@ -215,7 +239,9 @@ export default function AnswerKeyEditor({ question, errors, onClearError, onChan
     case "numeric":
       return <NumericKey numeric={question.numeric} {...shared} onChange={(numeric) => onChange({ numeric })} />;
     case "choice":
-      return <ChoiceKey choice={question.choice} {...shared} onChange={(choice) => onChange({ choice })} />;
+      return (
+        <ChoiceKey question={question} choice={question.choice} {...shared} onChange={(choice) => onChange({ choice })} />
+      );
     case "text":
       return <TextKey text={question.text} {...shared} onChange={(text) => onChange({ text })} />;
     default:
