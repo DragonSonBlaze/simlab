@@ -78,6 +78,18 @@ export default function MetadataPanel({ question }) {
               </Stack>
             )}
             <Links links={data.sim_links} />
+            {data.injection_signals?.length > 0 && (
+              <Alert severity="warning" sx={{ py: 0 }}>
+                The question's text has phrases that look like instructions to the AI ({data.injection_signals.join(", ")}),
+                so none of its suggestions are shown to students.
+              </Alert>
+            )}
+            {data.moderation_hidden > 0 && (
+              <Alert severity="warning" sx={{ py: 0 }}>
+                The moderation check hid {data.moderation_hidden} of the AI's texts. Hidden suggestions are never shown to
+                students.
+              </Alert>
+            )}
             {data.issues?.map((issue) => (
               <Alert key={issue} severity="warning" sx={{ py: 0 }}>
                 {issue}
