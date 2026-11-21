@@ -1,4 +1,4 @@
-import { emptyQuestion } from "./form";
+import { emptyQuestion } from "./form.js";
 
 // The only place the author form changes. Every edit in the UI dispatches one of these actions.
 

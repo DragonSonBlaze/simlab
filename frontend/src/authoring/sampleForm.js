@@ -1,4 +1,4 @@
-import { emptyQuestion, uid } from "./form";
+import { emptyQuestion, uid } from "./form.js";
 
 // "Gravity on Planet X" on the pendulum sim (id 1). Loaded by /author/new?sample=1 for dev and demos.
 // Its toPayload output should match the payload example in FRONTEND_BRIEF.md section 8.

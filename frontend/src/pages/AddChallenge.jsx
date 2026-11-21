@@ -30,15 +30,14 @@ import {
 import sampleForm from "../authoring/sampleForm";
 import { validateForm } from "../authoring/validate";
 import SimulationFrame from "../components/SimulationFrame";
-import IssuesPanel from "../components/author/IssuesPanel";
+import IssuesDialog from "../components/author/IssuesDialog";
 import QuestionEditor from "../components/author/QuestionEditor";
 import SimCard from "../components/author/SimCard";
 import StringListEditor from "../components/author/StringListEditor";
-import { errorProps, fieldKey, focusField } from "../components/author/fieldErrors";
+import { errorProps, fieldKey } from "../components/author/fieldErrors";
 
 const UNREACHABLE = "Couldn't reach the server. Your work is still in the form.";
 const noIssues = { errors: [], warnings: [] };
-const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 // Issues arrive with a question index (position in the payload). Swap it for the question's uid,
 // so chips and labels stay on the right question if the author reorders after saving.
@@ -86,6 +85,9 @@ export default function AddChallenge() {
 
   const [saving, setSaving] = useState(false);
   const [issues, setIssues] = useState(noIssues); // from the LAST Save only
+  // The pop-up listing them. Closing only sets open: false, so the severity (and the title) stay put while it fades out.
+  const [dialog, setDialog] = useState({ open: false, severity: "error" });
+  const showIssues = (severity) => setDialog({ open: true, severity });
   const [unreachable, setUnreachable] = useState(false);
   const [toast, setToast] = useState({ open: false, severity: "success", message: "" });
   const notify = (severity, message) => setToast({ open: true, severity, message });
@@ -136,8 +138,7 @@ export default function AddChallenge() {
     const invalid = validateForm(form, sim);
     if (invalid.length > 0) {
       setIssues({ errors: invalid, warnings: [] });
-      notify("error", `Not saved: ${plural(invalid.length, "thing")} to fix first.`);
-      focusField(invalid[0].quid, invalid[0].field); // issues are in page order, so this is the topmost
+      showIssues("error");
       return;
     }
 
@@ -149,12 +150,13 @@ export default function AddChallenge() {
       const warnings = withUids(result.warnings ?? [], uids);
       dispatch(saved(result.id, result.question_ids, uids));
       setIssues({ errors: [], warnings });
-      notify(warnings.length ? "warning" : "success", warnings.length ? `Saved with ${plural(warnings.length, "warning")}` : "Saved");
+      if (warnings.length > 0) showIssues("warning");
+      else notify("success", "Saved");
       // The edit route keeps this same editor mounted; its form.id already matches, so nothing reloads.
       if (!form.id) navigate(`/author/${result.id}/edit`, { replace: true });
     } catch (err) {
       if (err.response?.status === 400) {
-        // DRF messages like "This field is required." need the field name to make sense in the panel.
+        // DRF messages like "This field is required." need the field name to make sense in the dialog.
         const named = issuesFromDrf(err.response.data).map((e) => ({
           ...e,
           message: e.field ? `${e.field}: ${e.message}` : e.message,
@@ -162,8 +164,7 @@ export default function AddChallenge() {
         const errors = withUids(named, uids);
         if (errors.length === 0) errors.push({ quid: null, field: "", message: "The server rejected the save." });
         setIssues({ errors, warnings: [] });
-        notify("error", `Not saved: ${plural(errors.length, "error")}`);
-        focusField(errors[0].quid, errors[0].field); // does nothing if no input matches the server's field name
+        showIssues("error");
       } else {
         // Network error, 404 (no author API yet) or 500. The form state is untouched.
         setIssues(noIssues);
@@ -315,7 +316,6 @@ export default function AddChallenge() {
             </Section>
 
             {unreachable && <Alert severity="error">{UNREACHABLE}</Alert>}
-            <IssuesPanel errors={issues.errors} warnings={issues.warnings} questions={form.questions} />
             <Stack direction="row" justifyContent="flex-end">
               {saveButton}
             </Stack>
@@ -355,6 +355,14 @@ export default function AddChallenge() {
           </Stack>
         </Grid>
       </Grid>
+
+      <IssuesDialog
+        open={dialog.open}
+        severity={dialog.severity}
+        issues={dialog.severity === "error" ? issues.errors : issues.warnings}
+        questions={form.questions}
+        onClose={() => setDialog({ ...dialog, open: false })}
+      />
 
       <Snackbar
         open={toast.open}

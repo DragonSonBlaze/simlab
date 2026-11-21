@@ -1,0 +1,200 @@
+// Tests for the pure form logic (src/authoring/form.js and formReducer.js). Run: npm test
+import { describe, test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import {
+  emptyForm,
+  emptyOption,
+  emptyQuestion,
+  fromAuthorChallenge,
+  issuesFromDrf,
+  parseNumber,
+  stepsFromSetup,
+  toPayload,
+} from "../src/authoring/form.js";
+import {
+  addQuestion,
+  formReducer,
+  moveQuestion,
+  removeQuestion,
+  saved,
+  setField,
+  setGoals,
+  updateQuestion,
+} from "../src/authoring/formReducer.js";
+import sampleForm from "../src/authoring/sampleForm.js";
+
+// The payload example from FRONTEND_BRIEF.md section 8: exactly what Save must send for the sample.
+const expectedPayload = JSON.parse(readFileSync(new URL("./sample-payload.json", import.meta.url), "utf8"));
+
+const [choiceQ, numericQ, textQ] = sampleForm.questions;
+const sim = {
+  parameters: [
+    { name: "length", label: "Length 1", unit: "m" },
+    { name: "gravity", label: "Gravity", unit: "m/s^2" },
+  ],
+};
+// The sample with one question swapped for a changed copy.
+const withQuestion = (index, patch) => ({
+  ...sampleForm,
+  questions: sampleForm.questions.map((q, i) => (i === index ? { ...q, ...patch } : q)),
+});
+const row = (param, value) => ({ uid: crypto.randomUUID(), param, value });
+
+describe("toPayload", () => {
+  test("the sample form gives the brief's payload example", () => {
+    assert.deepStrictEqual(toPayload(sampleForm), expectedPayload);
+  });
+
+  test("a % tolerance is converted to absolute using the value", () => {
+    const form = withQuestion(1, { numeric: { ...numericQ.numeric, tolerance: "5", tol_mode: "pct" } });
+    assert.equal(toPayload(form).questions[1].tolerance, 0.05895);
+  });
+
+  test("a % tolerance without a numeric value can't be converted, so it's null", () => {
+    const form = withQuestion(1, { numeric: { ...numericQ.numeric, value: "", tolerance: "5", tol_mode: "pct" } });
+    assert.equal(toPayload(form).questions[1].tolerance, null);
+  });
+
+  test("an empty number is null and junk is sent as-is for the server to reject", () => {
+    const form = withQuestion(1, { numeric: { ...numericQ.numeric, value: "", tolerance: "abc" } });
+    const q = toPayload(form).questions[1];
+    assert.equal(q.answer, null);
+    assert.equal(q.tolerance, "abc");
+  });
+
+  test("sim_setup: numbers become Numbers, text stays text, rows without a control are skipped", () => {
+    const form = withQuestion(1, { setup_rows: [row("length", " 0.5 "), row("gravity", " Planet X "), row("", "7")] });
+    assert.deepStrictEqual(toPayload(form).questions[1].sim_setup, { length: 0.5, gravity: "Planet X" });
+  });
+
+  test("choice: the correct option's uid becomes its index; none marked becomes null", () => {
+    assert.equal(toPayload(sampleForm).questions[0].answer, 1);
+    const form = withQuestion(0, { choice: { ...choiceQ.choice, correct: null } });
+    assert.equal(toPayload(form).questions[0].answer, null);
+  });
+
+  test("text: blank references and criteria are dropped", () => {
+    const form = withQuestion(2, { text: { references: ["model", " "], rubric: ["a", "", "b"] } });
+    const q = toPayload(form).questions[2];
+    assert.deepStrictEqual(q.answer, ["model"]);
+    assert.equal(q.rubric, "a\nb");
+  });
+
+  test("id is sent only once a question has one", () => {
+    assert.equal("id" in toPayload(sampleForm).questions[0], false);
+    assert.equal(toPayload(withQuestion(0, { id: 12 })).questions[0].id, 12);
+  });
+
+  test("measured_with is sent only for a measure question", () => {
+    assert.equal(toPayload(withQuestion(1, { kind: "experiment" })).questions[1].measured_with, undefined);
+  });
+});
+
+describe("fromAuthorChallenge", () => {
+  test("API data -> form -> payload gives the same payload back", () => {
+    const apiQuestions = expectedPayload.questions.map((q, i) => ({ ...q, id: 10 + i, attempt_count: 0 }));
+    const form = fromAuthorChallenge({ id: 7, status: "ready", ...expectedPayload, questions: apiQuestions });
+    const withIds = expectedPayload.questions.map((q, i) => ({ ...q, id: 10 + i }));
+    assert.deepStrictEqual(toPayload(form), { ...expectedPayload, questions: withIds });
+  });
+
+  test("a text answer stored as a single string becomes a one-item list", () => {
+    const form = fromAuthorChallenge({
+      id: 1,
+      simulation: 1,
+      title: "t",
+      statement: "s",
+      learning_goals: [],
+      questions: [{ id: 3, order: 0, kind: "explain", answer_type: "text", prompt: "p", answer: "model", rubric: "" }],
+    });
+    assert.deepStrictEqual(form.questions[0].text, { references: ["model"], rubric: [""] });
+    assert.deepStrictEqual(form.learning_goals, [""]);
+  });
+});
+
+describe("parseNumber", () => {
+  test("empty is null, numbers parse, anything else stays trimmed text", () => {
+    assert.equal(parseNumber(""), null);
+    assert.equal(parseNumber("   "), null);
+    assert.equal(parseNumber("0"), 0);
+    assert.equal(parseNumber(" 1.5 "), 1.5);
+    assert.equal(parseNumber("-2e3"), -2000);
+    assert.equal(parseNumber(" abc "), "abc");
+    assert.equal(parseNumber("1,5"), "1,5");
+    assert.equal(parseNumber("Infinity"), "Infinity");
+  });
+});
+
+describe("stepsFromSetup", () => {
+  test("uses the sim card's labels, and adds units only to numbers", () => {
+    assert.equal(stepsFromSetup(numericQ.setup_rows, sim), "Set Length 1 to 0.5 m. Set Gravity to Planet X.");
+  });
+
+  test("skips incomplete rows and falls back to the raw control name", () => {
+    const rows = [row("length", ""), row("", "3"), row("friction", "Lots")];
+    assert.equal(stepsFromSetup(rows, sim), "Set friction to Lots.");
+  });
+});
+
+describe("issuesFromDrf", () => {
+  test("flattens DRF's nested 400 body onto question indexes and field paths", () => {
+    const body = {
+      title: ["This field is required."],
+      questions: [{}, { answer: ["A valid number is required."], choices: { 1: ["Bad."] } }],
+    };
+    assert.deepStrictEqual(issuesFromDrf(body), [
+      { question: null, field: "title", message: "This field is required." },
+      { question: 1, field: "answer", message: "A valid number is required." },
+      { question: 1, field: "choices.1", message: "Bad." },
+    ]);
+  });
+});
+
+describe("formReducer", () => {
+  test("move_question keeps each question's text with it, and ignores moves past the ends", () => {
+    const moved = formReducer(sampleForm, moveQuestion(choiceQ.uid, 1));
+    assert.deepStrictEqual(moved.questions.map((q) => q.uid), [numericQ.uid, choiceQ.uid, textQ.uid]);
+    assert.equal(moved.questions[1].prompt, choiceQ.prompt);
+    assert.equal(formReducer(sampleForm, moveQuestion(choiceQ.uid, -1)), sampleForm);
+  });
+
+  test("switching answer type and back keeps the typed key", () => {
+    let form = formReducer(sampleForm, updateQuestion(choiceQ.uid, { answer_type: "numeric" }));
+    form = formReducer(form, updateQuestion(choiceQ.uid, { answer_type: "choice" }));
+    assert.deepStrictEqual(form.questions[0].choice, choiceQ.choice);
+  });
+
+  test("saved sets the challenge id and puts question ids on the right questions by uid", () => {
+    const uids = sampleForm.questions.map((q) => q.uid);
+    let form = formReducer(sampleForm, addQuestion()); // added while the request ran: no id yet
+    form = formReducer(form, moveQuestion(textQ.uid, -1)); // moved while the request ran
+    form = formReducer(form, saved(42, [1, 2, 3], uids));
+    assert.equal(form.id, 42);
+    assert.deepStrictEqual(form.questions.map((q) => q.id), [1, 3, 2, null]);
+  });
+
+  test("add, remove, set_field and set_goals", () => {
+    let form = formReducer(emptyForm(), addQuestion());
+    assert.equal(form.questions.length, 2);
+    assert.equal(form.questions[1].answer_type, "numeric");
+    form = formReducer(form, removeQuestion(form.questions[0].uid));
+    assert.equal(form.questions.length, 1);
+    form = formReducer(form, setField("title", "Hi"));
+    form = formReducer(form, setGoals(["a", "b"]));
+    assert.equal(form.title, "Hi");
+    assert.deepStrictEqual(form.learning_goals, ["a", "b"]);
+  });
+
+  test("never changes the state it was given", () => {
+    const before = JSON.stringify(sampleForm);
+    formReducer(sampleForm, updateQuestion(choiceQ.uid, { prompt: "changed" }));
+    formReducer(sampleForm, saved(1, [9, 9, 9], sampleForm.questions.map((q) => q.uid)));
+    assert.equal(JSON.stringify(sampleForm), before);
+  });
+
+  test("new questions and options get unique uids", () => {
+    assert.notEqual(emptyQuestion().uid, emptyQuestion().uid);
+    assert.notEqual(emptyOption().uid, emptyOption().uid);
+  });
+});

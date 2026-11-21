@@ -1,4 +1,4 @@
-import { parseNumber } from "./form";
+import { parseNumber } from "./form.js";
 
 // Client-side checks run when Save is pressed, before any request. Pure functions, no React.
 // All of these block saving. Whitespace-only counts as empty.

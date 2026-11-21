@@ -6,7 +6,7 @@ import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
 import { ANSWER_TYPES, KINDS, stepsFromSetup } from "../../authoring/form";
 import AnswerKeyEditor from "./AnswerKeyEditor";
 import ConfirmDialog from "./ConfirmDialog";
-import { errorProps } from "./fieldErrors";
+import { errorProps, fieldKey } from "./fieldErrors";
 import SetupValuesEditor from "./SetupValuesEditor";
 
 // One question card. It never changes state itself: every edit goes up through onChange(patch),
@@ -48,7 +48,8 @@ export default function QuestionEditor({
   };
 
   return (
-    <Paper variant="outlined" sx={{ p: 2 }}>
+    // Marked as a whole, so a server issue with no matching input can still jump here.
+    <Paper variant="outlined" sx={{ p: 2 }} data-field={fieldKey(quid, "question")}>
       <Stack spacing={2}>
         <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
           <Typography variant="subtitle1" sx={{ mr: 1 }}>
