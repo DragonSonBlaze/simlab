@@ -15,10 +15,12 @@ from .grading.numeric import grade_numeric
 from .grading.standardize import standardize
 from .grading.text import MAX_LENGTH, grade_text
 from .grading.text_llm import score_prefix
+from .guardrails import GRADING_FAILED
 from .llm import LLMError
 from .models import Attempt, Challenge, Question
 
-KEYS = {"is_correct", "score", "feedback"}
+GRADER_KEYS = {"is_correct", "score", "feedback"}  # what each answer type's grader returns
+KEYS = GRADER_KEYS | {"review_reasons"}  # what grade() returns: the attempt's fields
 
 
 def choice_question(**fields):
@@ -200,8 +202,8 @@ class NumericTests(SimpleTestCase):
 
     def test_every_result_has_exactly_three_keys(self):
         for response in ["1.18", "1.25", "11.79", "3", "abc"]:
-            self.assertEqual(set(self.grade(response)), KEYS)
-        self.assertEqual(set(self.grade("1", tolerance=None)), KEYS)
+            self.assertEqual(set(self.grade(response)), GRADER_KEYS)
+        self.assertEqual(set(self.grade("1", tolerance=None)), GRADER_KEYS)
 
 
 class StandardizeTests(SimpleTestCase):
@@ -235,11 +237,24 @@ def all_met(evidence, count):
 
 
 def fake_llm(**complete_json):
-    """Patch the grading call and its prompt, so no test reaches the real complete_json or a prompt file."""
-    return (
-        mock.patch("challenges.grading.text_llm.complete_json", **complete_json),
-        mock.patch("challenges.grading.text_llm.load_prompt", return_value="TEST PROMPT"),
-    )
+    """Patch the grading call, its prompt and the moderation check (all clear), so no test reaches OpenAI."""
+    call = mock.patch("challenges.grading.text_llm.complete_json", **complete_json)
+    prompt = mock.patch("challenges.grading.text_llm.load_prompt", return_value="TEST PROMPT")
+    return call, MultiPatch(prompt, mock.patch("challenges.grading.text_llm.moderation_flags", return_value=[False] * 3))
+
+
+class MultiPatch:
+    """Several patches entered as one `with` item."""
+
+    def __init__(self, *patches):
+        self.patches = patches
+
+    def __enter__(self):
+        return [patch.__enter__() for patch in self.patches]
+
+    def __exit__(self, *exc):
+        for patch in reversed(self.patches):
+            patch.__exit__(*exc)
 
 
 class TextTests(SimpleTestCase):
@@ -251,7 +266,7 @@ class TextTests(SimpleTestCase):
             with self.subTest(response=response):
                 self.assertEqual(
                     grade_text(text_question(), response),
-                    {"is_correct": False, "score": None, "feedback": messages.TEXT_EMPTY},
+                    {"is_correct": False, "score": None, "feedback": messages.TEXT_EMPTY, "review_reasons": []},
                 )
 
     def test_too_long(self):
@@ -262,7 +277,8 @@ class TextTests(SimpleTestCase):
 
     def test_exact_match_ignores_case_and_punctuation(self):
         result = grade_text(text_question(), "  mass CANCELS so the period doesn\u2019t depend on it ")
-        self.assertEqual(result, {"is_correct": True, "score": 1.0, "feedback": score_prefix(1.0) + messages.TEXT_EXACT_MATCH})
+        expected = {"is_correct": True, "score": 1.0, "feedback": score_prefix(1.0) + messages.TEXT_EXACT_MATCH, "review_reasons": []}
+        self.assertEqual(result, expected)
         self.assertTrue(grade_text(text_question(), "The mass cancels out")["is_correct"])  # the second reference
 
     def test_old_string_answer_still_matches(self):
@@ -280,20 +296,22 @@ class TextTests(SimpleTestCase):
 class GradeTests(SimpleTestCase):
     def test_unknown_type_has_no_key(self):
         result = grade(Question(answer_type="", answer=None), "anything")
-        self.assertEqual(result, {"is_correct": False, "score": None, "feedback": messages.NO_KEY})
+        self.assertEqual(result, {"is_correct": False, "score": None, "feedback": messages.NO_KEY, "review_reasons": []})
 
     def test_a_bug_is_not_graded_and_does_not_raise(self):
         broken = mock.Mock(side_effect=ValueError("bug"))
         with mock.patch.dict(GRADERS, {"numeric": broken}), self.assertLogs("challenges.grading", "ERROR"):
             result = grade(numeric_question(), "1.18")
-        self.assertEqual(result, {"is_correct": False, "score": None, "feedback": messages.NOT_GRADED})
+        # A bug leaves the answer ungraded, so a teacher should know.
+        expected = {"is_correct": False, "score": None, "feedback": messages.NOT_GRADED, "review_reasons": [GRADING_FAILED]}
+        self.assertEqual(result, expected)
 
     def test_not_implemented_passes_through(self):
         with mock.patch.dict(GRADERS, {"text": mock.Mock(side_effect=NotImplementedError)}):
             with self.assertRaises(NotImplementedError):
                 grade(text_question(), "Because gravity is the same.")
 
-    def test_every_branch_returns_exactly_three_keys(self):
+    def test_every_branch_returns_exactly_the_attempt_keys(self):
         cases = [
             (Question(answer_type=""), "x"),
             (choice_question(), 1),
@@ -311,6 +329,7 @@ class GradeTests(SimpleTestCase):
                 self.assertIsInstance(result["is_correct"], bool)
                 self.assertTrue(result["score"] is None or isinstance(result["score"], float))
                 self.assertIsInstance(result["feedback"], str)
+                self.assertEqual(result["review_reasons"], [])
 
 
 class AttemptViewTests(TestCase):
@@ -355,6 +374,13 @@ class AttemptViewTests(TestCase):
         self.assertEqual(attempt.feedback, messages.NOT_GRADED)
         self.assertIsNone(body["score"])  # sent as null, not 0
 
+    def test_review_reasons_are_saved_but_never_sent_to_the_student(self):
+        attempt, body = self.post_text_answer(side_effect=LLMError("timeout"))
+        self.assertEqual(attempt.review_reasons, [GRADING_FAILED])
+        self.assertIsNone(attempt.reviewed_at)
+        self.assertNotIn("review_reasons", body)
+        self.assertNotIn("reviewed_at", body)
+
     def test_ungraded_attempts_return_a_null_score(self):
         challenge = Challenge.objects.create(title="Grading", status="ready", simulation_id=1)
         numeric = Question.objects.create(
@@ -385,7 +411,8 @@ class NullScoreTests(SimpleTestCase):
         ]
         for question, response, feedback in cases:
             with self.subTest(feedback=feedback):
-                self.assertEqual(grade(question, response), {"is_correct": False, "score": None, "feedback": feedback})
+                expected = {"is_correct": False, "score": None, "feedback": feedback, "review_reasons": []}
+                self.assertEqual(grade(question, response), expected)
         with mock.patch.dict(GRADERS, {"numeric": broken}), self.assertLogs("challenges.grading", "ERROR"):
             self.assertIsNone(grade(numeric_question(), "1.18")["score"])
 

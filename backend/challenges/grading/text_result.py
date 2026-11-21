@@ -16,14 +16,18 @@ class TextGrade:
     feedback_source: str = ""       # fixed | misconception | llm | hint | fallback
     quote_failures: list = field(default_factory=list)   # ids of points downgraded because their quote wasn't found
     error: str = ""                 # the LLMError code when path == "failed"
+    # Guardrails (challenges/guardrails/): what the injection screen and the moderation check found.
+    review_reasons: list = field(default_factory=list)   # why a teacher should look (guardrails.REVIEW_LABELS)
+    injection_signals: list = field(default_factory=list)  # injection.screen() names found in the answer
+    moderation: dict = field(default_factory=dict)       # {"input": bool, "output": bool}; None = couldn't run
 
     @property
     def graded(self):
         return self.score is not None
 
     def as_attempt(self):
-        """Exactly the three keys the attempts view saves."""
-        return {"is_correct": self.is_correct, "score": self.score, "feedback": self.feedback}
+        """Exactly the keys the attempts view saves (see grading/__init__.py)."""
+        return {"is_correct": self.is_correct, "score": self.score, "feedback": self.feedback, "review_reasons": self.review_reasons}
 
     def to_dict(self):
         return asdict(self)

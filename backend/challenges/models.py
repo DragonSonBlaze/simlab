@@ -97,6 +97,10 @@ class Attempt(models.Model):
     response = models.JSONField(null=True)
     sim_state = models.JSONField(default=dict, blank=True)
     is_correct = models.BooleanField(default=False)
+    # Why a teacher should look at this attempt (guardrails.REVIEW_LABELS); [] = nothing to review.
+    # Never sent to students. reviewed_at is set when the teacher marks it reviewed.
+    review_reasons = models.JSONField(default=list, blank=True)
+    reviewed_at = models.DateTimeField(null=True, blank=True)
     # None = not graded (no usable key, not an answer, or grading not built yet); 0 = graded wrong.
     score = models.FloatField(null=True, blank=True, default=None)
     feedback = models.TextField(blank=True)

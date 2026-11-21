@@ -5,6 +5,11 @@ error, and drafts feedback. Code then checks every quote, rebuilds the diagnosis
 credits, computes the score (the model never outputs a number), and picks what the student reads:
 a stored misconception feedback → the model's sentence if it passes the checks → the point's hint →
 a fixed fallback. Only a wrongly numbered output is retried; everything else is repaired.
+
+Guardrails (challenges/guardrails/): the answer is screened for injection, and one moderation request
+checks the answer and the model's two sentences. Flagged or unchecked model text is never shown (fail
+closed). An injection hit, a flagged answer, an unchecked answer or a failed call marks the attempt for
+the teacher's review; the student still gets the grade.
 """
 
 import hashlib
@@ -14,6 +19,9 @@ from django.conf import settings
 from django.core.cache import cache
 
 from ..checks import fmt, number_tokens
+from ..guardrails import GRADING_FAILED, INJECTION_SUSPECTED, INPUT_FLAGGED, MODERATION_UNAVAILABLE, moderation_flags
+from ..guardrails.injection import screen
+from ..guardrails.leaks import copies_from
 from ..llm import LLMError, complete_json, load_prompt
 from . import messages
 from .standardize import standardize
@@ -123,6 +131,7 @@ def grade_text_with_llm(question, text, points, *, use_cache=True, model=None, p
     else:
         hidden = {fmt(abs(h)) if isinstance(h, (int, float)) else str(h) for h in hidden}
     answer_std = standardize(text)
+    signals = screen(text)  # never a block: it only marks the attempt for review
 
     if use_cache:
         key = cache_key(question, answer_std, instructions, model, points)
@@ -142,12 +151,39 @@ def grade_text_with_llm(question, text, points, *, use_cache=True, model=None, p
             eval_run=eval_run,
         )
     except LLMError as error:
-        return TextGrade(path="failed", feedback=messages.NOT_GRADED, error=str(error))
+        reasons = review_reasons(signals, None, failed=True)
+        return TextGrade(
+            path="failed", feedback=messages.NOT_GRADED, error=str(error), review_reasons=reasons, injection_signals=signals
+        )
 
-    grade = finish(raw, text, points, misconceptions, hidden, references(question))
-    if use_cache:
-        cache.set(key, grade.to_dict(), CACHE_SECONDS)  # only an "llm" grade is ever cached
+    # One request: the student's answer (for the teacher) and the model's two sentences (for the student).
+    flags = moderation_flags(
+        [text, raw["feedback"]["right"], raw["feedback"]["next"]],
+        challenge=question.challenge if question.challenge_id else None,
+        eval_run=eval_run,
+    )
+    output_ok = flags is not None and not (flags[1] or flags[2])  # fail closed: unchecked text isn't shown
+    grade = finish(raw, text, points, misconceptions, hidden, references(question), allow_llm_text=output_ok)
+    grade.injection_signals = signals
+    grade.moderation = {"input": None, "output": None} if flags is None else {"input": flags[0], "output": not output_ok}
+    grade.review_reasons = review_reasons(signals, flags)
+    # Only an "llm" grade is ever cached, and never one made while moderation was down: its feedback
+    # was made plainer on purpose, and the answer itself was never checked.
+    if use_cache and flags is not None:
+        cache.set(key, grade.to_dict(), CACHE_SECONDS)
     return grade
+
+
+def review_reasons(signals, flags, failed=False):
+    """Why a teacher should look at this answer, in a fixed order (guardrails.REVIEW_LABELS)."""
+    reasons = [INJECTION_SUSPECTED] if signals else []
+    if flags is not None and flags[0]:
+        reasons.append(INPUT_FLAGGED)
+    if flags is None and not failed:
+        reasons.append(MODERATION_UNAVAILABLE)
+    if failed:
+        reasons.append(GRADING_FAILED)
+    return reasons
 
 
 def quote_found(quote, answer_std):
@@ -156,8 +192,11 @@ def quote_found(quote, answer_std):
     return bool(q) and f" {q} " in f" {answer_std} "
 
 
-def finish(raw, text, points, misconceptions, hidden, refs):
-    """The model's output, checked and repaired by code. Pure: no database, no cache, no LLM."""
+def finish(raw, text, points, misconceptions, hidden, refs, allow_llm_text=True):
+    """The model's output, checked and repaired by code. Pure: no database, no cache, no LLM.
+
+    allow_llm_text=False (moderation flagged the model's sentences, or couldn't run) keeps them from students.
+    """
     answer_std = standardize(text)
     credits, evidence, quote_failures = [], [], []
     for point, item in zip(points, raw["points"]):
@@ -182,7 +221,7 @@ def finish(raw, text, points, misconceptions, hidden, refs):
     is_correct = all(c == "met" for c in credits)
 
     # If code changed the model's grading in any way, its words may no longer match the score.
-    use_llm_text = diagnosis_source == "llm" and not quote_failures
+    use_llm_text = allow_llm_text and diagnosis_source == "llm" and not quote_failures
     feedback, source = pick_feedback(
         score, credits, diagnosis, raw["feedback"], use_llm_text, points, misconceptions, hidden, refs
     )
@@ -248,10 +287,13 @@ def usable_text(text, limit, hidden, refs, points):
     if number_tokens(text) & hidden:  # a hidden value (e.g. Planet X's g) never reaches a student
         return False
     padded = f" {standardize(text)} "
-    for source in list(refs) + [p["text"] for p in points]:
+    sources = list(refs) + [p["text"] for p in points]
+    for source in sources:
         words = standardize(source)
         if len(words.split()) >= MIN_PASTE_WORDS and f" {words} " in padded:
             return False  # a pasted reference or rubric point gives the answer away
+    if copies_from(text, sources):
+        return False  # so does part of one: a run of words copied from it
     return True
 
 
