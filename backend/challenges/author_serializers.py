@@ -265,6 +265,7 @@ class ChallengeWriteSerializer(serializers.Serializer):
 
 class AuthorQuestionSerializer(serializers.ModelSerializer):
     attempt_count = serializers.IntegerField(read_only=True)  # from annotate() in the view
+    metadata = serializers.JSONField(read_only=True)
 
     class Meta:
         model = Question
@@ -284,6 +285,7 @@ class AuthorQuestionSerializer(serializers.ModelSerializer):
             "rubric",
             "measured_with",
             "wrong_answers",
+            "metadata",  # read-only: made by the server on Save. The write serializer has no such field.
             "attempt_count",
         ]
 

@@ -1,0 +1,302 @@
+"""Question metadata on Save (challenges/metadata/), with the OpenAI client mocked: no real calls.
+
+LLM_METADATA_ON_SAVE is forced off under `manage.py test`, so these tests turn it on explicitly.
+"""
+
+import copy
+import json
+from unittest import mock
+
+import openai
+from django.test import override_settings
+
+from .metadata import choice
+from .models import Challenge, LLMCall, Question, Simulation
+from .tests_author import AUTHOR_URL, AuthorApiTestCase, example_payload
+from .tests_llm import REQUEST, reply
+
+
+def model_result(pick=2, feedback=None, **overrides):
+    """What the model returns for the example's choice question (3 options; the key is option 2)."""
+    feedback = feedback or [
+        "Watch Period Trace as you change the mass.",
+        "Right: the bob's mass cancels out of the motion.",
+        "Time several swings at each mass and compare.",
+    ]
+    result = {
+        "model_pick": pick,
+        "pick_reason": "Mass cancels in the equation of motion.",
+        "options": [{"number": i + 1, "idea": f"idea {i + 1}", "suggested_feedback": text} for i, text in enumerate(feedback)],
+        "concepts": ["period is independent of mass"],
+        "sim_links": {"controls": ["mass", "length"], "readouts": [], "tools": ["period_trace"]},
+        "issues": [],
+    }
+    result.update(overrides)
+    return result
+
+
+def answer(result):
+    return reply(json.dumps(result))
+
+
+@override_settings(LLM_METADATA_ON_SAVE=True)
+class MetadataOnSaveTests(AuthorApiTestCase):
+    def save(self, *results, payload=None, challenge_id=None):
+        """POST (or PUT to challenge_id) with the fake client returning `results` in order."""
+        with mock.patch("openai.OpenAI") as client_class:
+            self.create_call = client_class.return_value.with_options.return_value.responses.create
+            self.create_call.side_effect = list(results)
+            if challenge_id is None:
+                response = self.client.post(AUTHOR_URL, payload or example_payload(), format="json")
+            else:
+                response = self.put(challenge_id, payload)
+        return response
+
+    def edit_payload(self, challenge_id):
+        """The example payload with the saved question ids, ready to PUT."""
+        payload = example_payload()
+        ids = list(Question.objects.filter(challenge_id=challenge_id).order_by("order").values_list("id", flat=True))
+        for question, qid in zip(payload["questions"], ids):
+            question["id"] = qid
+        return payload
+
+    def stored(self, challenge_id, order=0):
+        return Question.objects.get(challenge_id=challenge_id, order=order).metadata
+
+    def test_post_makes_one_call_for_the_choice_question_and_stores_it(self):
+        response = self.save(answer(model_result()))
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(self.create_call.call_count, 1)
+        self.assertEqual(list(LLMCall.objects.values_list("stage", flat=True)), ["metadata_choice"])
+
+        meta = self.stored(response.data["id"])
+        self.assertEqual(meta["status"], "ok")
+        self.assertEqual(meta["schema"], "choice_v1")
+        self.assertEqual(meta["data"]["model_pick"], 1)  # option 2, stored 0-based
+        self.assertTrue(meta["data"]["agrees"])
+        self.assertEqual([o["usable"] for o in meta["data"]["options"]], [True, True, True])
+        # The response carries it in payload order: text and numeric questions get {}.
+        self.assertEqual(response.data["metadata"], [meta, {}, {}])
+        self.assertEqual(response.data["warnings"], [])
+
+    def test_the_payload_never_contains_the_key_feedback_or_rubric(self):
+        self.save(answer(model_result()))
+        sent = json.loads(self.create_call.call_args.kwargs["input"])
+        question = sent["question"]
+        self.assertEqual(set(question), {"kind", "prompt", "setup_instructions", "sim_setup", "options"})
+        text = json.dumps(sent)
+        for secret in ["Right: mass cancels.", "Compare the two effects.", '"answer"', "rubric", "choice_feedback"]:
+            self.assertNotIn(secret, text)
+        self.assertEqual(question["options"][0], {"number": 1, "text": "It gets shorter"})
+        self.assertIn("physics_model", sent["simulation"])
+
+    def test_text_and_numeric_questions_make_no_call(self):
+        payload = example_payload()
+        payload["questions"] = payload["questions"][1:]
+        response = self.save(payload=payload)
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(self.create_call.call_count, 0)
+        self.assertEqual(response.data["metadata"], [{}, {}])
+
+    def test_put_with_nothing_changed_reuses_the_metadata(self):
+        challenge_id = self.save(answer(model_result())).data["id"]
+        before = self.stored(challenge_id)
+        payload = self.edit_payload(challenge_id)
+        payload["title"] = "A new title"
+        payload["questions"][0]["choice_feedback"][0] = "New feedback is not part of the hash."
+        response = self.save(payload=payload, challenge_id=challenge_id)
+        self.assertEqual(response.status_code, 200, response.data)
+        self.assertEqual(self.create_call.call_count, 0)
+        self.assertEqual(self.stored(challenge_id), before)
+
+    def test_a_changed_prompt_options_or_key_makes_a_new_call(self):
+        challenge_id = self.save(answer(model_result())).data["id"]
+        changes = {
+            "prompt": lambda q: q.update(prompt="You halve the mass. What happens to the period?"),
+            "options": lambda q: q["choices"].__setitem__(2, "It gets much longer"),
+            "key": lambda q: q.update(answer=2),
+        }
+        for name, change in changes.items():
+            with self.subTest(change=name):
+                payload = self.edit_payload(challenge_id)
+                change(payload["questions"][0])
+                response = self.save(answer(model_result()), payload=payload, challenge_id=challenge_id)
+                self.assertEqual(response.status_code, 200, response.data)
+                self.assertEqual(self.create_call.call_count, 1)
+
+    def test_a_failed_call_still_saves_with_a_warning_and_the_next_save_retries(self):
+        response = self.save(openai.APITimeoutError(request=REQUEST))
+        self.assertEqual(response.status_code, 201, response.data)
+        challenge_id = response.data["id"]
+        meta = self.stored(challenge_id)
+        self.assertEqual((meta["status"], meta["error"], meta["data"]), ("failed", "timeout", None))
+        failed = [w for w in response.data["warnings"] if w["question"] == 0]
+        self.assertEqual(len(failed), 1)
+        self.assertIn("(timeout)", failed[0]["message"])
+
+        response = self.save(answer(model_result()), payload=self.edit_payload(challenge_id), challenge_id=challenge_id)
+        self.assertEqual(self.create_call.call_count, 1)
+        self.assertEqual(self.stored(challenge_id)["status"], "ok")
+        self.assertEqual(response.data["warnings"], [])
+        # On an edit, the call is linked to the challenge; on the create it couldn't be.
+        self.assertEqual(list(LLMCall.objects.order_by("id").values_list("challenge_id", flat=True)), [None, challenge_id])
+
+    def test_a_malformed_result_retries_once_then_fails(self):
+        two_options = model_result()
+        two_options["options"] = two_options["options"][:2]
+        response = self.save(answer(two_options), answer(two_options))
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(self.create_call.call_count, 2)
+        meta = self.stored(response.data["id"])
+        self.assertEqual(meta["status"], "failed")
+        self.assertTrue(meta["error"].startswith("invalid:"))
+
+    def test_a_malformed_then_good_result_is_stored(self):
+        response = self.save(answer(model_result(pick=7)), answer(model_result()))
+        self.assertEqual(self.create_call.call_count, 2)
+        self.assertEqual(self.stored(response.data["id"])["status"], "ok")
+
+    def test_an_unexpected_error_still_saves(self):
+        with mock.patch("challenges.metadata.choice.clean", side_effect=KeyError("boom")):
+            with self.assertLogs("challenges.metadata", "ERROR"):
+                response = self.save(answer(model_result()))
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(self.stored(response.data["id"])["error"], "unexpected")
+
+    def test_the_model_disagreeing_with_the_key_warns(self):
+        response = self.save(answer(model_result(pick=3)))
+        meta = self.stored(response.data["id"])
+        self.assertFalse(meta["data"]["agrees"])
+        self.assertEqual(meta["data"]["model_pick"], 2)
+        self.assertEqual(len(response.data["warnings"]), 1)
+        warning = response.data["warnings"][0]
+        self.assertEqual((warning["question"], warning["field"]), (0, "answer"))
+        self.assertIn("option 3", warning["message"])
+        self.assertIn("It gets longer", warning["message"])
+
+    def test_issues_become_warnings_and_repeat_on_a_reused_save(self):
+        result = model_result(issues=["The prompt doesn't say which pendulum.", "  ", "Second issue."])
+        response = self.save(answer(result))
+        messages = [w["message"] for w in response.data["warnings"]]
+        self.assertEqual(messages, ["AI check: The prompt doesn't say which pendulum.", "AI check: Second issue."])
+
+        challenge_id = response.data["id"]
+        response = self.save(payload=self.edit_payload(challenge_id), challenge_id=challenge_id)
+        self.assertEqual(self.create_call.call_count, 0)
+        self.assertEqual([w["message"] for w in response.data["warnings"]], messages)
+
+    @override_settings(LLM_METADATA_ON_SAVE=False)
+    def test_off_makes_no_call(self):
+        response = self.save()
+        self.assertEqual(self.create_call.call_count, 0)
+        self.assertEqual(response.data["metadata"], [{"status": "off"}, {}, {}])
+
+    def test_a_client_sent_metadata_field_is_ignored(self):
+        payload = example_payload()
+        payload["questions"][0]["metadata"] = {"status": "ok", "data": {"agrees": True}}
+        payload["questions"][1]["metadata"] = {"status": "ok"}
+        response = self.save(answer(model_result()), payload=payload)
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(self.stored(response.data["id"], order=1), {})
+        self.assertEqual(self.stored(response.data["id"])["data"]["pick_reason"], "Mass cancels in the equation of motion.")
+
+    def test_author_get_returns_metadata_and_the_student_endpoint_never_does(self):
+        challenge_id = self.save(answer(model_result())).data["id"]
+        author = self.client.get(f"{AUTHOR_URL}{challenge_id}/").data
+        self.assertEqual(author["questions"][0]["metadata"]["status"], "ok")
+        student = self.client.get(f"/api/challenges/{challenge_id}/").data
+        self.assertEqual(student["id"], challenge_id)
+        for question in student["questions"]:
+            self.assertNotIn("metadata", question)
+        self.assertNotIn("suggested_feedback", json.dumps(student))
+
+
+class CleanTests(AuthorApiTestCase):
+    """choice.clean() and choice.validator() on their own."""
+
+    def setUp(self):
+        super().setUp()
+        self.simulation = Simulation.objects.get(pk=1)  # the pendulum; its physics model has 14.2 (Planet X)
+        self.question = copy.deepcopy(example_payload()["questions"][0])
+
+    def clean(self, result):
+        return choice.clean(result, self.question, self.simulation)
+
+    def test_unknown_sim_links_are_dropped_and_recorded(self):
+        links = {"controls": ["length", "spring_constant"], "readouts": ["voltmeter"], "tools": ["stopwatch", "stopwatch"]}
+        data = self.clean(model_result(sim_links=links))
+        self.assertEqual(data["sim_links"], {"controls": ["length"], "readouts": [], "tools": ["stopwatch"]})
+        self.assertEqual(data["dropped_links"], ["spring_constant", "voltmeter"])
+
+    def test_unusable_suggestions_are_kept_but_flagged(self):
+        feedback = [
+            "On Planet X gravity is 14.2, so watch closely.",  # a hidden number
+            "Right: the mass cancels.",
+            "x" * 301,  # too long
+        ]
+        data = self.clean(model_result(feedback=feedback))
+        self.assertEqual([o["usable"] for o in data["options"]], [False, True, False])
+        self.assertEqual(data["options"][0]["suggested_feedback"], feedback[0])
+
+    def test_a_wrong_options_feedback_must_not_name_the_right_option(self):
+        feedback = ["Actually, it stays the same.", "It stays the same: right.", "Blank is fine?"]
+        data = self.clean(model_result(feedback=feedback))
+        # Option 2 is the key, so naming it in its own feedback is fine; in option 1's it isn't.
+        self.assertEqual([o["usable"] for o in data["options"]], [False, True, True])
+
+    def test_one_word_options_are_not_matched(self):
+        self.question.update(choices=["Yes", "No"], answer=1, choice_feedback=["", ""])
+        result = model_result(feedback=["No, look again at the trace.", "Correct."])
+        result["options"] = result["options"][:2]
+        data = self.clean(result)
+        self.assertEqual([o["usable"] for o in data["options"]], [True, True])
+
+    def test_empty_feedback_is_unusable(self):
+        data = self.clean(model_result(feedback=["  ", "Right.", "Try it."]))
+        self.assertFalse(data["options"][0]["usable"])
+
+    def test_concepts_and_issues_are_trimmed_and_capped(self):
+        concepts = [" a ", "", "b", "c" * 81, "d", "e"]
+        issues = ["one", "two", "", "three", "four", "y" * 300]
+        data = self.clean(model_result(concepts=concepts, issues=issues))
+        self.assertEqual(data["concepts"], ["a", "b", "d"])
+        self.assertEqual(data["issues"], ["one", "two", "three"])
+        long_issue = self.clean(model_result(issues=["y" * 300]))["issues"][0]
+        self.assertEqual(len(long_issue), 200)
+
+    def test_validator(self):
+        validate = choice.validator(self.question)
+        validate(model_result())
+        bad = {
+            "pick out of range": model_result(pick=4),
+            "pick not an int": model_result(pick=True),
+            "wrong count": model_result(options=model_result()["options"][:2]),
+            "wrong numbering": model_result(options=list(reversed(model_result()["options"]))),
+            "empty idea": model_result(options=[{**o, "idea": " "} for o in model_result()["options"]]),
+        }
+        for name, result in bad.items():
+            with self.subTest(name), self.assertRaises(ValueError):
+                validate(result)
+
+    def test_the_schema_is_strict_at_every_level(self):
+        def walk(schema):
+            if schema.get("type") == "object":
+                self.assertFalse(schema["additionalProperties"])
+                self.assertEqual(set(schema["required"]), set(schema["properties"]))
+                for child in schema["properties"].values():
+                    walk(child)
+            if schema.get("type") == "array":
+                walk(schema["items"])
+
+        walk(choice.SCHEMA)
+        self.assertEqual(list(choice.SCHEMA["properties"])[0], "model_pick")  # the model answers first
+
+    def test_the_prompt_folder_loads_without_its_readme(self):
+        from django.conf import settings
+
+        from .llm import load_prompt
+
+        text = load_prompt(settings.LLM_STAGES["metadata_choice"]["prompt"])
+        self.assertIn("multiple-choice", text)
+        self.assertNotIn("DRAFT by Claude", text)
+        self.assertLess(text.index("answer the question yourself"), text.index("for every option"))

@@ -14,6 +14,7 @@ from rest_framework.views import APIView
 from .author_serializers import AuthorChallengeSerializer, AuthorChallengeSummarySerializer, ChallengeWriteSerializer
 from .authoring import save_challenge
 from .checks import check_challenge
+from .metadata import build_metadata
 from .models import Challenge, Question
 
 # The one place to lock the author API down: swap AllowAny for an IsAuthor permission once logins exist.
@@ -21,12 +22,18 @@ AUTHOR_PERMISSIONS = [AllowAny]
 
 
 def save_response(request, challenge=None, status_code=status.HTTP_200_OK):
-    """Validate (400 on errors, nothing written), save, then add the non-blocking warnings."""
+    """Validate (400 on errors, nothing written), make the metadata, save, then add the warnings."""
     serializer = ChallengeWriteSerializer(data=request.data, context={"challenge": challenge})
     serializer.is_valid(raise_exception=True)
-    challenge, question_ids = save_challenge(serializer.validated_data, challenge)
-    warnings = check_challenge(serializer.validated_data, challenge.simulation)
-    return Response({"id": challenge.id, "question_ids": question_ids, "warnings": warnings}, status=status_code)
+    data = serializer.validated_data
+    # LLM calls first, outside any transaction: a call takes seconds, and a database transaction
+    # must not stay open across a network call. Unchanged questions reuse what's stored.
+    existing = dict(challenge.questions.values_list("id", "metadata")) if challenge else {}
+    metadata, metadata_warnings = build_metadata(data["questions"], data["simulation"], existing, challenge)
+    challenge, question_ids = save_challenge(data, challenge, metadata)
+    warnings = check_challenge(data, challenge.simulation) + metadata_warnings
+    body = {"id": challenge.id, "question_ids": question_ids, "warnings": warnings, "metadata": metadata}
+    return Response(body, status=status_code)
 
 
 class AuthorChallengeListView(APIView):

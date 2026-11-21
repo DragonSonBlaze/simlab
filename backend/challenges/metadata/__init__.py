@@ -1,0 +1,87 @@
+"""Question metadata, made by the LLM when the author saves. Students never see it directly.
+
+One call per question whose content changed, and only for answer types with a generator. The calls
+run BEFORE the database transaction (a call takes seconds). Save never fails because of them: a failed
+call stores status "failed" plus a warning, grading uses the plain path, and the next Save tries again.
+"""
+
+import logging
+
+from django.conf import settings
+
+from ..llm import LLMError, complete_json, load_prompt
+from . import choice, messages
+from .common import source_hash, stored
+
+logger = logging.getLogger(__name__)
+
+# answer_type -> generator module. Text and algebra plug in here later; numeric is frozen.
+GENERATORS = {"choice": choice}
+
+
+def build_metadata(questions, simulation, existing_by_id, challenge=None):
+    """Metadata for each validated question, in payload order, plus the author warnings.
+
+    existing_by_id: {question id: stored metadata} when editing, so unchanged questions skip the call.
+    challenge: set on an edit, so the LLMCall rows point at it (on a create it doesn't exist yet).
+    """
+    metadata, warnings = [], []
+    for index, question in enumerate(questions):
+        generator = GENERATORS.get(question["answer_type"])
+        if generator is None:
+            metadata.append({})
+            continue
+        if not settings.LLM_METADATA_ON_SAVE:
+            metadata.append({"status": "off"})
+            continue
+        stage = settings.LLM_STAGES[generator.STAGE]
+        digest = source_hash(generator.SCHEMA_NAME, stage["prompt"], stage["model"], simulation, question)
+        previous = existing_by_id.get(question.get("id")) or {}
+        if previous.get("status") == "ok" and previous.get("source_hash") == digest:
+            result = previous  # nothing that matters changed: no call
+        else:
+            result = generate(generator, stage, digest, question, simulation, challenge)
+        metadata.append(result)
+        warnings += warnings_for(index, question, result)
+    return metadata, warnings
+
+
+def generate(generator, stage, digest, question, simulation, challenge):
+    """One call, validated and cleaned. Any failure becomes status "failed", never an exception."""
+    args = (generator.SCHEMA_NAME, digest, stage["prompt"], stage["model"])
+    try:
+        result = complete_json(
+            generator.STAGE,
+            load_prompt(stage["prompt"]),
+            generator.payload(question, simulation),
+            generator.SCHEMA,
+            validate=generator.validator(question),
+            challenge=challenge,
+        )
+        return stored("ok", *args, data=generator.clean(result, question, simulation))
+    except LLMError as error:
+        return stored("failed", *args, error=str(error))
+    except Exception:
+        # A missing key, a bug in clean(): logged, and Save still goes through.
+        logger.exception("Metadata for a %s question failed", generator.SCHEMA_NAME)
+        return stored("failed", *args, error="unexpected")
+
+
+def warnings_for(index, question, result):
+    """Author warnings from stored metadata. Reused metadata repeats them: they still apply."""
+    if result.get("status") == "failed":
+        return [warning(index, "prompt", messages.CALL_FAILED.format(code=result.get("error") or "unknown"))]
+    data = result.get("data") or {}
+    found = []
+    if data.get("agrees") is False:
+        pick = data["model_pick"]
+        text = question["choices"][pick] if 0 <= pick < len(question["choices"]) else "?"
+        found.append(warning(index, "answer", messages.KEY_DISAGREES.format(number=pick + 1, text=text)))
+    for issue in data.get("issues") or []:
+        found.append(warning(index, "prompt", messages.ISSUE.format(issue=issue)))
+    return found
+
+
+def warning(question, field, message):
+    # Same shape as checks.check_challenge's warnings.
+    return {"question": question, "field": field, "message": message}

@@ -23,9 +23,11 @@ QUESTION_FIELDS = [
 ]
 
 
-def save_challenge(data, challenge=None):
+def save_challenge(data, challenge=None, metadata=None):
     """Create (challenge=None) or update a challenge and its questions in one transaction.
 
+    metadata: one dict per question, in payload order (from metadata.build_metadata), made before
+    this transaction opens. None leaves each question's stored metadata as it is.
     Returns (challenge, question_ids) with the ids in payload order.
     """
     with transaction.atomic():  # any failure rolls back every write below
@@ -47,6 +49,8 @@ def save_challenge(data, challenge=None):
             for field in QUESTION_FIELDS:
                 setattr(question, field, q[field])
             question.order = order  # from list position, not from the client
+            if metadata is not None:
+                question.metadata = metadata[order]
             question.save()
             kept.append(question.id)
 
