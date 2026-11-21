@@ -9,7 +9,8 @@ import { parseNumber } from "./form.js";
 //   set-up rows: a value needs a control, a control needs a value, no control twice.
 //   Fully empty rows are fine (toPayload skips them).
 // Only the ACTIVE answer type is checked; the other blocks are kept but ignored.
-//   numeric: value is a number; tolerance is a number > 0 (and <= 100 in % mode); unit optional (max 50 chars).
+//   numeric: value is a number; tolerance is a number > 0 (and <= 100 in % mode); unit optional (max 50 chars);
+//     common wrong answers: a row with a value or a hint needs both, the value is a number, at most 10 rows.
 //   choice: at least 2 options; none empty; no duplicates (ignoring case); a correct one is marked.
 //   text: a model answer (the first reference); at least one rubric criterion.
 //
@@ -21,6 +22,7 @@ import { parseNumber } from "./form.js";
 
 const MAX_TITLE = 255;
 const MAX_UNIT = 50;
+const MAX_WRONG_ANSWERS = 10;
 
 const blank = (text) => !String(text ?? "").trim();
 
@@ -49,7 +51,7 @@ function checkSetupRows(rows, sim, add) {
   }
 }
 
-function checkNumeric({ value, tolerance, tol_mode, unit }, add) {
+function checkNumeric({ value, tolerance, tol_mode, unit, wrong_answers }, add) {
   const val = parseNumber(value);
   if (val === null) add("numeric.value", "Enter the correct value.");
   else if (typeof val !== "number") add("numeric.value", "The correct value must be a number (use a dot for decimals).");
@@ -62,6 +64,22 @@ function checkNumeric({ value, tolerance, tol_mode, unit }, add) {
 
   // The unit is optional: a count (loops, swings) has none.
   if (unit.trim().length > MAX_UNIT) add("numeric.unit", `The unit is too long (max ${MAX_UNIT} characters).`);
+
+  checkWrongAnswers(wrong_answers, add);
+}
+
+// Fully empty rows are fine: toPayload drops them.
+function checkWrongAnswers(rows, add) {
+  const filled = rows.filter((row) => !blank(row.value) || !blank(row.feedback));
+  for (const row of filled) {
+    const field = `numeric.wrong_answers.${row.uid}`;
+    if (blank(row.value)) add(`${field}.value`, "Enter the wrong value this hint is for.");
+    else if (typeof parseNumber(row.value) !== "number") add(`${field}.value`, "The wrong answer must be a number.");
+    if (blank(row.feedback)) add(`${field}.feedback`, "Write the hint a student sees for this wrong answer.");
+  }
+  if (filled.length > MAX_WRONG_ANSWERS) {
+    add("numeric.wrong_answers", `At most ${MAX_WRONG_ANSWERS} common wrong answers.`);
+  }
 }
 
 function checkChoice({ options, correct }, add) {

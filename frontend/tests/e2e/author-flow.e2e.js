@@ -14,7 +14,7 @@ import { validateForm } from "../../src/authoring/validate.js";
 const API = process.env.E2E_API_URL || "http://localhost:8000/api";
 // The cleanup command matches this prefix, so it never touches real challenges.
 const TITLE = `[e2e] ${sampleForm.title}`;
-const KEY_FIELDS = ["answer", "tolerance", "rubric", "choice_feedback", "measured_with"];
+const KEY_FIELDS = ["answer", "tolerance", "rubric", "choice_feedback", "measured_with", "wrong_answers"];
 
 async function call(method, url, body) {
   const res = await fetch(API + url, {

@@ -23,6 +23,14 @@ const kindLabels = {
   explain: "Explain",
 };
 
+// Colour of the feedback: green when correct, amber when close (partial credit), red when wrong,
+// and blue when the answer wasn't graded (score null: no key yet, or input like "abc").
+function resultSeverity(result) {
+  if (result.is_correct) return "success";
+  if (result.score === null || result.score === undefined) return "info";
+  return result.score > 0 ? "warning" : "error";
+}
+
 export default function QuestionCard({ number, question, simState, active, canAutoSetup, onSetup }) {
   const [response, setResponse] = useState("");
   const [result, setResult] = useState(null);
@@ -120,7 +128,7 @@ export default function QuestionCard({ number, question, simState, active, canAu
           </Stack>
 
           {error && <Alert severity="error">{error}</Alert>}
-          {result && <Alert severity={result.is_correct ? "success" : "warning"}>{result.feedback}</Alert>}
+          {result && <Alert severity={resultSeverity(result)}>{result.feedback}</Alert>}
         </Stack>
       </CardContent>
     </Card>

@@ -11,18 +11,23 @@
      "choices": ["It gets shorter", "It stays the same", "It gets longer"], "answer": 1,
      "choice_feedback": ["A heavier bob gets a bigger pull, but it's also harder to speed up. Compare the two effects.",
                          "Right: mass cancels, so T = 2π√(L/g) has no m in it.",
-                         "Gravity pulls harder on a heavier bob too. Time 10 swings at each mass and compare."]},
+                         "Gravity pulls harder on a heavier bob too. Time 10 swings at each mass and compare."],
+     "wrong_answers": []},
     {"order": 1, "kind": "measure", "answer_type": "numeric",
      "prompt": "Switch to Planet X. Measure the period of the pendulum.",
      "setup_instructions": "Gravity menu: Planet X. Set Length 1 to 0.50 m. Release from 10° or less and turn on Period Trace.",
      "sim_setup": {"length": 0.5, "gravity": "Planet X"},
-     "answer": 1.179, "tolerance": 0.05, "unit": "s", "measured_with": "period_trace"},
+     "answer": 1.179, "tolerance": 0.05, "unit": "s", "measured_with": "period_trace",
+     "wrong_answers": [
+       {"value": 1.419, "feedback": "That's the period with Earth's gravity. Check that the Gravity menu is set to Planet X."},
+       {"value": 0.59, "feedback": "Period Trace shows a full swing, there and back. Check you didn't time only half of it."}]},
     {"order": 2, "kind": "explain", "answer_type": "text",
      "prompt": "Explain why changing the mass doesn't change the period. Use what you saw in the simulation.",
      "setup_instructions": "No new set-up. You can change Mass 1 and watch Period Trace.",
      "sim_setup": {},
      "answer": ["Gravity pulls harder on a heavier bob, but it also has more inertia, so its acceleration is the same. Mass cancels, so T = 2π√(L/g) has no m. Period Trace showed the same period at 0.5 kg and 1.5 kg.",
                 "The mass cancels out, so the period stays the same."],
-     "rubric": "Heavier bob: bigger force but more inertia, so mass cancels\nPeriod depends only on length and g\nCites evidence from the sim"}
+     "rubric": "Heavier bob: bigger force but more inertia, so mass cancels\nPeriod depends only on length and g\nCites evidence from the sim",
+     "wrong_answers": []}
   ]
 }

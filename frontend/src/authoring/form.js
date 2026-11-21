@@ -8,6 +8,8 @@ export const ANSWER_TYPES = ["numeric", "choice", "text"];
 
 export const emptyOption = () => ({ uid: uid(), text: "", feedback: "" });
 export const emptySetupRow = () => ({ uid: uid(), param: "", value: "" });
+// A wrong answer the author expects on a numeric question, with the hint a student gets for it.
+export const emptyWrongAnswer = () => ({ uid: uid(), value: "", feedback: "" });
 
 // Every question carries all three key blocks, so switching answer_type never loses typed work.
 export const emptyQuestion = (answer_type = "numeric") => ({
@@ -20,7 +22,8 @@ export const emptyQuestion = (answer_type = "numeric") => ({
   setup_instructions: "",
   setup_rows: [],
   measured_with: "",
-  numeric: { value: "", tolerance: "", tol_mode: "abs", unit: "" },
+  // One empty wrong-answer row to start with, so the author sees the option (empty rows are never sent).
+  numeric: { value: "", tolerance: "", tol_mode: "abs", unit: "", wrong_answers: [emptyWrongAnswer()] },
   // `correct` holds the option's uid, not its index, so removing an earlier option can't move the right answer.
   choice: { options: [emptyOption(), emptyOption()], correct: null },
   text: { references: [""], rubric: [""] },
@@ -65,9 +68,21 @@ function absoluteTolerance({ value, tolerance, tol_mode }) {
   return Number(((Math.abs(val) * tol) / 100).toPrecision(6)); // toPrecision trims float noise like 0.0589500001
 }
 
+// Fully empty rows are dropped. A value that isn't a number is sent as-is, so the server returns the error.
+function wrongAnswersPayload(rows) {
+  return rows
+    .filter((row) => row.value.trim() || row.feedback.trim())
+    .map((row) => ({ value: parseNumber(row.value), feedback: row.feedback.trim() }));
+}
+
 function answerKeyPayload(q) {
   if (q.answer_type === "numeric") {
-    return { answer: parseNumber(q.numeric.value), tolerance: absoluteTolerance(q.numeric), unit: q.numeric.unit.trim() };
+    return {
+      answer: parseNumber(q.numeric.value),
+      tolerance: absoluteTolerance(q.numeric),
+      unit: q.numeric.unit.trim(),
+      wrong_answers: wrongAnswersPayload(q.numeric.wrong_answers),
+    };
   }
   if (q.answer_type === "choice") {
     const index = q.choice.options.findIndex((o) => o.uid === q.choice.correct);
@@ -75,10 +90,11 @@ function answerKeyPayload(q) {
       choices: q.choice.options.map((o) => o.text.trim()),
       answer: index === -1 ? null : index,
       choice_feedback: q.choice.options.map((o) => o.feedback.trim()),
+      wrong_answers: [], // only numeric questions have them
     };
   }
   // text: references[0] is the model answer; the rubric column is text, one criterion per line.
-  return { answer: nonEmpty(q.text.references), rubric: nonEmpty(q.text.rubric).join("\n") };
+  return { answer: nonEmpty(q.text.references), rubric: nonEmpty(q.text.rubric).join("\n"), wrong_answers: [] };
 }
 
 function questionPayload(q, order) {
@@ -124,7 +140,14 @@ function questionFromApi(q) {
     measured_with: q.measured_with ?? "",
   };
   if (answer_type === "numeric") {
-    question.numeric = { value: asText(q.answer), tolerance: asText(q.tolerance), tol_mode: "abs", unit: q.unit ?? "" };
+    const wrong = (q.wrong_answers ?? []).map((w) => ({ uid: uid(), value: asText(w.value), feedback: w.feedback ?? "" }));
+    question.numeric = {
+      value: asText(q.answer),
+      tolerance: asText(q.tolerance),
+      tol_mode: "abs",
+      unit: q.unit ?? "",
+      wrong_answers: wrong.length ? wrong : [emptyWrongAnswer()], // keep one row to type into
+    };
   } else if (answer_type === "choice") {
     const options = (q.choices ?? []).map((text, i) => ({ uid: uid(), text, feedback: q.choice_feedback?.[i] ?? "" }));
     question.choice = { options, correct: options[q.answer]?.uid ?? null };
@@ -187,6 +210,7 @@ const ANSWER_FIELD = { numeric: "numeric.value", choice: "choice.correct", text:
 const API_TO_FORM = {
   tolerance: "numeric.tolerance",
   unit: "numeric.unit",
+  wrong_answers: "numeric.wrong_answers",
   choices: "choice.options",
   choice_feedback: "choice.options",
   rubric: "text.rubric",

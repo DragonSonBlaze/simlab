@@ -107,6 +107,38 @@ describe("numeric key", () => {
   test("unit: 51 characters is too long", () => onlyError(numeric({ unit: "u".repeat(51) }), numericQ.uid, "numeric.unit"));
 });
 
+describe("common wrong answers (numeric only)", () => {
+  const wrongRow = (value, feedback) => ({ uid: crypto.randomUUID(), value, feedback });
+  const withWrong = (rows) => numeric({ wrong_answers: rows });
+
+  test("the sample's two rows are fine", () => noErrors(sampleForm));
+  test("a fully empty row is fine", () => noErrors(withWrong([wrongRow(" ", "")])));
+  test("no rows at all is fine", () => noErrors(withWrong([])));
+
+  test("a value needs a hint", () => {
+    const bad = wrongRow("1.419", "  ");
+    onlyError(withWrong([bad]), numericQ.uid, `numeric.wrong_answers.${bad.uid}.feedback`);
+  });
+
+  test("a hint needs a value", () => {
+    const bad = wrongRow("", "Check the gravity menu.");
+    onlyError(withWrong([bad]), numericQ.uid, `numeric.wrong_answers.${bad.uid}.value`);
+  });
+
+  test("the value must be a finite number", () => {
+    for (const value of ["1,4", "abc", "Infinity"]) {
+      const bad = wrongRow(value, "hint");
+      onlyError(withWrong([bad]), numericQ.uid, `numeric.wrong_answers.${bad.uid}.value`);
+    }
+  });
+
+  test("at most 10 filled rows (empty ones don't count)", () => {
+    const rows = (n) => Array.from({ length: n }, (_, i) => wrongRow(String(i + 2), `hint ${i}`));
+    noErrors(withWrong([...rows(10), wrongRow("", "")]));
+    onlyError(withWrong(rows(11)), numericQ.uid, "numeric.wrong_answers");
+  });
+});
+
 describe("choice key", () => {
   const [first, second, third] = choiceQ.choice.options;
 
@@ -141,7 +173,8 @@ describe("text key", () => {
 });
 
 test("junk in the inactive answer-type blocks is ignored", () => {
-  const junkNumeric = { value: "abc", tolerance: "-5", tol_mode: "pct", unit: "" };
+  const junkWrong = [{ uid: "w1", value: "abc", feedback: "" }];
+  const junkNumeric = { value: "abc", tolerance: "-5", tol_mode: "pct", unit: "", wrong_answers: junkWrong };
   const junkChoice = { options: [emptyOption()], correct: null };
   const junkText = { references: [""], rubric: [""] };
   noErrors({

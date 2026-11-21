@@ -148,7 +148,7 @@ describe("fromAuthorChallenge with old or unfinished rows", () => {
     const q = toPayload(fromAuthorChallenge(placeholder)).questions[0];
     assert.deepStrictEqual(q, {
       order: 0, kind: "", answer_type: "text", prompt: "Question.", setup_instructions: "Set-up steps.",
-      sim_setup: {}, answer: [], rubric: "", id: 1,
+      sim_setup: {}, answer: [], rubric: "", wrong_answers: [], id: 1,
     });
   });
 
@@ -160,6 +160,60 @@ describe("fromAuthorChallenge with old or unfinished rows", () => {
     const q = fromAuthorChallenge(data).questions[0];
     assert.equal(q.choice.correct, null);
     assert.deepStrictEqual(q.choice.options.map((o) => [o.text, o.feedback]), [["a", ""], ["b", ""]]);
+  });
+});
+
+describe("common wrong answers (numeric questions)", () => {
+  const withWrong = (wrong_answers) => withQuestion(1, { numeric: { ...numericQ.numeric, wrong_answers } });
+  const wrongRow = (value, feedback) => ({ uid: crypto.randomUUID(), value, feedback });
+
+  test("values become Numbers, hints are trimmed, fully empty rows are dropped", () => {
+    const form = withWrong([wrongRow(" 1.419 ", " Earth's gravity. "), wrongRow("", "  "), wrongRow("0.59", "Half a swing.")]);
+    assert.deepStrictEqual(toPayload(form).questions[1].wrong_answers, [
+      { value: 1.419, feedback: "Earth's gravity." },
+      { value: 0.59, feedback: "Half a swing." },
+    ]);
+  });
+
+  test("a non-numeric value is sent as-is, and a missing one as null, for the server to reject", () => {
+    const form = withWrong([wrongRow("abc", "hint"), wrongRow("", "hint without a value")]);
+    assert.deepStrictEqual(
+      toPayload(form).questions[1].wrong_answers.map((w) => w.value),
+      ["abc", null]
+    );
+  });
+
+  test("choice and text questions send [] even if the hidden numeric block has rows", () => {
+    const rows = [wrongRow("1", "hint")];
+    const form = {
+      ...sampleForm,
+      questions: [
+        { ...choiceQ, numeric: { ...choiceQ.numeric, wrong_answers: rows } },
+        numericQ,
+        { ...textQ, numeric: { ...textQ.numeric, wrong_answers: rows } },
+      ],
+    };
+    const payload = toPayload(form);
+    assert.deepStrictEqual(payload.questions[0].wrong_answers, []);
+    assert.deepStrictEqual(payload.questions[2].wrong_answers, []);
+  });
+
+  test("loading turns them into string rows that convert back unchanged", () => {
+    const apiQuestion = { ...expectedPayload.questions[1], id: 5, attempt_count: 0 };
+    const q = fromAuthorChallenge({ ...expectedPayload, id: 1, questions: [apiQuestion] }).questions[0];
+    assert.deepStrictEqual(q.numeric.wrong_answers.map((w) => [w.value, w.feedback]), [
+      ["1.419", expectedPayload.questions[1].wrong_answers[0].feedback],
+      ["0.59", expectedPayload.questions[1].wrong_answers[1].feedback],
+    ]);
+  });
+
+  test("a numeric question saved without any (or before the field existed) gets one empty row to type into", () => {
+    const { wrong_answers, ...withoutField } = expectedPayload.questions[1];
+    for (const apiQuestion of [withoutField, { ...withoutField, wrong_answers: [] }]) {
+      const form = fromAuthorChallenge({ ...expectedPayload, id: 1, questions: [{ ...apiQuestion, id: 5 }] });
+      assert.equal(form.questions[0].numeric.wrong_answers.length, 1);
+      assert.deepStrictEqual(toPayload(form).questions[0].wrong_answers, []);
+    }
   });
 });
 
@@ -181,6 +235,8 @@ describe("formFieldFor (server 400 field -> form input)", () => {
     assert.equal(formFieldFor("choices", choiceQuestion), "choice.options");
     assert.equal(formFieldFor("choice_feedback", choiceQuestion), "choice.options");
     assert.equal(formFieldFor("rubric", textQuestion), "text.rubric");
+    assert.equal(formFieldFor("wrong_answers", numericQuestion), "numeric.wrong_answers");
+    assert.equal(formFieldFor("wrong_answers.1.value", numericQuestion), "numeric.wrong_answers");
   });
 
   test("names the form already uses, and unknown names, pass through unchanged", () => {

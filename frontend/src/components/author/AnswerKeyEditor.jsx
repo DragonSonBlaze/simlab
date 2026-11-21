@@ -15,6 +15,7 @@ import CloseIcon from "@mui/icons-material/Close";
 import { emptyOption, parseNumber } from "../../authoring/form";
 import { errorProps, fieldKey } from "./fieldErrors";
 import StringListEditor from "./StringListEditor";
+import WrongAnswersEditor from "./WrongAnswersEditor";
 
 // Each key editor gets only its own block (q.numeric, q.choice or q.text) and returns the whole new block.
 // The other blocks stay untouched in the form, so switching the answer type back restores them.
@@ -40,45 +41,55 @@ function NumericKey({ numeric, quid, errors, onClearError, onChange }) {
     onClearError(field);
   };
   return (
-    <Stack direction={{ xs: "column", sm: "row" }} spacing={1} alignItems="flex-start">
-      {/* Plain text inputs: the form keeps what was typed, and toPayload converts to numbers. */}
-      <TextField
-        label="Correct value"
-        value={numeric.value}
-        onChange={(e) => set({ value: e.target.value }, "numeric.value")}
-        size="small"
-        inputProps={{ inputMode: "decimal" }}
-        {...errorProps(errors, quid, "numeric.value")}
-      />
-      <Stack direction="row" spacing={1} alignItems="flex-start">
+    <Stack spacing={2}>
+      <Stack direction={{ xs: "column", sm: "row" }} spacing={1} alignItems="flex-start">
+        {/* Plain text inputs: the form keeps what was typed, and toPayload converts to numbers. */}
         <TextField
-          label="Tolerance"
-          value={numeric.tolerance}
-          onChange={(e) => set({ tolerance: e.target.value }, "numeric.tolerance")}
+          label="Correct value"
+          value={numeric.value}
+          onChange={(e) => set({ value: e.target.value }, "numeric.value")}
           size="small"
           inputProps={{ inputMode: "decimal" }}
-          {...errorProps(errors, quid, "numeric.tolerance", toleranceHint(numeric))}
-          sx={{ width: 160 }}
+          {...errorProps(errors, quid, "numeric.value")}
         />
-        <ToggleButtonGroup
-          exclusive
+        <Stack direction="row" spacing={1} alignItems="flex-start">
+          <TextField
+            label="Tolerance"
+            value={numeric.tolerance}
+            onChange={(e) => set({ tolerance: e.target.value }, "numeric.tolerance")}
+            size="small"
+            inputProps={{ inputMode: "decimal" }}
+            {...errorProps(errors, quid, "numeric.tolerance", toleranceHint(numeric))}
+            sx={{ width: 160 }}
+          />
+          <ToggleButtonGroup
+            exclusive
+            size="small"
+            value={numeric.tol_mode}
+            // MUI sends null when the selected button is clicked again; ignore it so one mode is always on.
+            // Switching mode clears the tolerance error, since the "<= 100%" rule depends on the mode.
+            onChange={(_, mode) => mode && set({ tol_mode: mode }, "numeric.tolerance")}
+          >
+            <ToggleButton value="abs">±</ToggleButton>
+            <ToggleButton value="pct">%</ToggleButton>
+          </ToggleButtonGroup>
+        </Stack>
+        <TextField
+          label="Unit"
+          value={numeric.unit}
+          onChange={(e) => set({ unit: e.target.value }, "numeric.unit")}
           size="small"
-          value={numeric.tol_mode}
-          // MUI sends null when the selected button is clicked again; ignore it so one mode is always on.
-          // Switching mode clears the tolerance error, since the "<= 100%" rule depends on the mode.
-          onChange={(_, mode) => mode && set({ tol_mode: mode }, "numeric.tolerance")}
-        >
-          <ToggleButton value="abs">±</ToggleButton>
-          <ToggleButton value="pct">%</ToggleButton>
-        </ToggleButtonGroup>
+          sx={{ width: 120 }}
+          {...errorProps(errors, quid, "numeric.unit")}
+        />
       </Stack>
-      <TextField
-        label="Unit"
-        value={numeric.unit}
-        onChange={(e) => set({ unit: e.target.value }, "numeric.unit")}
-        size="small"
-        sx={{ width: 120 }}
-        {...errorProps(errors, quid, "numeric.unit")}
+      <WrongAnswersEditor
+        rows={numeric.wrong_answers}
+        unit={numeric.unit}
+        quid={quid}
+        errors={errors}
+        onClearError={onClearError}
+        onChange={(wrong_answers) => onChange({ ...numeric, wrong_answers })}
       />
     </Stack>
   );
@@ -147,6 +158,10 @@ function ChoiceKey({ choice, quid, errors, onClearError, onChange }) {
       </RadioGroup>
       {errors["choice.options"] && <FormHelperText error>{errors["choice.options"]}</FormHelperText>}
       {errors["choice.correct"] && <FormHelperText error>{errors["choice.correct"]}</FormHelperText>}
+      <Typography variant="body2" color="text.secondary">
+        Recommended: for each wrong option, write feedback that names the misconception behind it, so a student who
+        picks it learns why.
+      </Typography>
       <Button size="small" startIcon={<AddIcon />} onClick={addOption} sx={{ alignSelf: "flex-start" }}>
         Add option
       </Button>

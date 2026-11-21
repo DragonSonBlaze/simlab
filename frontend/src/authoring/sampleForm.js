@@ -41,7 +41,26 @@ const measurePeriod = {
     { uid: uid(), param: "gravity", value: "Planet X" },
   ],
   measured_with: "period_trace",
-  numeric: { value: "1.179", tolerance: "0.05", tol_mode: "abs", unit: "s" },
+  numeric: {
+    value: "1.179",
+    tolerance: "0.05",
+    tol_mode: "abs",
+    unit: "s",
+    // Each value is what a typical mistake gives, worked out the same way as the key:
+    // Earth's gravity, 2π√(0.5 / 9.81) = 1.419 s; timing only half a swing, 1.179 / 2 = 0.59 s.
+    wrong_answers: [
+      {
+        uid: uid(),
+        value: "1.419",
+        feedback: "That's the period with Earth's gravity. Check that the Gravity menu is set to Planet X.",
+      },
+      {
+        uid: uid(),
+        value: "0.59",
+        feedback: "Period Trace shows a full swing, there and back. Check you didn't time only half of it.",
+      },
+    ],
+  },
 };
 
 const explainMass = {
