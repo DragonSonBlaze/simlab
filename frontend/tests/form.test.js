@@ -6,6 +6,7 @@ import {
   emptyForm,
   emptyOption,
   emptyQuestion,
+  formFieldFor,
   fromAuthorChallenge,
   issuesFromDrf,
   parseNumber,
@@ -24,7 +25,7 @@ import {
 } from "../src/authoring/formReducer.js";
 import sampleForm from "../src/authoring/sampleForm.js";
 
-// The payload example from FRONTEND_BRIEF.md section 8: exactly what Save must send for the sample.
+// The agreed API payload for the sample challenge: exactly what Save must send.
 const expectedPayload = JSON.parse(readFileSync(new URL("./sample-payload.json", import.meta.url), "utf8"));
 
 const [choiceQ, numericQ, textQ] = sampleForm.questions;
@@ -42,7 +43,7 @@ const withQuestion = (index, patch) => ({
 const row = (param, value) => ({ uid: crypto.randomUUID(), param, value });
 
 describe("toPayload", () => {
-  test("the sample form gives the brief's payload example", () => {
+  test("the sample form gives the agreed payload", () => {
     assert.deepStrictEqual(toPayload(sampleForm), expectedPayload);
   });
 
@@ -110,6 +111,84 @@ describe("fromAuthorChallenge", () => {
     });
     assert.deepStrictEqual(form.questions[0].text, { references: ["model"], rubric: [""] });
     assert.deepStrictEqual(form.learning_goals, [""]);
+  });
+});
+
+describe("fromAuthorChallenge with old or unfinished rows", () => {
+  // The shape of the starter's placeholder challenge (id 1 in the dev DB).
+  const placeholder = {
+    id: 1,
+    simulation: 1,
+    title: "Challenge title",
+    statement: "Problem statement.",
+    learning_goals: ["Learning goal"],
+    status: "ready",
+    questions: [
+      {
+        id: 1, order: 1, kind: "", prompt: "Question.", setup_instructions: "Set-up steps.", sim_setup: {},
+        answer_type: "", answer: null, tolerance: null, unit: "", choices: [], choice_feedback: [],
+        rubric: "", measured_with: "", attempt_count: 0,
+      },
+    ],
+  };
+
+  test("an empty answer_type opens as text, with kind kept as (none)", () => {
+    const q = fromAuthorChallenge(placeholder).questions[0];
+    assert.equal(q.answer_type, "text");
+    assert.equal(q.kind, "");
+    assert.deepStrictEqual(q.text, { references: [""], rubric: [""] });
+  });
+
+  test("an unknown answer_type also opens as text", () => {
+    const data = { ...placeholder, questions: [{ ...placeholder.questions[0], answer_type: "numeric_formula" }] };
+    assert.equal(fromAuthorChallenge(data).questions[0].answer_type, "text");
+  });
+
+  test("the placeholder converts back to a payload without throwing", () => {
+    const q = toPayload(fromAuthorChallenge(placeholder)).questions[0];
+    assert.deepStrictEqual(q, {
+      order: 0, kind: "", answer_type: "text", prompt: "Question.", setup_instructions: "Set-up steps.",
+      sim_setup: {}, answer: [], rubric: "", id: 1,
+    });
+  });
+
+  test("a choice question with a null answer has no correct option", () => {
+    const data = {
+      ...placeholder,
+      questions: [{ ...placeholder.questions[0], answer_type: "choice", choices: ["a", "b"], choice_feedback: [] }],
+    };
+    const q = fromAuthorChallenge(data).questions[0];
+    assert.equal(q.choice.correct, null);
+    assert.deepStrictEqual(q.choice.options.map((o) => [o.text, o.feedback]), [["a", ""], ["b", ""]]);
+  });
+});
+
+describe("formFieldFor (server 400 field -> form input)", () => {
+  const numericQuestion = { answer_type: "numeric" };
+  const choiceQuestion = { answer_type: "choice" };
+  const textQuestion = { answer_type: "text" };
+
+  test("answer depends on the question's active answer type", () => {
+    assert.equal(formFieldFor("answer", numericQuestion), "numeric.value");
+    assert.equal(formFieldFor("answer", choiceQuestion), "choice.correct");
+    assert.equal(formFieldFor("answer", textQuestion), "text.references");
+    assert.equal(formFieldFor("answer.0", textQuestion), "text.references");
+  });
+
+  test("the other key fields map to their inputs", () => {
+    assert.equal(formFieldFor("tolerance", numericQuestion), "numeric.tolerance");
+    assert.equal(formFieldFor("unit", numericQuestion), "numeric.unit");
+    assert.equal(formFieldFor("choices", choiceQuestion), "choice.options");
+    assert.equal(formFieldFor("choice_feedback", choiceQuestion), "choice.options");
+    assert.equal(formFieldFor("rubric", textQuestion), "text.rubric");
+  });
+
+  test("names the form already uses, and unknown names, pass through unchanged", () => {
+    assert.equal(formFieldFor("prompt", textQuestion), "prompt");
+    assert.equal(formFieldFor("setup_instructions", textQuestion), "setup_instructions");
+    assert.equal(formFieldFor("sim_setup", textQuestion), "sim_setup");
+    assert.equal(formFieldFor("id", textQuestion), "id");
+    assert.equal(formFieldFor("answer", undefined), "answer"); // an index the form doesn't have
   });
 });
 

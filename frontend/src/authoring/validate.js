@@ -9,7 +9,7 @@ import { parseNumber } from "./form.js";
 //   set-up rows: a value needs a control, a control needs a value, no control twice.
 //   Fully empty rows are fine (toPayload skips them).
 // Only the ACTIVE answer type is checked; the other blocks are kept but ignored.
-//   numeric: value is a number; tolerance is a number > 0 (and <= 100 in % mode); unit (max 50 chars).
+//   numeric: value is a number; tolerance is a number > 0 (and <= 100 in % mode); unit optional (max 50 chars).
 //   choice: at least 2 options; none empty; no duplicates (ignoring case); a correct one is marked.
 //   text: a model answer (the first reference); at least one rubric criterion.
 //
@@ -60,8 +60,8 @@ function checkNumeric({ value, tolerance, tol_mode, unit }, add) {
   else if (tol <= 0) add("numeric.tolerance", "The tolerance must be greater than 0.");
   else if (tol_mode === "pct" && tol > 100) add("numeric.tolerance", "A % tolerance can't be more than 100%.");
 
-  if (blank(unit)) add("numeric.unit", "Enter a unit, e.g. s, m or V.");
-  else if (unit.trim().length > MAX_UNIT) add("numeric.unit", `The unit is too long (max ${MAX_UNIT} characters).`);
+  // The unit is optional: a count (loops, swings) has none.
+  if (unit.trim().length > MAX_UNIT) add("numeric.unit", `The unit is too long (max ${MAX_UNIT} characters).`);
 }
 
 function checkChoice({ options, correct }, add) {

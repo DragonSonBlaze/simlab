@@ -12,11 +12,13 @@ import {
   Typography,
 } from "@mui/material";
 import AddIcon from "@mui/icons-material/Add";
-import { deleteChallenge, listChallenges } from "../api";
+import { deleteChallenge, listAuthorChallenges } from "../api";
 import StatusChip from "../components/StatusChip";
 import ConfirmDialog from "../components/author/ConfirmDialog";
+import { challengeDeleteMessage } from "../components/author/deleteMessages";
 
 const titleOf = (challenge) => challenge.title || `Challenge ${challenge.id}`;
+const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 export default function AuthorList() {
   const [challenges, setChallenges] = useState(null); // null = still loading
@@ -25,10 +27,10 @@ export default function AuthorList() {
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState("");
 
-  // Uses the student list endpoint until the author API exists; switch to listAuthorChallenges then.
+  // The author list carries the sim title and the question and attempt counts the delete warning needs.
   const load = useCallback(
     () =>
-      listChallenges()
+      listAuthorChallenges()
         .then((data) => {
           setChallenges(data);
           setError("");
@@ -53,11 +55,12 @@ export default function AuthorList() {
     setDeleteError("");
     deleteChallenge(toDelete.id)
       .then(() => {
+        const deletedId = toDelete.id;
+        setChallenges((rows) => rows.filter((row) => row.id !== deletedId));
         setToDelete(null);
-        load();
       })
       // Keep the dialog open and the row in place, so nothing looks deleted when it wasn't.
-      .catch(() => setDeleteError("Couldn't delete this challenge. The server may not support it yet."))
+      .catch(() => setDeleteError("Couldn't delete this challenge. Try again."))
       .finally(() => setDeleting(false));
   };
 
@@ -77,7 +80,13 @@ export default function AuthorList() {
           <List disablePadding>
             {challenges.map((challenge) => (
               <ListItem key={challenge.id} divider>
-                <ListItemText primary={titleOf(challenge)} secondary={`#${challenge.id}`} />
+                <ListItemText
+                  primary={titleOf(challenge)}
+                  secondary={`#${challenge.id} · ${challenge.simulation_title || "No simulation"} · ${plural(
+                    challenge.question_count,
+                    "question"
+                  )} · ${plural(challenge.attempt_count, "student attempt")}`}
+                />
                 <Stack direction="row" spacing={1} alignItems="center">
                   <StatusChip status={challenge.status} />
                   {/* New tab, so the author keeps their place in the list. */}
@@ -105,11 +114,7 @@ export default function AuthorList() {
       <ConfirmDialog
         open={toDelete !== null}
         title="Delete challenge?"
-        // TODO: say "its N questions" once listAuthorChallenges gives us question_count.
-        message={
-          toDelete &&
-          `Delete "${titleOf(toDelete)}"? This also deletes its questions and their student attempts. This can't be undone.`
-        }
+        message={toDelete && challengeDeleteMessage(titleOf(toDelete), toDelete.question_count, toDelete.attempt_count)}
         busy={deleting}
         error={deleteError}
         onConfirm={confirmDelete}

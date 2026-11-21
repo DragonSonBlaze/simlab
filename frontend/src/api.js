@@ -19,7 +19,7 @@ export const submitAttempt = (questionId, payload) =>
 export const logSimulationEvent = (simulationId, payload) =>
   api.post(`/simulations/${simulationId}/events/`, payload).then((res) => res.data);
 
-// Author endpoints (backend not built yet; contract in FRONTEND_BRIEF.md section 8).
+// Author endpoints: full challenges with answer keys, for the editor. Students never call these.
 export const listAuthorChallenges = () => api.get("/author/challenges/").then((r) => r.data);
 export const getAuthorChallenge = (id) => api.get(`/author/challenges/${id}/`).then((r) => r.data);
 export const createChallenge = (payload) => api.post("/author/challenges/", payload).then((r) => r.data);

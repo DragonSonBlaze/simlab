@@ -41,7 +41,7 @@ describe("an empty form", () => {
     );
     assert.deepStrictEqual(
       issues.filter((i) => i.quid !== null).map((i) => i.field),
-      ["prompt", "setup_instructions", "numeric.value", "numeric.tolerance", "numeric.unit"]
+      ["prompt", "setup_instructions", "numeric.value", "numeric.tolerance"]
     );
   });
 
@@ -103,7 +103,7 @@ describe("numeric key", () => {
     onlyError(numeric({ tolerance: "150", tol_mode: "pct" }), numericQ.uid, "numeric.tolerance"));
   test("% tolerance of exactly 100 is fine", () => noErrors(numeric({ tolerance: "100", tol_mode: "pct" })));
   test("an absolute tolerance over 100 is fine", () => noErrors(numeric({ tolerance: "150", tol_mode: "abs" })));
-  test("unit is required", () => onlyError(numeric({ unit: "  " }), numericQ.uid, "numeric.unit"));
+  test("unit is optional (a count has none)", () => noErrors(numeric({ unit: "  " })));
   test("unit: 51 characters is too long", () => onlyError(numeric({ unit: "u".repeat(51) }), numericQ.uid, "numeric.unit"));
 });
 

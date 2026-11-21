@@ -55,7 +55,18 @@ export default function QuestionEditor({
           <Typography variant="subtitle1" sx={{ mr: 1 }}>
             Question {number}
           </Typography>
-          <TextField select label="Kind" value={question.kind} onChange={(e) => onChange({ kind: e.target.value })} size="small">
+          <TextField
+            select
+            label="Kind"
+            value={question.kind}
+            onChange={(e) => onChange({ kind: e.target.value })}
+            size="small"
+            // Show "(none)" for kind "" instead of an empty box (MUI treats "" as unfilled by default).
+            SelectProps={{ displayEmpty: true }}
+            InputLabelProps={{ shrink: true }}
+          >
+            {/* Kind is optional on the server; older challenges have none. */}
+            <MenuItem value="">(none)</MenuItem>
             {KINDS.map((kind) => (
               <MenuItem key={kind} value={kind}>
                 {kind}

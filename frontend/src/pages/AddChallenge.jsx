@@ -15,11 +15,19 @@ import {
   Typography,
 } from "@mui/material";
 import AddIcon from "@mui/icons-material/Add";
-import { createChallenge, getSimulation, listSimulations, updateChallenge } from "../api";
-import { emptyForm, issuesFromDrf, toPayload } from "../authoring/form";
+import {
+  createChallenge,
+  deleteChallenge,
+  getAuthorChallenge,
+  getSimulation,
+  listSimulations,
+  updateChallenge,
+} from "../api";
+import { emptyForm, formFieldFor, fromAuthorChallenge, issuesFromDrf, toPayload } from "../authoring/form";
 import {
   addQuestion,
   formReducer,
+  load,
   moveQuestion,
   removeQuestion,
   saved,
@@ -30,10 +38,12 @@ import {
 import sampleForm from "../authoring/sampleForm";
 import { validateForm } from "../authoring/validate";
 import SimulationFrame from "../components/SimulationFrame";
+import ConfirmDialog from "../components/author/ConfirmDialog";
 import IssuesDialog from "../components/author/IssuesDialog";
 import QuestionEditor from "../components/author/QuestionEditor";
 import SimCard from "../components/author/SimCard";
 import StringListEditor from "../components/author/StringListEditor";
+import { challengeDeleteMessage, questionDeleteMessage } from "../components/author/deleteMessages";
 import { errorProps, fieldKey } from "../components/author/fieldErrors";
 
 const UNREACHABLE = "Couldn't reach the server. Your work is still in the form.";
@@ -77,6 +87,15 @@ export default function AddChallenge() {
     !id && searchParams.get("sample") === "1" ? sampleForm : emptyForm()
   );
 
+  const [loadError, setLoadError] = useState("");
+  // What's in the database for this challenge, for the delete warning. Updated on load and after each save.
+  const [savedCounts, setSavedCounts] = useState({ questions: 0, attempts: 0 });
+
+  const [confirmDelete, setConfirmDelete] = useState(false); // the challenge delete dialog
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState("");
+  const [questionToRemove, setQuestionToRemove] = useState(null); // a question with student attempts, awaiting confirm
+
   const [sims, setSims] = useState([]);
   const [simsError, setSimsError] = useState("");
   const [sim, setSim] = useState(null); // the full card of the picked sim (includes physics_model)
@@ -109,6 +128,49 @@ export default function AddChallenge() {
     dispatch(removeQuestion(uid));
     setIssues((prev) => ({ ...prev, errors: prev.errors.filter((e) => e.quid !== uid) }));
   };
+
+  // Students' attempts go with a question, so ask first when there are some.
+  const askToRemoveQuestion = (question) => {
+    if (question.attempt_count > 0) setQuestionToRemove(question);
+    else deleteQuestion(question.uid);
+  };
+
+  const removeChallenge = () => {
+    setDeleting(true);
+    setDeleteError("");
+    deleteChallenge(form.id)
+      .then(() => navigate("/author"))
+      .catch(() => {
+        setDeleteError("Couldn't delete this challenge. Try again.");
+        setDeleting(false);
+      });
+  };
+
+  // Edit mode: load the challenge from the author API. The sim card then follows via the effect below.
+  // Skipped when the form already is this challenge, i.e. we were just redirected here after a create.
+  useEffect(() => {
+    if (!id || String(form.id) === id) return undefined;
+    let current = true; // ignore the answer if the author has moved on to another challenge
+    setLoadError("");
+    getAuthorChallenge(id)
+      .then((data) => {
+        if (!current) return;
+        dispatch(load(fromAuthorChallenge(data)));
+        setSavedCounts({
+          questions: data.questions.length,
+          attempts: data.questions.reduce((sum, q) => sum + (q.attempt_count ?? 0), 0),
+        });
+        setIssues(noIssues);
+      })
+      .catch((err) => {
+        if (!current) return;
+        setLoadError(err.response?.status === 404 ? "This challenge doesn't exist." : "Could not load this challenge.");
+      });
+    return () => {
+      current = false;
+    };
+    // Only a new URL id should trigger a load; form.id changing (after a save) must not.
+  }, [id]);
 
   useEffect(() => {
     listSimulations()
@@ -149,6 +211,11 @@ export default function AddChallenge() {
       const result = form.id ? await updateChallenge(form.id, payload) : await createChallenge(payload);
       const warnings = withUids(result.warnings ?? [], uids);
       dispatch(saved(result.id, result.question_ids, uids));
+      // Questions kept by id keep their attempts; new ones have none; removed ones are gone.
+      setSavedCounts({
+        questions: result.question_ids.length,
+        attempts: form.questions.reduce((sum, q) => sum + (q.id ? q.attempt_count : 0), 0),
+      });
       setIssues({ errors: [], warnings });
       if (warnings.length > 0) showIssues("warning");
       else notify("success", "Saved");
@@ -157,8 +224,10 @@ export default function AddChallenge() {
     } catch (err) {
       if (err.response?.status === 400) {
         // DRF messages like "This field is required." need the field name to make sense in the dialog.
+        // The field is then translated to the form's input name, so the dialog can jump to that input.
         const named = issuesFromDrf(err.response.data).map((e) => ({
           ...e,
+          field: e.question === null ? e.field : formFieldFor(e.field, form.questions[e.question]),
           message: e.field ? `${e.field}: ${e.message}` : e.message,
         }));
         const errors = withUids(named, uids);
@@ -166,7 +235,7 @@ export default function AddChallenge() {
         setIssues({ errors, warnings: [] });
         showIssues("error");
       } else {
-        // Network error, 404 (no author API yet) or 500. The form state is untouched.
+        // Network error, 404 or 500. The form state is untouched.
         setIssues(noIssues);
         setUnreachable(true);
         notify("error", UNREACHABLE);
@@ -177,7 +246,7 @@ export default function AddChallenge() {
   };
 
   const isEdit = Boolean(id);
-  // Loading an existing challenge is step 8. Until then, edit mode only works right after a create here.
+  // In edit mode the form is ready once it holds the challenge from the URL.
   const loaded = !isEdit || String(form.id) === id;
 
   const saveButton = (
@@ -202,7 +271,14 @@ export default function AddChallenge() {
         </Typography>
       )}
       {isEdit && (
-        <Button color="error" disabled>
+        <Button
+          color="error"
+          onClick={() => {
+            setDeleteError("");
+            setConfirmDelete(true);
+          }}
+          disabled={!loaded}
+        >
           Delete
         </Button>
       )}
@@ -216,7 +292,7 @@ export default function AddChallenge() {
     return (
       <Stack spacing={3}>
         {header}
-        <Alert severity="info">Opening a saved challenge for editing isn't built yet (step 8).</Alert>
+        {loadError ? <Alert severity="error">{loadError}</Alert> : <CircularProgress />}
       </Stack>
     );
   }
@@ -298,7 +374,7 @@ export default function AddChallenge() {
                   onChange={(patch) => dispatch(updateQuestion(q.uid, patch))}
                   onClearError={(field) => clearError(q.uid, field)}
                   onMove={(dir) => dispatch(moveQuestion(q.uid, dir))}
-                  onRemove={() => deleteQuestion(q.uid)}
+                  onRemove={() => askToRemoveQuestion(q)}
                 />
               ))}
               {challengeErrors.questions && <FormHelperText error>{challengeErrors.questions}</FormHelperText>}
@@ -355,6 +431,28 @@ export default function AddChallenge() {
           </Stack>
         </Grid>
       </Grid>
+
+      <ConfirmDialog
+        open={confirmDelete}
+        title="Delete challenge?"
+        message={challengeDeleteMessage(form.title || `Challenge ${id}`, savedCounts.questions, savedCounts.attempts)}
+        busy={deleting}
+        error={deleteError}
+        onConfirm={removeChallenge}
+        onClose={() => setConfirmDelete(false)}
+      />
+
+      <ConfirmDialog
+        open={questionToRemove !== null}
+        title="Remove this question?"
+        message={questionToRemove && questionDeleteMessage(questionToRemove.attempt_count)}
+        confirmLabel="Remove"
+        onConfirm={() => {
+          deleteQuestion(questionToRemove.uid);
+          setQuestionToRemove(null);
+        }}
+        onClose={() => setQuestionToRemove(null)}
+      />
 
       <IssuesDialog
         open={dialog.open}

@@ -110,24 +110,27 @@ const asText = (value) => (value === null || value === undefined ? "" : String(v
 const orBlank = (list) => (list.length ? list : [""]);
 
 function questionFromApi(q) {
-  const base = emptyQuestion(q.answer_type);
+  // Older rows (like the starter's placeholder) have answer_type "" or something unknown.
+  // "text" is the safest editor for them: it shows the prompt and asks for a model answer and rubric.
+  const answer_type = ANSWER_TYPES.includes(q.answer_type) ? q.answer_type : "text";
   const question = {
-    ...base,
+    ...emptyQuestion(answer_type),
     id: q.id,
     attempt_count: q.attempt_count ?? 0,
-    kind: q.kind,
+    kind: q.kind ?? "", // "" is allowed: the Kind dropdown shows it as "(none)"
     prompt: q.prompt ?? "",
     setup_instructions: q.setup_instructions ?? "",
     setup_rows: Object.entries(q.sim_setup ?? {}).map(([param, value]) => ({ uid: uid(), param, value: asText(value) })),
     measured_with: q.measured_with ?? "",
   };
-  if (q.answer_type === "numeric") {
+  if (answer_type === "numeric") {
     question.numeric = { value: asText(q.answer), tolerance: asText(q.tolerance), tol_mode: "abs", unit: q.unit ?? "" };
-  } else if (q.answer_type === "choice") {
+  } else if (answer_type === "choice") {
     const options = (q.choices ?? []).map((text, i) => ({ uid: uid(), text, feedback: q.choice_feedback?.[i] ?? "" }));
     question.choice = { options, correct: options[q.answer]?.uid ?? null };
-  } else if (q.answer_type === "text") {
-    const references = typeof q.answer === "string" ? [q.answer] : q.answer ?? [];
+  } else {
+    // A text answer may be a list or a single string; anything else (e.g. null) means no answer yet.
+    const references = typeof q.answer === "string" ? [q.answer] : Array.isArray(q.answer) ? q.answer : [];
     question.text = { references: orBlank(references), rubric: orBlank((q.rubric ?? "").split("\n").filter(Boolean)) };
   }
   return question;
@@ -174,4 +177,23 @@ export function issuesFromDrf(data) {
     }
     return { question: null, field: path.join("."), message };
   });
+}
+
+// Server 400s name API fields ("answer", "tolerance"); the form's inputs are named differently.
+// Translating them lets the issues dialog jump to, and outline, the right input.
+// `question` is the form question the error belongs to (its active answer type decides what "answer" means).
+// Unknown names (sim_setup, id...) are returned as they are; the dialog then jumps to the question card.
+const ANSWER_FIELD = { numeric: "numeric.value", choice: "choice.correct", text: "text.references" };
+const API_TO_FORM = {
+  tolerance: "numeric.tolerance",
+  unit: "numeric.unit",
+  choices: "choice.options",
+  choice_feedback: "choice.options",
+  rubric: "text.rubric",
+};
+
+export function formFieldFor(apiField, question) {
+  const name = apiField.split(".")[0]; // "answer.0" (one item of a text answer list) -> "answer"
+  if (name === "answer") return ANSWER_FIELD[question?.answer_type] ?? apiField;
+  return API_TO_FORM[name] ?? apiField;
 }
