@@ -29,7 +29,9 @@ def save_response(request, challenge=None, status_code=status.HTTP_200_OK):
     # LLM calls first, outside any transaction: a call takes seconds, and a database transaction
     # must not stay open across a network call. Unchanged questions reuse what's stored.
     existing = dict(challenge.questions.values_list("id", "metadata")) if challenge else {}
-    metadata, metadata_warnings = build_metadata(data["questions"], data["simulation"], existing, challenge)
+    metadata, metadata_warnings = build_metadata(
+        data["questions"], data["simulation"], existing, challenge, topics=data["learning_goals"]
+    )
     challenge, question_ids = save_challenge(data, challenge, metadata)
     warnings = check_challenge(data, challenge.simulation) + metadata_warnings
     body = {"id": challenge.id, "question_ids": question_ids, "warnings": warnings, "metadata": metadata}

@@ -19,20 +19,21 @@ from django.conf import settings
 from ..guardrails import moderation_flags
 from ..guardrails.injection import screen
 from ..llm import LLMError, complete_json, load_prompt
-from . import choice, messages
+from . import choice, messages, text
 from .common import source_hash, stored
 
 logger = logging.getLogger(__name__)
 
-# answer_type -> generator module. Text and algebra plug in here later; numeric is frozen.
-GENERATORS = {"choice": choice}
+# answer_type -> generator module. Algebra plugs in here later; numeric is frozen.
+GENERATORS = {"choice": choice, "text": text}
 
 
-def build_metadata(questions, simulation, existing_by_id, challenge=None):
+def build_metadata(questions, simulation, existing_by_id, challenge=None, topics=()):
     """Metadata for each validated question, in payload order, plus the author warnings.
 
     existing_by_id: {question id: stored metadata} when editing, so unchanged questions skip the call.
     challenge: set on an edit, so the LLMCall rows point at it (on a create it doesn't exist yet).
+    topics: the challenge's learning goals, for generators whose prompt uses them.
     """
     metadata, warnings = [], []
     for index, question in enumerate(questions):
@@ -44,25 +45,28 @@ def build_metadata(questions, simulation, existing_by_id, challenge=None):
             metadata.append({"status": "off"})
             continue
         stage = settings.LLM_STAGES[generator.STAGE]
-        digest = source_hash(generator.SCHEMA_NAME, stage["prompt"], stage["model"], simulation, question)
+        digest = source_hash(
+            generator.SCHEMA_NAME, stage["prompt"], stage["model"], simulation, question,
+            generator.HASHED_FIELDS, topics if generator.USES_TOPICS else None,
+        )
         previous = existing_by_id.get(question.get("id")) or {}
         if previous.get("status") == "ok" and previous.get("source_hash") == digest:
             result = previous  # nothing that matters changed: no call
         else:
-            result = generate(generator, stage, digest, question, simulation, challenge)
+            result = generate(generator, stage, digest, question, simulation, challenge, topics)
         metadata.append(result)
         warnings += warnings_for(index, question, result)
     return metadata, warnings
 
 
-def generate(generator, stage, digest, question, simulation, challenge):
+def generate(generator, stage, digest, question, simulation, challenge, topics=()):
     """One call, validated and cleaned. Any failure becomes status "failed", never an exception."""
     args = (generator.SCHEMA_NAME, digest, stage["prompt"], stage["model"])
     try:
         result = complete_json(
             generator.STAGE,
             load_prompt(stage["prompt"]),
-            generator.payload(question, simulation),
+            generator.payload(question, simulation, list(topics)),
             generator.SCHEMA,
             validate=generator.validator(question),
             challenge=challenge,

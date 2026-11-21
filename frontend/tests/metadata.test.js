@@ -4,7 +4,7 @@ import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { fromAuthorChallenge, toPayload } from "../src/authoring/form.js";
 import { formReducer, saved, updateQuestion } from "../src/authoring/formReducer.js";
-import { metadataStatus, studentFeedbackFor } from "../src/authoring/metadataView.js";
+import { metadataStatus, studentFeedbackFor, textMetadataRows } from "../src/authoring/metadataView.js";
 import sampleForm from "../src/authoring/sampleForm.js";
 
 const [choiceQ] = sampleForm.questions; // 3 options; the 2nd is correct
@@ -143,5 +143,31 @@ describe("studentFeedbackFor: same order as grading/choice.py", () => {
   test("the key changed in the form since the check: generic, like the server after Save", () => {
     const q = blankWith(meta(), { choice: { ...blankWith({}).choice, correct: choiceQ.choice.options[2].uid } });
     assert.equal(studentFeedbackFor(q, 0).source, "generic");
+  });
+});
+
+describe("textMetadataRows", () => {
+  const textQ = sampleForm.questions[2];
+
+  test("lines the notes and hints up with the rubric, and says what students see", () => {
+    const metadata = {
+      status: "ok",
+      data: {
+        points: [
+          { id: 1, partial_if: "Half.", not_enough: "", hint: "What else grows?", hint_usable: true },
+          { id: 2, partial_if: "", not_enough: "Words only.", hint: "Hidden one.", hint_usable: false },
+        ],
+        misconceptions: [{ id: "m1", statement: "Heavier is faster.", breaks_point: 2, feedback: "Try it.", feedback_usable: true }],
+      },
+    };
+    const rows = textMetadataRows({ ...textQ, text: { ...textQ.text, rubric: ["First", " ", "Second"] }, metadata });
+    assert.deepStrictEqual(rows.points.map((p) => [p.id, p.text, p.hintShown]), [[1, "First", true], [2, "Second", false]]);
+    assert.equal(rows.points[0].partialIf, "Half.");
+    assert.equal(rows.points[1].notEnough, "Words only.");
+    assert.deepStrictEqual(rows.misconceptions, [{ id: "m1", statement: "Heavier is faster.", point: 2, feedback: "Try it.", feedbackShown: true }]);
+  });
+
+  test("no metadata gives no rows", () => {
+    assert.deepStrictEqual(textMetadataRows({ ...textQ, metadata: {} }), { points: [], misconceptions: [] });
   });
 });

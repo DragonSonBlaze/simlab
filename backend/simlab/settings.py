@@ -116,6 +116,13 @@ LLM_STAGES = {
         "deadline_s": 25,
     },
 }
+# A written-answer question: grading notes and a hint per rubric point, and known misconceptions.
+LLM_STAGES["metadata_text"] = {
+    "model": "gpt-5.4-mini",
+    "prompt": "prompts/metadata_text_v1",
+    "max_output_tokens": 3000,
+    "deadline_s": 25,
+}
 # Question metadata is made by the LLM when the author saves (challenges/metadata/). LLM_METADATA_ON_SAVE=0
 # in the environment turns it off. Always off under `manage.py test`, so no test can reach OpenAI by accident.
 RUNNING_TESTS = sys.argv[1:2] == ["test"]

@@ -78,3 +78,25 @@ class ModerationFlagsTests(SimpleTestCase):
 
     def test_under_the_test_runner_the_real_check_never_runs(self):
         self.assertIsNone(moderation_flags(["a"]))  # llm.moderate refuses: disabled_in_tests
+
+
+class ImportOrderTests(SimpleTestCase):
+    """The grading, metadata and guardrails packages import each other. The test runner happens to load
+    them in a safe order, so this loads each entry point FIRST in a fresh Python, the way the server does."""
+
+    MODULES = ["challenges.urls", "challenges.metadata.text", "challenges.guardrails.leaks", "challenges.grading"]
+
+    def test_each_entry_point_imports_first_in_a_fresh_process(self):
+        import subprocess
+        import sys
+
+        from django.conf import settings
+
+        for module in self.MODULES:
+            with self.subTest(module=module):
+                code = (
+                    "import os, django; os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'simlab.settings'); "
+                    f"django.setup(); import importlib; importlib.import_module({module!r})"
+                )
+                result = subprocess.run([sys.executable, "-c", code], cwd=settings.BASE_DIR, capture_output=True, text=True)
+                self.assertEqual(result.returncode, 0, result.stderr[-1500:])

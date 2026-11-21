@@ -10,15 +10,21 @@ from django.utils import timezone
 HASHED_FIELDS = ["kind", "prompt", "setup_instructions", "sim_setup", "choices", "answer"]
 
 
-def source_hash(schema, prompt, model, simulation, question):
-    """sha256 over everything the call depends on. A new prompt, model or key means a new call."""
+def source_hash(schema, prompt, model, simulation, question, fields=HASHED_FIELDS, topics=None):
+    """sha256 over everything the call depends on. A new prompt, model or key means a new call.
+
+    fields: the question fields this generator's call reads. topics: the challenge's learning goals,
+    only for a generator that sends them (so other generators' hashes don't change when goals do).
+    """
     source = {
         "schema": schema,
         "prompt": prompt,
         "model": model,
         "simulation": simulation.id,
-        **{field: question.get(field) for field in HASHED_FIELDS},
+        **{field: question.get(field) for field in fields},
     }
+    if topics is not None:
+        source["topics"] = list(topics)
     return hashlib.sha256(json.dumps(source, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
 
 

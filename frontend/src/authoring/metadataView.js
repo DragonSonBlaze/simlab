@@ -34,3 +34,26 @@ export function studentFeedbackFor(q, optionIndex) {
   }
   return { source: "generic", text: "" };
 }
+
+// A written-answer question's metadata, lined up with its rubric for the editor's panel.
+// hintShown / feedbackShown: what students may read (the server's checks marked it usable).
+export function textMetadataRows(q) {
+  const data = q.metadata?.data ?? {};
+  const rubric = (q.text?.rubric ?? []).map((line) => line.trim()).filter(Boolean);
+  const points = (data.points ?? []).map((p, i) => ({
+    id: p.id ?? i + 1,
+    text: rubric[i] ?? "",
+    partialIf: p.partial_if || "",
+    notEnough: p.not_enough || "",
+    hint: p.hint || "",
+    hintShown: p.hint_usable === true,
+  }));
+  const misconceptions = (data.misconceptions ?? []).map((m) => ({
+    id: m.id,
+    statement: m.statement || "",
+    point: m.breaks_point,
+    feedback: m.feedback || "",
+    feedbackShown: m.feedback_usable === true,
+  }));
+  return { points, misconceptions };
+}

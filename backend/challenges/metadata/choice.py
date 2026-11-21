@@ -58,7 +58,11 @@ SCHEMA = {
 }
 
 
-def payload(question, simulation):
+HASHED_FIELDS = ["kind", "prompt", "setup_instructions", "sim_setup", "choices", "answer"]
+USES_TOPICS = False
+
+
+def payload(question, simulation, topics=()):
     """What the model sees. Never the answer, the option feedback or a rubric: the check is blind."""
     return {
         "simulation": {

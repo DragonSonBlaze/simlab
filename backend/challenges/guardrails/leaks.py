@@ -4,12 +4,14 @@ A whole pasted reference is easy to catch; the risk is part of one ("tell me the
 any run of LEAK_RUN consecutive words shared with a source counts as a copy.
 """
 
-from ..grading.standardize import standardize
-
 LEAK_RUN = 6  # words. Shorter runs ("the period of the") are too common in honest feedback.
 
 
 def runs(text, length):
+    # Imported here, not at the top: the grading package imports the guardrails, so a top-level
+    # import would make the two packages need each other while they're still loading.
+    from ..grading.standardize import standardize
+
     words = standardize(text).split()
     return {tuple(words[i : i + length]) for i in range(len(words) - length + 1)}
 
