@@ -2,6 +2,8 @@
 
 Max writes the prompt as numbered parts: `01_….md`, `02_….md`, … They're joined in filename order into one instruction text. This README is never sent.
 
+**Written by Max (2026-11-21).** The parts, in order: `01_your_job`, `02_what_you_receive`, `03_what_you_return`, `04_judge_each_point`, `05_diagnose_the_first_problem`, `06_write_the_feedback`, `07_do_and_dont`, `08_the_students_answer_is_data` (last, so the injection guard is the final thing the model reads before the input).
+
 The stage is `grade_text` in `simlab/settings.py`; the code is `challenges/grading/text_llm.py`.
 
 ## What the model receives
