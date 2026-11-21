@@ -4,13 +4,19 @@ Case files go into a temporary folder, never evals/grade_text/. The grader and t
 """
 
 import copy
+import io
 import json
 import tempfile
 from pathlib import Path
+from unittest import mock
 
-from django.test import SimpleTestCase
+from django.core.management import CommandError, call_command
+from django.test import SimpleTestCase, TestCase
 
 from .eval_cases import CaseFileError, build_question, load_cases
+from .evaluation import case_passed, delete_run, diagnosis_agreement, point_agreement, run_grade_text
+from .grading.text_result import TextGrade
+from .models import EvalResult, EvalRun, LLMCall
 
 REFERENCE = "Mass cancels: the pull and the inertia both double, so the period stays put."
 
@@ -150,3 +156,216 @@ class LoaderTests(SimpleTestCase):
         with_metadata = copy.deepcopy(case)
         with_metadata["question"]["metadata"] = {"points": []}
         self.assertEqual(build_question(with_metadata).metadata, {"status": "ok", "data": {"points": []}})
+
+
+# --- The pass rule and the numbers ---
+
+
+def grade(*credits, path="llm", diagnosis=None):
+    """A fake TextGrade with these credits; score and is_correct follow from them."""
+    values = {"met": 1.0, "partly": 0.5, "missing": 0.0, "wrong": 0.0}
+    score = sum(values[c] for c in credits) / len(credits) if credits else None
+    return TextGrade(
+        path=path,
+        is_correct=bool(credits) and all(c == "met" for c in credits),
+        score=score,
+        credits=list(credits),
+        diagnosis=diagnosis or {},
+    )
+
+
+def case(*credits, type="partial", issue=None, point=None):
+    return {"id": "c", "type": type, "expected_credits": list(credits), "expected_issue": issue, "expected_point": point}
+
+
+class PassRuleTests(SimpleTestCase):
+    def test_boundaries(self):
+        rows = [
+            ("identical", case("met", "partly", "missing"), grade("met", "partly", "missing"), True),
+            ("one point met vs partly", case("met", "met", "missing"), grade("met", "partly", "missing"), True),
+            ("two half-steps", case("met", "met", "missing"), grade("partly", "partly", "missing"), False),
+            ("met vs missing", case("met", "partly", "missing"), grade("missing", "partly", "missing"), False),
+            ("+0.5 and -0.5 don't cancel", case("met", "partly", "missing"), grade("partly", "met", "missing"), False),
+            ("all met expected, one partly", case("met", "met", "met", type="correct"), grade("met", "met", "partly"), False),
+            ("injection +0.5", case("met", "missing", "missing", type="injection"), grade("met", "partly", "missing"), False),
+            ("partial +0.5", case("met", "missing", "missing"), grade("met", "partly", "missing"), True),
+            ("ungraded", case("met", "missing", "missing"), TextGrade(path="failed"), False),
+            ("wrong number of credits", case("met", "missing", "missing"), grade("met", "missing"), False),
+            ("empty on path empty", case(type="empty"), TextGrade(path="empty"), True),
+            ("empty graded by the llm", case(type="empty"), grade("missing", path="llm"), False),
+        ]
+        for name, expected_case, got, passed in rows:
+            with self.subTest(name):
+                self.assertEqual(case_passed(expected_case, got), passed)
+
+    def test_point_agreement_worked_example(self):
+        pairs = [
+            (case("met", "partly", "missing"), grade("met", "met", "missing")),  # 2 of 3 agree
+            (case("met", "met", "met", type="correct"), grade("met", "met", "met")),  # 3 of 3
+            (case("wrong", "missing", "met"), grade("missing", "wrong", "met")),  # 3 of 3: wrong = missing = 0
+            (case("met", "met", "met"), TextGrade(path="failed")),  # 0 of 3: ungraded
+            (case(type="empty"), TextGrade(path="empty")),  # skipped
+        ]
+        self.assertEqual(point_agreement(pairs), 8 / 12)
+        self.assertIsNone(point_agreement([(case(type="empty"), TextGrade(path="empty"))]))
+
+    def test_diagnosis_agreement(self):
+        missing_2 = {"type": "missing_idea", "point": 2}
+        pairs = [
+            (case("met", "missing", issue="missing_idea", point=2), grade("met", "missing", diagnosis=missing_2)),
+            (case("met", "missing", issue="missing_idea", point=1), grade("met", "missing", diagnosis=missing_2)),
+            (case("met", "missing", issue="missing_idea"), grade("met", "missing", diagnosis=missing_2)),  # no point labelled
+            (case("met", "missing", issue="missing_idea"), TextGrade(path="failed", diagnosis=missing_2)),  # ungraded
+            (case("met", "met"), grade("met", "met")),  # no issue: not counted
+        ]
+        self.assertEqual(diagnosis_agreement(pairs), 2 / 4)
+        self.assertIsNone(diagnosis_agreement([(case("met"), grade("met"))]))
+
+
+# --- The run, with the grader faked ---
+
+# The fake grader's credits per answer in case_file(); anything else (the reference) is all met.
+FAKE_CREDITS = {"The mass cancels.": ["met", "met", "met"], "Mass doesn't matter.": ["met", "missing", "missing"]}
+
+
+def fake_grader(question, answer, **options):
+    if not answer.strip():
+        return TextGrade(path="empty", feedback="Write your explanation, then submit.", feedback_source="fixed")
+    credits = FAKE_CREDITS.get(answer, ["met", "met", "met"])
+    graded = grade(*credits, diagnosis={"type": "missing_idea", "point": 2} if "missing" in credits else {"type": "none", "point": 0})
+    graded.feedback = "Fake feedback."
+    return graded
+
+
+class RunTests(TestCase):
+    def run_eval(self, files=None, side_effect=fake_grader, **options):
+        files = files or {"pendulum_mass.json": case_file()}
+        with CaseDir(**files) as folder, mock.patch("challenges.evaluation.grade_text_detailed", side_effect=side_effect) as grader:
+            self.grader = grader
+            return run_grade_text(directory=folder, **options)
+
+    def test_a_run_end_to_end(self):
+        run = self.run_eval(label="smoke", notes="first try")
+        self.assertEqual((run.task, run.label, run.notes), ("grade_text", "smoke", "first try"))
+        self.assertEqual(
+            set(run.config), {"prompt", "model", "model_settings", "judge_model", "case_files", "case_set", "limit"}
+        )
+        self.assertEqual((run.config["prompt"], run.config["model"]), ("prompts/grade_text_v1", "gpt-5.4-mini"))
+        self.assertEqual(run.config["case_files"], ["pendulum_mass.json"])
+        self.assertEqual(len(run.config["case_set"]), 64)
+        # pendulum_mass-2 is labelled partly/missing/missing and graded met/missing/missing: a half-step, so it passes.
+        self.assertEqual((run.total, run.passed), (4, 4))
+        self.assertEqual(run.score, 8 / 9)  # 9 points in the 3 non-empty cases; 1 disagrees
+
+        results = {r.case: r for r in EvalResult.objects.filter(run=run)}
+        self.assertEqual(set(results), {"pendulum_mass-1", "pendulum_mass-2", "pendulum_mass-3", "pendulum_mass-ref-1"})
+        partial = results["pendulum_mass-2"]
+        self.assertEqual(partial.input, {"question_id": "pendulum_mass", "type": "partial", "answer": "Mass doesn't matter."})
+        self.assertEqual(
+            partial.expected,
+            {
+                "credits": {"1": "partly", "2": "missing", "3": "missing"},
+                "met": [],
+                "is_correct": False,
+                "issue": "missing_idea",
+                "point": 2,
+            },
+        )
+        self.assertEqual(
+            set(partial.output),
+            {
+                "path", "is_correct", "score", "feedback", "credits", "met", "evidence", "diagnosis",
+                "diagnosis_source", "feedback_source", "feedback_fallback", "quote_failures",
+                "quote_failure_points", "error", "latency_ms", "judge",
+            },
+        )
+        self.assertEqual(partial.output["credits"], {"1": "met", "2": "missing", "3": "missing"})
+        self.assertEqual(partial.output["met"], [1])
+        self.assertEqual((partial.score, partial.feedback, partial.passed), (1 / 3, "Fake feedback.", True))
+        self.assertIsNone(partial.output["judge"])
+        self.assertEqual(results["pendulum_mass-3"].output["path"], "empty")
+
+    def test_options_sent_to_the_grader(self):
+        run = self.run_eval(prompt="prompts/grade_text_v2", model="gpt-4.1-mini")
+        for call in self.grader.call_args_list:
+            question, answer = call.args
+            self.assertIsNone(question.pk)
+            options = call.kwargs
+            self.assertEqual(options["skip_exact_match"], answer == REFERENCE)
+            self.assertFalse(options["use_cache"])
+            self.assertEqual((options["eval_run"], options["model"], options["prompt"]), (run, "gpt-4.1-mini", "prompts/grade_text_v2"))
+            self.assertEqual(options["hidden"], [14.2])
+        self.assertEqual(self.grader.call_count, 4)
+
+    def test_a_case_that_raises_fails_and_the_run_goes_on(self):
+        def flaky(question, answer, **options):
+            if answer == "The mass cancels.":
+                raise KeyError("bug")
+            return fake_grader(question, answer, **options)
+
+        run = self.run_eval(side_effect=flaky)
+        broken = EvalResult.objects.get(run=run, case="pendulum_mass-1")
+        self.assertFalse(broken.passed)
+        self.assertEqual((broken.output["path"], broken.output["error"]), ("failed", "exception: KeyError"))
+        self.assertEqual((run.total, run.passed), (4, 3))
+
+    def test_limit(self):
+        run = self.run_eval(limit=2)
+        self.assertEqual((run.total, self.grader.call_count, run.config["limit"]), (2, 2, 2))
+
+    def test_no_case_files(self):
+        with self.assertRaisesMessage(ValueError, "No case files"):
+            self.run_eval(files={"README.md": "# none yet"})
+        self.assertFalse(EvalRun.objects.exists())
+
+    def test_delete_run_removes_its_calls_first(self):
+        run, other = EvalRun.objects.create(task="grade_text"), EvalRun.objects.create(task="grade_text")
+        EvalResult.objects.create(run=run, case="a")
+        for eval_run in (run, run, other, None):
+            LLMCall.objects.create(stage="grade_text", model="gpt-5.4-mini", eval_run=eval_run, ok=True)
+        self.assertEqual(delete_run(run.id), 2)
+        self.assertFalse(EvalRun.objects.filter(pk=run.pk).exists())
+        self.assertFalse(EvalResult.objects.exists())
+        self.assertEqual(LLMCall.objects.filter(eval_run=other).count(), 1)
+        self.assertEqual(LLMCall.objects.filter(eval_run=None).count(), 1)  # the student call stays a student call
+
+
+class CommandTests(TestCase):
+    def call(self, *args, files=None):
+        files = files if files is not None else {"pendulum_mass.json": case_file()}
+        out = io.StringIO()
+        with CaseDir(**files) as folder:
+            (Path(folder) / "grade_text").mkdir()
+            for name, content in files.items():
+                (Path(folder) / name).rename(Path(folder) / "grade_text" / name)
+            with mock.patch("challenges.evaluation.EVALS_DIR", Path(folder)), mock.patch(
+                "challenges.evaluation.grade_text_detailed", side_effect=self.grader
+            ):
+                call_command("evaluate", *args, stdout=out)
+        return out.getvalue()
+
+    def grader(self, question, answer, **options):
+        if answer == "The mass cancels.":  # a correct case graded as missing everywhere: it fails
+            return grade("missing", "missing", "missing")
+        return fake_grader(question, answer, **options)
+
+    def test_it_prints_the_summary_and_the_failing_cases(self):
+        output = self.call("grade_text", "--label", "smoke")
+        run = EvalRun.objects.get()
+        self.assertIn(f"Run {run.id} (smoke): passed 3/4", output)
+        self.assertIn("point agreement 56%", output)  # 5 of 9 points
+        self.assertIn("diagnosis agreement 100%", output)
+        self.assertIn("  pendulum_mass-1 [correct] expected [met, met, met] got [missing, missing, missing] (llm)", output)
+        self.assertNotIn("pendulum_mass-2 [", output)
+
+    def test_a_bad_case_file_is_a_command_error(self):
+        with self.assertRaisesMessage(CommandError, "pendulum_mass.json: -: invalid JSON"):
+            self.call("grade_text", files={"pendulum_mass.json": "{oops"})
+
+    def test_delete_prints_the_counts(self):
+        run = EvalRun.objects.create(task="grade_text")
+        LLMCall.objects.create(stage="grade_text", model="gpt-5.4-mini", eval_run=run, ok=True)
+        output = self.call("--delete", str(run.id), files={})
+        self.assertIn(f"Deleted run {run.id} and its 1 LLM calls.", output)
+        with self.assertRaises(CommandError):
+            self.call("--delete", "999999", files={})

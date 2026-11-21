@@ -1,18 +1,57 @@
 from django.core.management.base import BaseCommand, CommandError
 
-from challenges.evaluation import run_evaluation
+from challenges.eval_cases import CaseFileError
+from challenges.evaluation import delete_run, results_diagnosis_agreement, run_evaluation
+from challenges.models import EvalRun
+
+
+def percent(value):
+    return "–" if value is None else f"{round(value * 100)}%"
+
+
+def credits_text(credits):
+    """{"1": "met", "2": "partly"} -> "[met, partly]", in point order."""
+    credits = credits or {}
+    return "[" + ", ".join(credits[k] for k in sorted(credits, key=int)) + "]"
 
 
 class Command(BaseCommand):
-    help = "Run the evaluation of the LLM tasks."
+    help = "Run the eval of an LLM task (e.g. grade_text) against its hand-labelled cases, or delete a run."
 
     def add_arguments(self, parser):
         parser.add_argument("task", nargs="?")
+        parser.add_argument("--prompt", help="the prompt path, e.g. prompts/grade_text_v2 (default: the stage's)")
+        parser.add_argument("--model", help="the model (default: the stage's)")
+        parser.add_argument("--label", default="")
+        parser.add_argument("--notes", default="")
+        parser.add_argument("--limit", type=int, help="run only the first N cases")
+        parser.add_argument("--delete", type=int, metavar="RUN_ID", help="delete a run and its LLM calls")
 
     def handle(self, *args, **options):
+        if options["delete"] is not None:
+            try:
+                calls = delete_run(options["delete"])
+            except EvalRun.DoesNotExist:
+                raise CommandError(f"There is no run {options['delete']}.")
+            self.stdout.write(f"Deleted run {options['delete']} and its {calls} LLM calls.")
+            return
+
+        run_options = {key: options[key] for key in ("prompt", "model", "label", "notes", "limit")}
         try:
-            result = run_evaluation(options["task"])
-        except NotImplementedError:
-            raise CommandError("Evaluation is not implemented yet.")
-        if result is not None:
-            self.stdout.write(str(result))
+            runs = run_evaluation(options["task"], **run_options)
+        except (ValueError, CaseFileError) as error:  # CaseFileError is a ValueError; named for clarity
+            raise CommandError(str(error))
+        for run in runs:
+            self.summary(run)
+
+    def summary(self, run):
+        results = list(run.results.order_by("id"))
+        self.stdout.write(f"Run {run.id} ({run.label}): passed {run.passed}/{run.total}")
+        self.stdout.write(f"point agreement {percent(run.score)}")
+        self.stdout.write(f"diagnosis agreement {percent(results_diagnosis_agreement(results))}")
+        for result in results:
+            if not result.passed:
+                self.stdout.write(
+                    f"  {result.case} [{result.input.get('type')}] expected {credits_text(result.expected.get('credits'))} "
+                    f"got {credits_text(result.output.get('credits'))} ({result.output.get('path')})"
+                )
