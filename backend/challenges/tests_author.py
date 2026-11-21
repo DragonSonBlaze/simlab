@@ -286,3 +286,77 @@ class DeleteTests(AuthorApiTestCase):
 
     def test_delete_unknown(self):
         self.assertEqual(self.client.delete(f"{AUTHOR_URL}9999/").status_code, 404)
+
+
+class WarningTests(AuthorApiTestCase):
+    def messages(self, payload, field=None):
+        warnings = self.create(payload)["warnings"]
+        return [w["message"] for w in warnings if field is None or w["field"] == field]
+
+    def test_clean_payload_has_no_warnings(self):
+        self.assertEqual(self.create()["warnings"], [])
+
+    def test_friction_has_no_numbers(self):
+        payload = example_payload()
+        payload["questions"][0]["sim_setup"]["friction"] = 0.2
+        payload["questions"][0]["setup_instructions"] += " Set Friction to 0.2."
+        self.assertEqual(
+            self.messages(payload, "sim_setup.friction"),
+            ["Friction has no numbers, so it can't be given a numeric value."],
+        )
+
+    def test_length_above_max(self):
+        payload = example_payload()
+        payload["questions"][1]["sim_setup"]["length"] = 2
+        payload["questions"][1]["setup_instructions"] = "Gravity menu: Planet X. Set Length 1 to 2 m."
+        self.assertEqual(self.messages(payload, "sim_setup.length"), ["Length 1 2 m is above the max of 1 m."])
+
+    def test_unknown_control_and_tool(self):
+        payload = example_payload()
+        payload["questions"][1]["sim_setup"]["mass_2"] = 0.5
+        payload["questions"][1]["measured_with"] = "laser"
+        messages = self.messages(payload)
+        self.assertIn("mass_2 isn't a control on Pendulum Lab: Energy.", messages)
+        self.assertIn("laser isn't a tool or readout on this sim.", messages)
+
+    def test_setup_steps_must_mention_rows(self):
+        payload = example_payload()
+        payload["questions"][1]["setup_instructions"] = "Set Length 1 to 0.50 m."  # 0.50 still matches 0.5
+        self.assertEqual(
+            self.messages(payload, "setup_instructions"), ["The set-up steps don't mention Gravity = Planet X."]
+        )
+
+    def test_answer_leak_matches_without_trailing_zeros(self):
+        payload = example_payload()
+        payload["questions"][2]["prompt"] = "The period was 1.1790 s. Explain why mass doesn't matter."
+        payload["statement"] += " Not 11.179 though."  # a different number token: no warning
+        self.assertEqual(
+            self.messages(payload, "prompt"), ["Question 2's answer 1.179 appears in Question 3's prompt."]
+        )
+        self.assertEqual(self.messages(payload, "statement"), [])
+
+    def test_tolerance_too_loose_and_too_tight(self):
+        payload = example_payload()
+        payload["questions"][1]["tolerance"] = 0.5
+        self.assertEqual(
+            self.messages(payload, "tolerance"), ["±0.5 s is 42% of 1.179 s, so almost any answer passes."]
+        )
+        payload["questions"][1]["tolerance"] = 0.001
+        self.assertEqual(len(self.messages(payload, "tolerance")), 1)
+
+    def test_rubric_and_feedback(self):
+        payload = example_payload()
+        payload["questions"][2]["rubric"] = "Mass cancels"
+        payload["questions"][0]["choice_feedback"] = ["", "", "Time 10 swings."]
+        self.assertEqual(self.messages(payload, "rubric"), ["Only one rubric criterion: partial credit isn't possible."])
+        # Option 2 is the correct one, so only option 1's blank feedback is a problem.
+        self.assertEqual(
+            self.messages(payload, "choice_feedback"), ["Option 1 has no feedback for students who pick it."]
+        )
+
+    def test_put_returns_warnings_too(self):
+        created = self.create()
+        payload = self.payload_with_ids(created)
+        payload["questions"][1]["tolerance"] = 0.5
+        response = self.put(created["id"], payload)
+        self.assertEqual(response.data["warnings"][0]["question"], 1)
