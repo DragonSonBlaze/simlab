@@ -8,11 +8,13 @@ import {
   evidenceList,
   filterRows,
   fmtCost,
+  fmtCredits,
   fmtDifference,
   fmtLines,
   fmtMs,
   fmtPass,
   fmtPercent,
+  fmtPoints,
   fmtTokens,
   fmtValue,
   isNotFound,
@@ -82,14 +84,15 @@ describe("reading a run", () => {
   test("headlines read metrics, grading_cost and judge_cost", () => {
     const run = {
       passed: 3, total: 4, score: 0.9,
-      metrics: { feedback_ok_rate: 0.8, quote_failure_rate: 0.1, feedback_fallback_rate: 0.05 },
+      metrics: { feedback_ok_rate: 0.8, quote_failure_rate: 0.1, feedback_fallback_rate: 0.05, diagnosis_agreement: 0.6 },
       grading_cost: { avg_latency_ms: 1500, max_latency_ms: 4000, avg_input_tokens: 900, avg_output_tokens: 150, calls: 35, failures: 1, estimated_cost_usd: 0.02 },
       judge_cost: { estimated_cost_usd: 0.01 },
     };
     const shown = Object.fromEntries(HEADLINES.map(({ label, get, kind }) => [label, fmtValue(kind, get(run))]));
     assert.deepStrictEqual(shown, {
       "Pass rate": "75%",
-      "Line agreement": "90%",
+      "Point agreement": "90%",
+      "Diagnosis agreement": "60%",
       "Feedback OK (judge)": "80%",
       "Quote failures": "10%",
       "Feedback fallbacks": "5%",
@@ -188,6 +191,15 @@ describe("results", () => {
     assert.deepStrictEqual(rows[0].expectedLines, [1, 2]);
   });
 
+  test("differs is true when only the credits changed", () => {
+    const credits = (c) => ({ "1": "met", "2": c });
+    const a = { results: [result("c", "partial", true, [1], { credits: credits("partly") })] };
+    const b = { results: [result("c", "partial", true, [1], { credits: credits("missing") })] };
+    assert.equal(caseRows(a, b)[0].differs, true);
+    assert.equal(caseRows(a, a)[0].differs, false);
+    assert.deepStrictEqual(caseRows(a)[0].expected, a.results[0].expected);
+  });
+
   test("two runs: matched by case id, B-only cases last, and what differs", () => {
     const rows = caseRows(runA, runB);
     assert.deepStrictEqual(
@@ -242,5 +254,21 @@ describe("live usage", () => {
     assert.equal(isNotFound({ response: { status: 404 } }), true);
     assert.equal(isNotFound({ response: { status: 500 } }), false);
     assert.equal(isNotFound(new Error("Network Error")), false);
+  });
+});
+
+describe("per-point credits", () => {
+  test("fmtCredits shows each point's symbol in point order", () => {
+    assert.equal(fmtCredits({ "1": "met", "2": "partly", "3": "missing" }), "1 ✓ · 2 ½ · 3 ✗");
+    assert.equal(fmtCredits({ "10": "met", "2": "wrong", "1": "partly" }), "1 ½ · 2 ! · 10 ✓");
+    assert.equal(fmtCredits({}), DASH);
+    assert.equal(fmtCredits(null), DASH);
+  });
+
+  test("fmtPoints uses the credits, else falls back to the lines met (older runs)", () => {
+    assert.equal(fmtPoints({ credits: { "1": "met" }, met: [1] }), "1 ✓");
+    assert.equal(fmtPoints({ credits: {}, met: [2, 1] }), "1, 2");
+    assert.equal(fmtPoints({ met: [] }), "none");
+    assert.equal(fmtPoints(undefined), DASH);
   });
 });

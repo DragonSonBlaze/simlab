@@ -20,7 +20,7 @@ import {
   caseRows,
   filterRows,
   fmtDifference,
-  fmtLines,
+  fmtPoints,
   fmtValue,
   judgeDifference,
   passRateByType,
@@ -141,10 +141,10 @@ function CaseTable({ runs }) {
             <TableRow>
               <TableCell>Case</TableCell>
               <TableCell>Type</TableCell>
-              <TableCell>Expected lines</TableCell>
+              <TableCell>Expected points</TableCell>
               {runs.map((run) => (
                 <TableCell key={run.id} colSpan={2}>
-                  {nameOf(run)}: lines, pass
+                  {nameOf(run)}: points, pass
                 </TableCell>
               ))}
             </TableRow>
@@ -164,10 +164,10 @@ function CaseTable({ runs }) {
               <TableRow key={row.id} hover onClick={() => setOpen(row)} sx={{ cursor: "pointer" }}>
                 <TableCell sx={{ whiteSpace: "nowrap" }}>{row.id}</TableCell>
                 <TableCell>{row.type}</TableCell>
-                <TableCell>{fmtLines(row.expectedLines)}</TableCell>
+                <TableCell>{fmtPoints(row.expected)}</TableCell>
                 {[row.a, row.b].slice(0, runs.length).map((result, i) => (
                   <Fragment key={runs[i].id}>
-                    <TableCell>{fmtLines(result?.output?.met)}</TableCell>
+                    <TableCell>{fmtPoints(result?.output)}</TableCell>
                     <TableCell>
                       <PassChip result={result} />
                     </TableCell>

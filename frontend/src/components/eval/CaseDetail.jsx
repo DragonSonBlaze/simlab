@@ -11,9 +11,9 @@ import {
   Stack,
   Typography,
 } from "@mui/material";
-import { evidenceList, fmtLines, fmtMs, fmtPercent, judgeVerdict } from "../../evaluation/evalHelpers";
+import { evidenceList, fmtMs, fmtPercent, fmtPoints, judgeVerdict } from "../../evaluation/evalHelpers";
 
-// One case in full: the student's answer, the expected lines, and how each run graded it.
+// One case in full: the student's answer, the expected points, and how each run graded it.
 // (No reference answers here: the page is open to anyone, so the keys stay off it.)
 
 function Field({ label, children }) {
@@ -53,15 +53,15 @@ function RunResult({ run, result }) {
           </Typography>
           <Chip size="small" color={result.passed ? "success" : "error"} label={result.passed ? "pass" : "fail"} />
         </Stack>
-        <Field label="Lines met">
-          {fmtLines(output.met)} (score {fmtPercent(result.score ?? output.score)})
+        <Field label="Points">
+          {fmtPoints(output)} (score {fmtPercent(result.score ?? output.score)})
         </Field>
         <Field label="Evidence quoted">
           {evidence.length === 0
             ? "–"
             : evidence.map(([line, quote]) => (
                 <div key={line}>
-                  Line {line}: “{quote}”
+                  Point {line}: “{quote}”
                 </div>
               ))}
         </Field>
@@ -84,6 +84,10 @@ function RunResult({ run, result }) {
         {/* The pipeline details that explain an odd result. */}
         <Typography variant="caption" color="text.secondary">
           path {output.path || "–"} · {fmtMs(output.latency_ms)} · quote failures {output.quote_failures ?? "–"}
+          {output.diagnosis?.type
+            ? ` · diagnosis ${output.diagnosis.type} on point ${output.diagnosis.point} (${output.diagnosis_source || "–"})`
+            : ""}
+          {output.feedback_source ? ` · feedback from ${output.feedback_source}` : ""}
           {output.feedback_fallback ? " · feedback fell back to the generic message" : ""}
           {output.error ? ` · error: ${output.error}` : ""}
         </Typography>
@@ -103,7 +107,7 @@ export default function CaseDetail({ row, runs, onClose }) {
           <DialogContent dividers>
             <Stack spacing={2}>
               <Field label="Student answer">{row.answer || "(empty)"}</Field>
-              <Field label="Expected lines (the hand label)">{fmtLines(row.expectedLines)}</Field>
+              <Field label="Expected points (the hand label)">{fmtPoints(row.expected)}</Field>
               <Grid container spacing={2}>
                 {runs.map((run, i) => (
                   <Grid item xs={12} md={12 / runs.length} key={run.id}>

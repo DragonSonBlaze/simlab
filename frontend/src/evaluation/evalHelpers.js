@@ -34,6 +34,23 @@ export function fmtLines(lines) {
   return lines.length ? [...lines].sort((a, b) => a - b).join(", ") : "none";
 }
 
+// Per-point credits: {"1": "met", "2": "partly", "3": "missing"} -> "1 ✓ · 2 ½ · 3 ✗", points in order.
+const CREDIT_SYMBOLS = { met: "✓", partly: "½", missing: "✗", wrong: "!" };
+
+export function fmtCredits(credits) {
+  if (!credits || typeof credits !== "object" || Array.isArray(credits)) return DASH;
+  const points = Object.keys(credits).sort((a, b) => Number(a) - Number(b));
+  if (points.length === 0) return DASH;
+  return points.map((point) => `${point} ${CREDIT_SYMBOLS[credits[point]] ?? "?"}`).join(" · ");
+}
+
+// A result's expected or output part: its per-point credits, or (older runs) the lines met.
+export function fmtPoints(part) {
+  const credits = part?.credits;
+  const hasCredits = credits && typeof credits === "object" && !Array.isArray(credits) && Object.keys(credits).length > 0;
+  return hasCredits ? fmtCredits(credits) : fmtLines(part?.met);
+}
+
 // ---------- reading a run (the assumed field names live here) ----------
 
 // pass_rate from the API if it sends one, else passed / total.
@@ -53,7 +70,8 @@ const gradingCost = (run, name) => run?.grading_cost?.[name];
 // kind "percent" values are 0–1 fractions; their difference is shown in percentage points.
 export const HEADLINES = [
   { label: "Pass rate", get: passRate, kind: "percent", better: "higher" },
-  { label: "Line agreement", get: (run) => run?.score, kind: "percent", better: "higher" },
+  { label: "Point agreement", get: (run) => run?.score, kind: "percent", better: "higher" },
+  { label: "Diagnosis agreement", get: (run) => metric(run, "diagnosis_agreement"), kind: "percent", better: "higher" },
   { label: "Feedback OK (judge)", get: (run) => metric(run, "feedback_ok_rate"), kind: "percent", better: "higher" },
   { label: "Quote failures", get: (run) => metric(run, "quote_failure_rate"), kind: "percent", better: "lower" },
   { label: "Feedback fallbacks", get: (run) => metric(run, "feedback_fallback_rate"), kind: "percent", better: "lower" },
@@ -109,7 +127,6 @@ export function toggleSelection(selected, id, max = 2) {
 // ---------- results ----------
 
 const resultType = (result) => result?.input?.type ?? "unknown";
-const outputLines = (result) => result?.output?.met;
 
 // Pass rate by case type, from a run's results: [{type, passed, total}], types in a fixed, readable order.
 const TYPE_ORDER = [
@@ -129,10 +146,8 @@ export function passRateByType(results = []) {
   return Object.values(byType).sort((x, y) => rank(x.type) - rank(y.type) || x.type.localeCompare(y.type));
 }
 
-const sameLines = (x, y) => fmtLines(x) === fmtLines(y);
-
 // One row per case id across the (one or two) runs, in run A's order, then any cases only B has.
-// `differs` (two runs only): the case is missing from one run, or its pass or lines met changed.
+// `differs` (two runs only): the case is missing from one run, or its pass or its points changed.
 export function caseRows(runA, runB = null) {
   const resultsA = runA?.results ?? [];
   const resultsB = runB?.results ?? [];
@@ -145,9 +160,10 @@ export function caseRows(runA, runB = null) {
       type: resultType(any),
       answer: any.input?.answer ?? "",
       expectedLines: any.expected?.met,
+      expected: any.expected,
       a,
       b,
-      differs: runB !== null && (!a || !b || a.passed !== b.passed || !sameLines(outputLines(a), outputLines(b))),
+      differs: runB !== null && (!a || !b || a.passed !== b.passed || fmtPoints(a.output) !== fmtPoints(b.output)),
     };
   };
   return [
