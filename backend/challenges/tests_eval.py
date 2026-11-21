@@ -11,7 +11,8 @@ from pathlib import Path
 from unittest import mock
 
 from django.core.management import CommandError, call_command
-from django.test import SimpleTestCase, TestCase
+from django.test import SimpleTestCase, TestCase, override_settings
+from rest_framework.test import APIClient
 
 from .eval_cases import CaseFileError, build_question, load_cases
 from .evaluation import case_passed, delete_run, diagnosis_agreement, point_agreement, run_grade_text
@@ -423,3 +424,97 @@ class JudgeTests(TestCase):
         self.assertIsNone(results["pendulum_mass-2"].output["judge"])
         self.assertTrue(results["pendulum_mass-2"].passed)
         self.assertEqual(run.passed, 4)
+
+
+# --- The API ---
+
+SUMMARY_KEYS = {
+    "id", "task", "label", "notes", "created_at", "prompt", "model", "judge_model", "case_set",
+    "total", "passed", "pass_rate", "score", "metrics", "grading_cost", "judge_cost",
+}
+COST_KEYS = {"calls", "failures", "avg_latency_ms", "max_latency_ms", "avg_input_tokens", "avg_output_tokens", "estimated_cost_usd"}
+
+
+def call_row(stage="grade_text", model="gpt-5.4-mini", eval_run=None, ok=True, latency_ms=1000, tokens=(1000, 200)):
+    return LLMCall.objects.create(
+        stage=stage, model=model, eval_run=eval_run, ok=ok, latency_ms=latency_ms,
+        input_tokens=tokens[0], output_tokens=tokens[1],
+    )
+
+
+class EvalApiTests(TestCase):
+    def setUp(self):
+        self.client = APIClient()
+
+    def run_eval(self, **options):
+        with CaseDir(**{"pendulum_mass.json": case_file()}) as folder, mock.patch(
+            "challenges.evaluation.grade_text_detailed", side_effect=fake_grader
+        ):
+            return run_grade_text(directory=folder, **options)
+
+    def test_list_and_detail(self):
+        first, second = self.run_eval(label="first"), self.run_eval(label="second")
+        runs = self.client.get("/api/evals/runs/").json()
+        self.assertEqual([r["label"] for r in runs], ["second", "first"])  # newest first
+        self.assertEqual(set(runs[0]), SUMMARY_KEYS)
+        self.assertEqual(set(runs[0]["metrics"]), {"quote_failure_rate", "feedback_fallback_rate", "feedback_ok_rate", "diagnosis_agreement"})
+        self.assertEqual((runs[0]["total"], runs[0]["passed"], runs[0]["pass_rate"]), (4, 4, 1.0))
+        self.assertEqual(runs[0]["case_set"], runs[1]["case_set"])
+        self.assertEqual(runs[0]["metrics"]["diagnosis_agreement"], 1.0)
+        self.assertEqual(runs[0]["metrics"]["quote_failure_rate"], 0.0)
+        self.assertIsNone(runs[0]["metrics"]["feedback_ok_rate"])  # nothing judged
+
+        detail = self.client.get(f"/api/evals/runs/{first.id}/").json()
+        self.assertEqual(set(detail), SUMMARY_KEYS | {"results"})
+        self.assertEqual([r["case"] for r in detail["results"]], ["pendulum_mass-1", "pendulum_mass-2", "pendulum_mass-3", "pendulum_mass-ref-1"])
+        self.assertEqual(set(detail["results"][0]), {"case", "input", "expected", "output", "passed", "score", "feedback"})
+        self.assertEqual(self.client.get("/api/evals/runs/999999/").status_code, 404)
+
+    def test_grading_cost_counts_only_this_runs_grading_calls(self):
+        run, other = self.run_eval(), self.run_eval()
+        call_row(eval_run=run, latency_ms=1000)
+        call_row(eval_run=run, latency_ms=3000, ok=False)
+        call_row(stage="judge_feedback", model="gpt-5.5", eval_run=run)
+        call_row(eval_run=other, latency_ms=9000)
+        call_row(latency_ms=9000)  # a student's call
+        summary = self.client.get(f"/api/evals/runs/{run.id}/").json()
+        grading = summary["grading_cost"]
+        self.assertEqual(set(grading), COST_KEYS)
+        self.assertEqual((grading["calls"], grading["failures"], grading["avg_latency_ms"], grading["max_latency_ms"]), (2, 1, 2000, 3000))
+        self.assertEqual(summary["judge_cost"]["calls"], 1)
+
+    def test_estimated_cost(self):
+        run = self.run_eval()
+        call_row(eval_run=run, tokens=(1000, 200))
+        call_row(eval_run=run, tokens=(3000, 400))
+        self.assertIsNone(self.client.get(f"/api/evals/runs/{run.id}/").json()["grading_cost"]["estimated_cost_usd"])
+        with override_settings(LLM_PRICES_PER_1M={"gpt-5.4-mini": {"input": 0.5, "output": 2.0}}):
+            summary = self.client.get(f"/api/evals/runs/{run.id}/").json()
+        # (4000 x 0.5 + 600 x 2.0) / 1,000,000
+        self.assertAlmostEqual(summary["grading_cost"]["estimated_cost_usd"], 0.0032)
+        self.assertEqual(summary["judge_cost"]["estimated_cost_usd"], 0)  # no rows
+
+    def test_llm_usage_is_real_use_only_by_stage(self):
+        run = self.run_eval()
+        call_row(eval_run=run)
+        call_row(stage="metadata_choice", latency_ms=4000)
+        call_row(latency_ms=1000)
+        call_row(latency_ms=3000, ok=False)
+        usage = self.client.get("/api/llm-usage/").json()
+        self.assertEqual([row["stage"] for row in usage], ["grade_text", "metadata_choice"])
+        self.assertEqual(set(usage[0]), COST_KEYS | {"stage"})
+        self.assertEqual((usage[0]["calls"], usage[0]["failures"], usage[0]["avg_latency_ms"]), (2, 1, 2000))
+
+    def test_no_response_holds_a_reference_answer_or_rubric_text(self):
+        run = self.run_eval()
+        responses = [
+            self.client.get("/api/evals/runs/").content.decode(),
+            self.client.get(f"/api/evals/runs/{run.id}/").content.decode(),
+            self.client.get("/api/llm-usage/").content.decode(),
+        ]
+        reference_result = EvalResult.objects.get(run=run, case="pendulum_mass-ref-1")
+        self.assertEqual(reference_result.input["answer"], REFERENCE)  # stored in full; only the API blanks it
+        for body in responses:
+            self.assertNotIn(REFERENCE, body)
+            self.assertNotIn(json.dumps(REFERENCE)[1:-1], body)  # also as JSON-escaped text
+            self.assertNotIn("More pull but more inertia", body)
