@@ -157,20 +157,7 @@ export function stepsFromSetup(rows, sim) {
     .join(" ");
 }
 
-// Only the obvious blockers, to skip a pointless request. Everything else is the server's job.
-// Same shape as server warnings: {question: index or null, field, message}.
-export function requiredErrors(form) {
-  const errors = [];
-  if (!form.simulation) errors.push({ question: null, field: "simulation", message: "Pick a simulation." });
-  if (!form.title.trim()) errors.push({ question: null, field: "title", message: "Give the challenge a title." });
-  if (form.questions.length === 0) errors.push({ question: null, field: "questions", message: "Add at least one question." });
-  form.questions.forEach((q, i) => {
-    if (!q.prompt.trim()) errors.push({ question: i, field: "prompt", message: "Write the question's prompt." });
-  });
-  return errors;
-}
-
-// Flattens DRF's nested 400 body into the same {question, field, message} list.
+// Flattens DRF's nested 400 body into {question: index or null, field, message}, the shape of server warnings.
 // e.g. {"questions": [{}, {"answer": ["A valid number is required."]}]} -> question 1, field "answer".
 export function issuesFromDrf(data) {
   const found = [];

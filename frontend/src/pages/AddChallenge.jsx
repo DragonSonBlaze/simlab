@@ -5,6 +5,7 @@ import {
   Button,
   CircularProgress,
   Collapse,
+  FormHelperText,
   Grid,
   MenuItem,
   Paper,
@@ -15,7 +16,7 @@ import {
 } from "@mui/material";
 import AddIcon from "@mui/icons-material/Add";
 import { createChallenge, getSimulation, listSimulations, updateChallenge } from "../api";
-import { emptyForm, issuesFromDrf, requiredErrors, toPayload } from "../authoring/form";
+import { emptyForm, issuesFromDrf, toPayload } from "../authoring/form";
 import {
   addQuestion,
   formReducer,
@@ -27,11 +28,13 @@ import {
   updateQuestion,
 } from "../authoring/formReducer";
 import sampleForm from "../authoring/sampleForm";
+import { validateForm } from "../authoring/validate";
 import SimulationFrame from "../components/SimulationFrame";
 import IssuesPanel from "../components/author/IssuesPanel";
 import QuestionEditor from "../components/author/QuestionEditor";
 import SimCard from "../components/author/SimCard";
 import StringListEditor from "../components/author/StringListEditor";
+import { errorProps, fieldKey, focusField } from "../components/author/fieldErrors";
 
 const UNREACHABLE = "Couldn't reach the server. Your work is still in the form.";
 const noIssues = { errors: [], warnings: [] };
@@ -41,6 +44,18 @@ const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 // so chips and labels stay on the right question if the author reorders after saving.
 const withUids = (issues, uids) =>
   issues.map(({ question, field, message }) => ({ quid: uids[question] ?? null, field, message }));
+
+// One question's errors (or the challenge's, quid null) as {field: message}, for marking inputs.
+function errorMap(errors, quid) {
+  const map = {};
+  for (const e of errors) {
+    if (e.quid === quid && !(e.field in map)) map[e.field] = e.message; // the first message per field wins
+  }
+  return map;
+}
+
+// A field ending in "." clears everything under it: "numeric." matches "numeric.value" and "numeric.unit".
+const fieldMatches = (issueField, field) => (field.endsWith(".") ? issueField.startsWith(field) : issueField === field);
 
 function Section({ title, children }) {
   return (
@@ -75,6 +90,24 @@ export default function AddChallenge() {
   const [toast, setToast] = useState({ open: false, severity: "success", message: "" });
   const notify = (severity, message) => setToast({ open: true, severity, message });
 
+  // Editing a field drops that one field's error, so stale red outlines don't linger.
+  // There's no live re-check: the full validation runs again on the next Save.
+  const clearError = (quid, field) =>
+    setIssues((prev) => {
+      const errors = prev.errors.filter((e) => !(e.quid === quid && fieldMatches(e.field, field)));
+      return errors.length === prev.errors.length ? prev : { ...prev, errors };
+    });
+
+  const setChallengeField = (field, value) => {
+    dispatch(setField(field, value));
+    clearError(null, field);
+  };
+
+  const deleteQuestion = (uid) => {
+    dispatch(removeQuestion(uid));
+    setIssues((prev) => ({ ...prev, errors: prev.errors.filter((e) => e.quid !== uid) }));
+  };
+
   useEffect(() => {
     listSimulations()
       .then(setSims)
@@ -99,10 +132,12 @@ export default function AddChallenge() {
     const uids = form.questions.map((q) => q.uid);
     setUnreachable(false);
 
-    const required = requiredErrors(form);
-    if (required.length > 0) {
-      setIssues({ errors: withUids(required, uids), warnings: [] });
-      notify("error", `Not saved: ${plural(required.length, "thing")} to fix first.`);
+    // Check everything here first; no request is sent while anything is wrong.
+    const invalid = validateForm(form, sim);
+    if (invalid.length > 0) {
+      setIssues({ errors: invalid, warnings: [] });
+      notify("error", `Not saved: ${plural(invalid.length, "thing")} to fix first.`);
+      focusField(invalid[0].quid, invalid[0].field); // issues are in page order, so this is the topmost
       return;
     }
 
@@ -119,10 +154,16 @@ export default function AddChallenge() {
       if (!form.id) navigate(`/author/${result.id}/edit`, { replace: true });
     } catch (err) {
       if (err.response?.status === 400) {
-        const errors = withUids(issuesFromDrf(err.response.data), uids);
+        // DRF messages like "This field is required." need the field name to make sense in the panel.
+        const named = issuesFromDrf(err.response.data).map((e) => ({
+          ...e,
+          message: e.field ? `${e.field}: ${e.message}` : e.message,
+        }));
+        const errors = withUids(named, uids);
         if (errors.length === 0) errors.push({ quid: null, field: "", message: "The server rejected the save." });
         setIssues({ errors, warnings: [] });
         notify("error", `Not saved: ${plural(errors.length, "error")}`);
+        focusField(errors[0].quid, errors[0].field); // does nothing if no input matches the server's field name
       } else {
         // Network error, 404 (no author API yet) or 500. The form state is untouched.
         setIssues(noIssues);
@@ -168,6 +209,8 @@ export default function AddChallenge() {
     </Stack>
   );
 
+  const challengeErrors = errorMap(issues.errors, null);
+
   if (!loaded) {
     return (
       <Stack spacing={3}>
@@ -191,8 +234,13 @@ export default function AddChallenge() {
                 label="Simulation"
                 // Wait for the list, or MUI warns that the sample's sim id isn't an option yet.
                 value={sims.length ? form.simulation ?? "" : ""}
-                onChange={(e) => dispatch(setField("simulation", e.target.value))}
-                helperText="Changing the sim keeps your questions. Set-up values the new sim doesn't have are flagged."
+                onChange={(e) => setChallengeField("simulation", e.target.value)}
+                {...errorProps(
+                  challengeErrors,
+                  null,
+                  "simulation",
+                  "Changing the sim keeps your questions. Set-up values the new sim doesn't have are flagged."
+                )}
                 fullWidth
               >
                 {sims.map((s) => (
@@ -207,13 +255,15 @@ export default function AddChallenge() {
               <TextField
                 label="Title"
                 value={form.title}
-                onChange={(e) => dispatch(setField("title", e.target.value))}
+                onChange={(e) => setChallengeField("title", e.target.value)}
+                {...errorProps(challengeErrors, null, "title")}
                 fullWidth
               />
               <TextField
                 label="Statement"
                 value={form.statement}
-                onChange={(e) => dispatch(setField("statement", e.target.value))}
+                onChange={(e) => setChallengeField("statement", e.target.value)}
+                {...errorProps(challengeErrors, null, "statement")}
                 multiline
                 minRows={3}
                 fullWidth
@@ -221,7 +271,12 @@ export default function AddChallenge() {
               <Typography variant="subtitle2">Learning goals</Typography>
               <StringListEditor
                 items={form.learning_goals}
-                onChange={(goals) => dispatch(setGoals(goals))}
+                onChange={(goals) => {
+                  dispatch(setGoals(goals));
+                  clearError(null, "learning_goals");
+                }}
+                error={challengeErrors.learning_goals}
+                data-field={fieldKey(null, "learning_goals")}
                 itemLabel="Goal"
                 addLabel="Add goal"
               />
@@ -237,13 +292,24 @@ export default function AddChallenge() {
                   isFirst={index === 0}
                   isLast={index === form.questions.length - 1}
                   sim={sim}
+                  errors={errorMap(issues.errors, q.uid)}
                   errorCount={issues.errors.filter((e) => e.quid === q.uid).length}
                   onChange={(patch) => dispatch(updateQuestion(q.uid, patch))}
+                  onClearError={(field) => clearError(q.uid, field)}
                   onMove={(dir) => dispatch(moveQuestion(q.uid, dir))}
-                  onRemove={() => dispatch(removeQuestion(q.uid))}
+                  onRemove={() => deleteQuestion(q.uid)}
                 />
               ))}
-              <Button startIcon={<AddIcon />} onClick={() => dispatch(addQuestion("numeric"))} sx={{ alignSelf: "flex-start" }}>
+              {challengeErrors.questions && <FormHelperText error>{challengeErrors.questions}</FormHelperText>}
+              <Button
+                startIcon={<AddIcon />}
+                onClick={() => {
+                  dispatch(addQuestion("numeric"));
+                  clearError(null, "questions");
+                }}
+                data-field={fieldKey(null, "questions")}
+                sx={{ alignSelf: "flex-start" }}
+              >
                 Add question
               </Button>
             </Section>

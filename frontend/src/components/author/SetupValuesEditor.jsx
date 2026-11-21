@@ -2,6 +2,7 @@ import { Button, IconButton, MenuItem, Stack, TextField, Typography } from "@mui
 import AddIcon from "@mui/icons-material/Add";
 import CloseIcon from "@mui/icons-material/Close";
 import { emptySetupRow } from "../../authoring/form";
+import { errorProps } from "./fieldErrors";
 
 // Hint under the value box: the range if the card has one ("0.1 to 1 m"), else how the control works.
 function hintFor(param) {
@@ -14,10 +15,18 @@ function hintFor(param) {
 
 // The structured set-up for one question: param -> value rows, with params from the sim card.
 // The server checks these on Save (out of range, not on the card, number for a no-number control).
-export default function SetupValuesEditor({ rows, sim, onChange }) {
+// errors / onClearError: validation messages for this question, keyed "setup_rows.<row uid>.param|value".
+export default function SetupValuesEditor({ rows, sim, quid, errors, onClearError, onChange }) {
   const parameters = sim?.parameters ?? [];
-  const setRow = (uid, patch) => onChange(rows.map((row) => (row.uid === uid ? { ...row, ...patch } : row)));
-  const removeRow = (uid) => onChange(rows.filter((row) => row.uid !== uid));
+  // Any edit to a row clears that row's errors; the full check runs again on the next Save.
+  const setRow = (uid, patch) => {
+    onChange(rows.map((row) => (row.uid === uid ? { ...row, ...patch } : row)));
+    onClearError(`setup_rows.${uid}.`); // trailing dot: both the control and the value
+  };
+  const removeRow = (uid) => {
+    onChange(rows.filter((row) => row.uid !== uid));
+    onClearError(`setup_rows.${uid}.`); // trailing dot: both the control and the value
+  };
 
   return (
     <Stack spacing={1}>
@@ -40,8 +49,8 @@ export default function SetupValuesEditor({ rows, sim, onChange }) {
               onChange={(e) => setRow(row.uid, { param: e.target.value })}
               size="small"
               sx={{ minWidth: 180 }}
-              helperText={unknown ? "Not on this sim" : " "}
-              error={unknown}
+              {...errorProps(errors, quid, `setup_rows.${row.uid}.param`, unknown ? "Not on this sim" : " ")}
+              error={unknown || Boolean(errors[`setup_rows.${row.uid}.param`])}
             >
               {parameters.map((p) => (
                 <MenuItem key={p.name} value={p.name}>
@@ -56,7 +65,7 @@ export default function SetupValuesEditor({ rows, sim, onChange }) {
               onChange={(e) => setRow(row.uid, { value: e.target.value })}
               size="small"
               fullWidth
-              helperText={hintFor(param)}
+              {...errorProps(errors, quid, `setup_rows.${row.uid}.value`, hintFor(param))}
             />
             <IconButton aria-label="Remove value" onClick={() => removeRow(row.uid)}>
               <CloseIcon fontSize="small" />

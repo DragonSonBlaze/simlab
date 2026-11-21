@@ -6,18 +6,45 @@ import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
 import { ANSWER_TYPES, KINDS, stepsFromSetup } from "../../authoring/form";
 import AnswerKeyEditor from "./AnswerKeyEditor";
 import ConfirmDialog from "./ConfirmDialog";
+import { errorProps } from "./fieldErrors";
 import SetupValuesEditor from "./SetupValuesEditor";
 
 // One question card. It never changes state itself: every edit goes up through onChange(patch),
 // which AddChallenge turns into an update_question action.
-export default function QuestionEditor({ question, number, isFirst, isLast, sim, errorCount, onChange, onMove, onRemove }) {
+// errors: this question's messages from the last Save, {field: message}. Editing a field calls
+// onClearError(field) so its red outline goes away; the full check runs again on the next Save.
+export default function QuestionEditor({
+  question,
+  number,
+  isFirst,
+  isLast,
+  sim,
+  errors,
+  errorCount,
+  onChange,
+  onClearError,
+  onMove,
+  onRemove,
+}) {
   const [confirmSteps, setConfirmSteps] = useState(false);
   const steps = stepsFromSetup(question.setup_rows, sim);
+  const quid = question.uid;
+
+  const setStepsText = (text) => {
+    onChange({ setup_instructions: text });
+    onClearError("setup_instructions");
+  };
 
   const writeSteps = () => {
     // Don't silently overwrite steps the author wrote by hand.
     if (question.setup_instructions.trim()) setConfirmSteps(true);
-    else onChange({ setup_instructions: steps });
+    else setStepsText(steps);
+  };
+
+  const setAnswerType = (answer_type) => {
+    onChange({ answer_type });
+    // The old type's key is no longer checked, so drop its errors (trailing dot = everything under it).
+    ["numeric.", "choice.", "text."].forEach(onClearError);
   };
 
   return (
@@ -38,7 +65,7 @@ export default function QuestionEditor({ question, number, isFirst, isLast, sim,
             select
             label="Answer type"
             value={question.answer_type}
-            onChange={(e) => onChange({ answer_type: e.target.value })}
+            onChange={(e) => setAnswerType(e.target.value)}
             size="small"
           >
             {ANSWER_TYPES.map((type) => (
@@ -63,31 +90,43 @@ export default function QuestionEditor({ question, number, isFirst, isLast, sim,
         <TextField
           label="Prompt"
           value={question.prompt}
-          onChange={(e) => onChange({ prompt: e.target.value })}
+          onChange={(e) => {
+            onChange({ prompt: e.target.value });
+            onClearError("prompt");
+          }}
           multiline
           minRows={2}
           fullWidth
+          {...errorProps(errors, quid, "prompt")}
         />
 
         <Stack spacing={1}>
           <TextField
             label="Set-up steps (students see these)"
             value={question.setup_instructions}
-            onChange={(e) => onChange({ setup_instructions: e.target.value })}
+            onChange={(e) => setStepsText(e.target.value)}
             multiline
             minRows={2}
             fullWidth
+            {...errorProps(errors, quid, "setup_instructions")}
           />
           <Button size="small" onClick={writeSteps} disabled={!steps} sx={{ alignSelf: "flex-start" }}>
             Write steps from values
           </Button>
         </Stack>
 
-        <SetupValuesEditor rows={question.setup_rows} sim={sim} onChange={(setup_rows) => onChange({ setup_rows })} />
+        <SetupValuesEditor
+          rows={question.setup_rows}
+          sim={sim}
+          quid={quid}
+          errors={errors}
+          onClearError={onClearError}
+          onChange={(setup_rows) => onChange({ setup_rows })}
+        />
 
         <Divider />
         <Typography variant="subtitle2">Answer key</Typography>
-        <AnswerKeyEditor question={question} onChange={onChange} />
+        <AnswerKeyEditor question={question} errors={errors} onClearError={onClearError} onChange={onChange} />
       </Stack>
 
       <ConfirmDialog
@@ -96,7 +135,7 @@ export default function QuestionEditor({ question, number, isFirst, isLast, sim,
         message={`This replaces what's in the box with: "${steps}"`}
         confirmLabel="Replace"
         onConfirm={() => {
-          onChange({ setup_instructions: steps });
+          setStepsText(steps);
           setConfirmSteps(false);
         }}
         onClose={() => setConfirmSteps(false)}
