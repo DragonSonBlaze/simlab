@@ -190,7 +190,7 @@ Every LLM call goes through one function, `complete_json()`. It is built and tes
 
 ### Question metadata (made on Save)
 
-After the call with Sailesh, every question gets **metadata made by an LLM when the author saves it**. Only choice questions have a generator so far (`backend/challenges/metadata/`); text and algebra will plug into the same framework. Numeric is frozen: it works and is tested, but isn't used in the challenges.
+After the call with Sailesh, every question gets **metadata made by an LLM when the author saves it**. Choice and written-answer questions have a generator (`backend/challenges/metadata/choice.py`, `text.py`); algebra will plug into the same framework. Numeric is frozen: it works and is tested, but isn't used in the challenges.
 
 - **Why at authoring time.** A question is written once, and students answer it many times. Paying for one call per question on Save, instead of one per student answer, keeps grading instant and free. Only questions whose content changed get a call: a hash of what the call depends on (prompt, set-up, options, key, the prompt file and the model) is stored with the metadata, so fixing a title or rewording an option's feedback makes no call.
 - **Why blind.** The model is never shown the key, the option feedback or a rubric. It answers the question itself, and code compares its pick with the author's. A model shown the key tends to just agree with it. A disagreement becomes a warning ("The AI picked option 2…"), and the AI's suggestions are then not used for students. The LLM never changes the key.
@@ -199,6 +199,13 @@ After the call with Sailesh, every question gets **metadata made by an LLM when 
 - **What code checks.** The option count and numbering (a mismatch counts as malformed and gets one retry); sim-card links (names that aren't on the card are dropped, and recorded for the author); concepts and issues (trimmed and capped; each issue becomes a warning). Each suggested feedback is marked `usable` only if it is short, has no number from the hidden physics model, and, on a wrong option, doesn't contain the right option's text. An unusable suggestion is kept, so the author can read it, but students never get it.
 - **What the author sees.** Under each choice question, a panel shows the AI's answer (with a red chip when it differs from the key), its concepts, sim links, issues and the idea behind each option. Under each option's feedback box, the editor says what a student who picks it will see: the author's text, the AI's suggestion (with a **Use this** button that copies it into the box) or the generic message. An edit to what the check depends on marks the panel "changed since the AI check" until the next Save.
 - **The prompt** is in `challenges/prompts/metadata_choice_v1/`, one file per part. It's a DRAFT by Claude, to be rewritten in my own words before the metadata eval. The first real run showed why the code checks matter: wrong-option feedback stated the answer in other words, and sim links used labels instead of names. The prompt was tightened for both, but a paraphrase can't be caught by code, which is what the metadata eval is for.
+
+### Written-answer metadata (`metadata/text.py`, prompt `metadata_text_v1`)
+
+A written-answer question gets one call on Save that prepares it for the grader: for each rubric point, a note on what earns half (`partial_if`) and what sounds close but earns nothing (`not_enough`), plus a hint for students; and up to four well-known misconceptions, each naming the point it breaks, with feedback for a student who holds it. The grader then sends the notes and misconceptions with every answer, and a matched misconception's checked feedback becomes what the student reads. So more of what students read is written once, checked once and visible to the author, instead of written fresh per answer.
+- **Not blind, on purpose.** Unlike a choice key, the rubric and references are the marking scheme, not an answer to check, so the model sees them and is told never to change them.
+- **What students read is checked in code:** length limits, no digits (which also keeps hidden values out), no backstage words or card names, no copied point or reference answer, then moderation and the injection screen. Grader notes that fail moderation are emptied; a misconception whose statement is flagged is dropped.
+- **The challenge's learning goals go in as `topics`,** and are part of the change hash for this generator only.
 
 ### The Evaluation page (`/evaluation`)
 
@@ -212,7 +219,7 @@ The README asks to compare eval runs, for example two prompts or two models on t
 
 ## Tests: what each file checks
 
-The tests are spread across three levels: **241 backend, 115 frontend unit and 8 end-to-end**.
+The tests are spread across three levels: **252 backend, 117 frontend unit and 8 end-to-end**.
 
 ### Backend (`docker compose exec api python manage.py test challenges`)
 
@@ -328,7 +335,8 @@ The React components themselves (clicks, focus, dialogs) aren't covered. Adding 
 
 ## What's next
 
-- **The grading prompt and the eval cases:** the text grader and its eval are built; the prompt (`prompts/grade_text_v1/`) and the labelled cases are mine to write, then the first runs to compare on the Evaluation page.
+- **The eval cases:** the text grader is live with my prompt; the labelled cases are next, then the first runs to compare on the Evaluation page.
+- **Multiple-choice hints v2** (`prompts/metadata_choice_v2/`): a blind check first, then hints for every option, shown together after the first (graded) pick.
 - **The two real challenges,** on two different PhET sims, written with this editor.
 - **Level (b) reuses** the write serializer, `check_challenge()` and the editor, and adds a draft/review status so generated challenges stay hidden until an author approves them.
 
