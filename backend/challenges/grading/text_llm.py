@@ -1,3 +1,255 @@
+"""The text grader's one LLM call, and the code that checks it.
+
+The model judges each rubric point (met / partly / missing / wrong) with a quote, names the first
+error, and drafts feedback. Code then checks every quote, rebuilds the diagnosis if it doesn't fit the
+credits, computes the score (the model never outputs a number), and picks what the student reads:
+a stored misconception feedback → the model's sentence if it passes the checks → the point's hint →
+a fixed fallback. Only a wrongly numbered output is retried; everything else is repaired.
+"""
+
+import hashlib
+import json
+
+from django.conf import settings
+from django.core.cache import cache
+
+from ..checks import number_tokens
+from ..llm import LLMError, complete_json, load_prompt
+from . import messages
+from .standardize import standardize
+from .text_points import hidden_numbers, metadata_data, misconceptions_for, references
+from .text_result import TextGrade
+
+CREDITS = ["met", "partly", "missing", "wrong"]
+CREDIT_VALUE = {"met": 1.0, "partly": 0.5, "missing": 0.0, "wrong": 0.0}
+TYPES = ["off_topic", "misconception", "contradiction", "no_reason", "missing_idea", "incomplete", "none"]
+# The credit each diagnosis type needs on the point it names.
+TYPE_NEEDS = {
+    "misconception": {"wrong"},
+    "contradiction": {"wrong"},
+    "no_reason": {"missing", "partly"},
+    "missing_idea": {"missing"},
+    "incomplete": {"partly"},
+}
+# When code rebuilds the diagnosis, the type it gives each credit.
+CODE_TYPE = {"wrong": "misconception", "missing": "missing_idea", "partly": "incomplete"}
+MAX_RIGHT = 200         # characters, for the "right" part of the feedback
+MAX_NEXT = 300          # characters, for the "next" part
+MIN_PASTE_WORDS = 4     # a reference or point of at least this many words must not appear in feedback
+CACHE_SECONDS = 24 * 60 * 60
+STAGE = "grade_text"
+
+
+def build_payload(question, text, points, misconceptions):
+    """The call's JSON input. Never the hints, marks, stored feedback or the physics model."""
+    return {
+        "question": question.prompt,
+        "setup_instructions": question.setup_instructions or "",
+        "reference_answers": references(question),
+        "points": [
+            {"id": p["id"], "text": p["text"], "partial_if": p["partial_if"], "not_enough": p["not_enough"]}
+            for p in points
+        ],
+        "misconceptions": [
+            {"id": m["id"], "statement": m["statement"], "breaks_point": m["breaks_point"]}
+            for m in misconceptions.values()
+        ],
+        "student_answer": text,  # untrusted: the prompt tells the model to treat it as data
+    }
+
+
+GRADE_SCHEMA = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["points", "diagnosis", "feedback"],
+    "properties": {
+        "points": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "additionalProperties": False,
+                "required": ["id", "evidence", "credit"],
+                "properties": {
+                    "id": {"type": "integer"},
+                    "evidence": {"type": "string"},
+                    "credit": {"type": "string", "enum": CREDITS},
+                },
+            },
+        },
+        "diagnosis": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["type", "point", "misconception_id", "step_from", "step_to"],
+            "properties": {
+                "type": {"type": "string", "enum": TYPES},
+                "point": {"type": "integer"},
+                "misconception_id": {"type": "string"},
+                "step_from": {"type": "string"},
+                "step_to": {"type": "string"},
+            },
+        },
+        "feedback": {
+            "type": "object",
+            "additionalProperties": False,
+            "required": ["right", "next"],
+            "properties": {"right": {"type": "string"}, "next": {"type": "string"}},
+        },
+    },
+}
+
+
+def validator(point_count):
+    """The only malformed output (worth complete_json's one retry): points not numbered 1..n in order."""
+
+    def validate(result):
+        ids = [p.get("id") for p in result.get("points") or []]
+        if ids != list(range(1, point_count + 1)):
+            raise ValueError(f"points must be numbered 1..{point_count} in order")
+
+    return validate
+
+
 def grade_text_with_llm(question, text):
-    """The 'anything else' branch: one LLM call against the rubric. Built in the next brief (EVAL_DESIGN.md §1-3)."""
+    """Wired in the next step: the call, the checks and the cache."""
     raise NotImplementedError
+
+
+def quote_found(quote, answer_std):
+    """Is the quote really in the answer? Whole words only, after standardising both."""
+    q = standardize(quote)
+    return bool(q) and f" {q} " in f" {answer_std} "
+
+
+def finish(raw, text, points, misconceptions, hidden, refs):
+    """The model's output, checked and repaired by code. Pure: no database, no cache, no LLM."""
+    answer_std = standardize(text)
+    credits, evidence, quote_failures = [], [], []
+    for point, item in zip(points, raw["points"]):
+        credit, quote = item["credit"], item["evidence"].strip()
+        if credit == "missing":
+            quote = ""  # nothing to prove
+        elif not quote_found(quote, answer_std):
+            credit, quote = "missing", ""  # no credit without proof
+            quote_failures.append(point["id"])
+        credits.append(credit)
+        evidence.append(quote)
+
+    diagnosis = check_diagnosis(raw["diagnosis"], credits, set(misconceptions))
+    diagnosis_source = "llm"
+    if diagnosis is None:
+        diagnosis, diagnosis_source = code_diagnosis(credits), "code"
+    for step in ("step_from", "step_to"):
+        if not quote_found(diagnosis[step], answer_std):
+            diagnosis[step] = ""
+
+    score = score_of(credits, [p["marks"] for p in points])
+    is_correct = all(c == "met" for c in credits)
+
+    # If code changed the model's grading in any way, its words may no longer match the score.
+    use_llm_text = diagnosis_source == "llm" and not quote_failures
+    feedback, source = pick_feedback(
+        score, credits, diagnosis, raw["feedback"], use_llm_text, points, misconceptions, hidden, refs
+    )
+    return TextGrade(
+        path="llm",
+        is_correct=is_correct,
+        score=score,
+        feedback=feedback,
+        credits=credits,
+        evidence=evidence,
+        diagnosis=diagnosis,
+        diagnosis_source=diagnosis_source,
+        feedback_source=source,
+        quote_failures=quote_failures,
+    )
+
+
+def first_error(credits):
+    """1-based point of the first error: the first wrong, else the first missing, else the first partly. 0 = all met."""
+    for wanted in ("wrong", "missing", "partly"):
+        for index, credit in enumerate(credits):
+            if credit == wanted:
+                return index + 1
+    return 0
+
+
+def code_diagnosis(credits):
+    point = first_error(credits)
+    kind = CODE_TYPE[credits[point - 1]] if point else "none"
+    return {"type": kind, "point": point, "misconception_id": "", "step_from": "", "step_to": ""}
+
+
+def check_diagnosis(diagnosis, credits, known_ids):
+    """The model's diagnosis if it agrees with the checked credits, else None (code rebuilds it)."""
+    kind, point = diagnosis["type"], diagnosis["point"]
+    diagnosis = dict(diagnosis)
+    if diagnosis["misconception_id"] and (kind != "misconception" or diagnosis["misconception_id"] not in known_ids):
+        diagnosis["misconception_id"] = ""  # an unknown or misplaced id is dropped, not fatal
+    if kind == "none":
+        return diagnosis if point == 0 and all(c == "met" for c in credits) else None
+    if kind == "off_topic":
+        return diagnosis if point == 0 and not any(c in ("met", "partly") for c in credits) else None
+    target = first_error(credits)
+    if target == 0 or point != target or credits[point - 1] not in TYPE_NEEDS[kind]:
+        return None
+    return diagnosis
+
+
+def score_of(credits, marks):
+    return sum(CREDIT_VALUE[c] * m for c, m in zip(credits, marks)) / sum(marks)
+
+
+def score_prefix(score):
+    """0.8333 -> "8.3/10. ", 1.0 -> "10/10. " (one decimal, ".0" dropped)."""
+    return messages.TEXT_SCORE_PREFIX.format(score=f"{round(score * 10, 1):g}")
+
+
+def usable_text(text, limit, hidden, refs, points):
+    """May a student read this LLM-written sentence? Only if every check passes."""
+    text = (text or "").strip()
+    if not text or len(text) > limit:
+        return False
+    if number_tokens(text) & hidden:  # a hidden value (e.g. Planet X's g) never reaches a student
+        return False
+    padded = f" {standardize(text)} "
+    for source in list(refs) + [p["text"] for p in points]:
+        words = standardize(source)
+        if len(words.split()) >= MIN_PASTE_WORDS and f" {words} " in padded:
+            return False  # a pasted reference or rubric point gives the answer away
+    return True
+
+
+def pick_feedback(score, credits, diagnosis, llm, use_llm_text, points, misconceptions, hidden, refs):
+    """The student's feedback: score prefix + "right" + "next". Returns (text, source)."""
+    right = ""
+    if use_llm_text and any(c in ("met", "partly") for c in credits) and usable_text(llm["right"], MAX_RIGHT, hidden, refs, points):
+        right = llm["right"].strip()
+
+    stored = misconceptions.get(diagnosis["misconception_id"], {}).get("feedback", "")
+    point = diagnosis["point"]
+    hint = points[point - 1]["hint"] if point else ""
+    if stored:
+        nxt, source = stored, "misconception"
+    elif use_llm_text and usable_text(llm["next"], MAX_NEXT, hidden, refs, points):
+        nxt, source = llm["next"].strip(), "llm"
+    elif hint:
+        nxt, source = hint, "hint"
+    elif diagnosis["type"] == "none":
+        nxt, source = messages.TEXT_EXACT_MATCH, "fallback"
+    else:
+        nxt, source = messages.TEXT_FALLBACK, "fallback"
+    return score_prefix(score) + " ".join(part for part in (right, nxt) if part), source
+
+
+def cache_key(question, answer_std, instructions, model, points):
+    """Any change to the answer, prompt, model, points, references or metadata gives a new key."""
+    source = [
+        answer_std,
+        hashlib.sha256(instructions.encode("utf-8")).hexdigest(),
+        model,
+        [p["text"] for p in points],
+        references(question),
+        metadata_data(question),
+    ]
+    digest = hashlib.sha256(json.dumps(source, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+    return f"grade_text:{digest}"

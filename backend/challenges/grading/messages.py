@@ -23,6 +23,11 @@ NUMERIC_WRONG_MESSAGES = (
 TEXT_EMPTY = "Write your explanation, then submit."
 TEXT_TOO_LONG = "Your explanation is too long. Keep it under {limit} characters and focus on the key idea."
 TEXT_EXACT_MATCH = "Correct: your explanation covers every key point."
+# DRAFT, like the rest of this file: Max rewrites these two.
+# Starts every graded text answer's feedback. {score} is like "8.3" or "10".
+TEXT_SCORE_PREFIX = "{score}/10. "
+# The nudge when nothing more specific is usable (no stored feedback, no usable model sentence, no hint).
+TEXT_FALLBACK = "Check your explanation against what you saw in the simulation: which key idea is still missing or unclear?"
 
 # The version used when the question has no unit (e.g. a count), so no "in ." is left behind.
 NUMERIC_INVALID_NO_UNIT = "Enter your answer as a plain number."
