@@ -190,3 +190,8 @@ The React components themselves (clicks, focus, dialogs) aren't covered. Adding 
 - **`grade()`.** Numeric and choice answers are graded in code. A written answer passes without any LLM call when it exactly matches a reference answer (after normalising case, spaces and punctuation); otherwise one small-model call checks it against the rubric. Every call is logged in `LLMCall`, and the grader gets its own eval.
 - **The two real challenges,** on two different PhET sims, written with this editor.
 - **Level (b) reuses** the write serializer, `check_challenge()` and the editor, and adds a draft/review status so generated challenges stay hidden until an author approves them.
+
+Further ahead, `FUTURE_SCOPE.md` covers three larger pieces:
+- checking that a question fits its simulation, using question metadata;
+- separate student and teacher access;
+- versioning questions and answer keys, so an attempt is always graded against the version it answered.

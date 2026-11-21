@@ -90,4 +90,6 @@ It covers what is built so far: the author pages (`/author`), the author API (`/
 - **`measured_with` has no input in the editor yet.** It is saved, loaded and checked, but an author can only set it through the API (the sample challenge carries one).
 - **Server error messages start with the API field name** in the dialog (for example "answer: Mark the correct option."). The right input is still outlined; the wording is just less friendly than the form's own messages.
 - **The server reports choice errors once for the whole option list**, not per option, and reports a question's answer-key errors only after its basic fields (prompt, set-up steps) are valid. The form's own checks catch these first, so an author rarely sees this.
+- **Attempts don't record which version of a question they answered.** Edits update questions in place, so after an edit an old attempt's grade may reflect the old answer key. Versioning is planned in `FUTURE_SCOPE.md`.
+- **The checks can't tell whether a question's prose fits the sim**, only its structured set-up values and `measured_with`. Question metadata to close that gap is planned in `FUTURE_SCOPE.md`, as is separating student and teacher access.
 - **Answers are not graded yet.** `grade()` still raises `NotImplementedError`, so student answers are saved with "Grading is not implemented yet." This is the next piece of work.
