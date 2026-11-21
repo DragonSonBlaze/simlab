@@ -24,6 +24,7 @@ class Command(BaseCommand):
         parser.add_argument("--model", help="the model (default: the stage's)")
         parser.add_argument("--label", default="")
         parser.add_argument("--notes", default="")
+        parser.add_argument("--judge", action="store_true", help="also judge each LLM feedback (needs evals/judges/feedback_v1.md)")
         parser.add_argument("--limit", type=int, help="run only the first N cases")
         parser.add_argument("--delete", type=int, metavar="RUN_ID", help="delete a run and its LLM calls")
 
@@ -36,7 +37,7 @@ class Command(BaseCommand):
             self.stdout.write(f"Deleted run {options['delete']} and its {calls} LLM calls.")
             return
 
-        run_options = {key: options[key] for key in ("prompt", "model", "label", "notes", "limit")}
+        run_options = {key: options[key] for key in ("prompt", "model", "label", "notes", "judge", "limit")}
         try:
             runs = run_evaluation(options["task"], **run_options)
         except (ValueError, CaseFileError) as error:  # CaseFileError is a ValueError; named for clarity

@@ -16,7 +16,10 @@ from .eval_cases import EVALS_DIR, build_question, load_cases
 from .grading.text import grade_text_detailed
 from .grading.text_llm import CREDIT_VALUE
 from .grading.text_result import TextGrade
+from .llm import CHALLENGES_DIR, LLMError, complete_json, load_prompt
 from .models import EvalResult, EvalRun, LLMCall
+
+JUDGE_PROMPT = "evals/judges/feedback_v1.md"  # Max writes it
 
 # --- The pass rule and the numbers ---
 
@@ -86,10 +89,12 @@ def results_diagnosis_agreement(results):
 # --- The run ---
 
 
-def run_grade_text(*, prompt=None, model=None, label="", notes="", limit=None, directory=None):
+def run_grade_text(*, prompt=None, model=None, label="", notes="", judge=False, limit=None, directory=None):
     stage = settings.LLM_STAGES["grade_text"]
     prompt = prompt or stage["prompt"]
     model = model or stage["model"]
+    if judge and not judge_prompt_exists():
+        raise ValueError("--judge needs evals/judges/feedback_v1.md, which Max writes.")
     cases = load_cases(directory or EVALS_DIR / "grade_text")
     if not cases:
         raise ValueError("No case files in evals/grade_text/. Max writes them; see its README.md.")
@@ -105,7 +110,7 @@ def run_grade_text(*, prompt=None, model=None, label="", notes="", limit=None, d
             "prompt": prompt,
             "model": model,
             "model_settings": settings.LLM_MODEL_SETTINGS.get(model, {}),
-            "judge_model": None,
+            "judge_model": settings.LLM_STAGES["judge_feedback"]["model"] if judge else None,
             "case_files": sorted({c["file"] for c in cases}),
             # Two runs are comparable only if they ran the same cases with the same answers.
             "case_set": hashlib.sha256(
@@ -132,7 +137,7 @@ def run_grade_text(*, prompt=None, model=None, label="", notes="", limit=None, d
         except Exception as error:  # one broken case must not stop the run
             grade = TextGrade(path="failed", error=f"exception: {type(error).__name__}")
         latency_ms = round((time.monotonic() - started) * 1000)
-        verdict = None
+        verdict = judge_feedback(case, grade, run) if judge and grade.path == "llm" else None
         pairs.append((case, grade))
         EvalResult.objects.create(
             run=run,
@@ -156,6 +161,43 @@ def run_grade_text(*, prompt=None, model=None, label="", notes="", limit=None, d
     run.score = point_agreement(pairs)
     run.save()
     return run
+
+
+# --- The optional feedback judge (--judge; off by default, the first thing to cut) ---
+
+JUDGE_SCHEMA = {
+    "type": "object",
+    "additionalProperties": False,
+    "required": ["comment", "accurate", "targets_the_gap", "gives_away_answer"],
+    "properties": {
+        "comment": {"type": "string"},
+        "accurate": {"type": "boolean"},
+        "targets_the_gap": {"type": "boolean"},
+        "gives_away_answer": {"type": "boolean"},
+    },
+}
+
+
+def judge_prompt_exists():
+    return (CHALLENGES_DIR / JUDGE_PROMPT).is_file()
+
+
+def judge_feedback(case, grade, run):
+    """A second model's verdict on the feedback a student would read. None if the call fails."""
+    question = case["question"]
+    payload = {
+        "question": question["prompt"],
+        "points": question["rubric"],
+        "reference_answers": question["references"],
+        "student_answer": case["answer"],
+        "credits": grade.credits,
+        "feedback": grade.feedback,
+    }
+    try:
+        verdict = complete_json("judge_feedback", load_prompt(JUDGE_PROMPT), payload, JUDGE_SCHEMA, eval_run=run)
+    except LLMError:
+        return None  # a judge failure never fails the case
+    return {**verdict, "feedback_ok": verdict["accurate"] and verdict["targets_the_gap"] and not verdict["gives_away_answer"]}
 
 
 def output_dict(grade, latency_ms, verdict):

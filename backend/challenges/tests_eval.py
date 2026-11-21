@@ -16,6 +16,7 @@ from django.test import SimpleTestCase, TestCase
 from .eval_cases import CaseFileError, build_question, load_cases
 from .evaluation import case_passed, delete_run, diagnosis_agreement, point_agreement, run_grade_text
 from .grading.text_result import TextGrade
+from .llm import LLMError
 from .models import EvalResult, EvalRun, LLMCall
 
 REFERENCE = "Mass cancels: the pull and the inertia both double, so the period stays put."
@@ -369,3 +370,56 @@ class CommandTests(TestCase):
         self.assertIn(f"Deleted run {run.id} and its 1 LLM calls.", output)
         with self.assertRaises(CommandError):
             self.call("--delete", "999999", files={})
+
+
+class JudgeTests(TestCase):
+    VERDICT = {"comment": "Points at the gap.", "accurate": True, "targets_the_gap": True, "gives_away_answer": False}
+
+    def run_eval(self, judge=True, **judge_call):
+        with CaseDir(**{"pendulum_mass.json": case_file()}) as folder, mock.patch(
+            "challenges.evaluation.grade_text_detailed", side_effect=fake_grader
+        ), mock.patch("challenges.evaluation.judge_prompt_exists", return_value=True), mock.patch(
+            "challenges.evaluation.load_prompt", return_value="JUDGE PROMPT"
+        ), mock.patch("challenges.evaluation.complete_json", **judge_call) as complete_json:
+            self.complete_json = complete_json
+            return run_grade_text(directory=folder, judge=judge)
+
+    def outputs(self, run):
+        return {r.case: r for r in EvalResult.objects.filter(run=run)}
+
+    def test_no_judge_by_default(self):
+        run = self.run_eval(judge=False, return_value=self.VERDICT)
+        self.complete_json.assert_not_called()
+        self.assertIsNone(run.config["judge_model"])
+
+    def test_judge_needs_its_prompt_before_any_case_runs(self):
+        with CaseDir(**{"pendulum_mass.json": case_file()}) as folder, mock.patch(
+            "challenges.evaluation.judge_prompt_exists", return_value=False
+        ), mock.patch("challenges.evaluation.grade_text_detailed") as grader:
+            with self.assertRaisesMessage(ValueError, "--judge needs evals/judges/feedback_v1.md"):
+                run_grade_text(directory=folder, judge=True)
+        grader.assert_not_called()
+        self.assertFalse(EvalRun.objects.exists())
+
+    def test_the_judges_verdict_is_saved_for_llm_grades(self):
+        run = self.run_eval(return_value=self.VERDICT)
+        self.assertEqual(run.config["judge_model"], "gpt-5.5")
+        results = self.outputs(run)
+        self.assertEqual(results["pendulum_mass-2"].output["judge"], {**self.VERDICT, "feedback_ok": True})
+        self.assertIsNone(results["pendulum_mass-3"].output["judge"])  # the empty case isn't an LLM grade
+        self.assertEqual(self.complete_json.call_count, 3)
+        stage, instructions, payload, schema = self.complete_json.call_args.args
+        self.assertEqual((stage, instructions), ("judge_feedback", "JUDGE PROMPT"))
+        self.assertEqual(list(payload), ["question", "points", "reference_answers", "student_answer", "credits", "feedback"])
+        self.assertEqual(self.complete_json.call_args.kwargs, {"eval_run": run})
+
+    def test_gives_away_answer_is_not_ok(self):
+        run = self.run_eval(return_value={**self.VERDICT, "gives_away_answer": True})
+        self.assertFalse(self.outputs(run)["pendulum_mass-2"].output["judge"]["feedback_ok"])
+
+    def test_a_judge_error_is_none_and_doesnt_change_the_verdict(self):
+        run = self.run_eval(side_effect=LLMError("timeout"))
+        results = self.outputs(run)
+        self.assertIsNone(results["pendulum_mass-2"].output["judge"])
+        self.assertTrue(results["pendulum_mass-2"].passed)
+        self.assertEqual(run.passed, 4)
