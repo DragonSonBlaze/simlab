@@ -2,7 +2,14 @@
 
 Where the task left a choice open, this file says what I assumed and why. Each point names where to change it if the assumption turns out to be wrong. The reasons behind the larger design choices are in `DESIGN.md`, and how to run the tests is in `TESTING.md`.
 
-It covers what is built so far: the author pages (`/author`), the author API (`/api/author/challenges/`), the save checks and the tests. Grading, the LLM wrapper and evals will be added here when they land.
+It covers what is built so far:
+- the author pages (`/author`)
+- the author API (`/api/author/challenges/`)
+- the save checks
+- grading without the LLM
+- the tests
+
+The LLM grading of written answers and its eval will be added here when they land.
 
 ---
 
@@ -92,4 +99,24 @@ It covers what is built so far: the author pages (`/author`), the author API (`/
 - **The server reports choice errors once for the whole option list**, not per option, and reports a question's answer-key errors only after its basic fields (prompt, set-up steps) are valid. The form's own checks catch these first, so an author rarely sees this.
 - **Attempts don't record which version of a question they answered.** Edits update questions in place, so after an edit an old attempt's grade may reflect the old answer key. Versioning is planned in `FUTURE_SCOPE.md`.
 - **The checks can't tell whether a question's prose fits the sim**, only its structured set-up values and `measured_with`. Question metadata to close that gap is planned in `FUTURE_SCOPE.md`, as is separating student and teacher access.
-- **Answers are not graded yet.** `grade()` still raises `NotImplementedError`, so student answers are saved with "Grading is not implemented yet." This is the next piece of work.
+- **Written answers are only partly graded.** Empty, too-long and exact-match answers are graded in code. Any other written answer is saved with "Grading is not implemented yet" until the LLM branch is built.
+- **The student-facing feedback messages are a first draft** (`backend/challenges/grading/messages.py`). They follow the rules below but will be reworded.
+
+## Grading (code only, no LLM)
+
+- **Choice and numeric answers never use an LLM.** Code decides them instantly and for free, so they need unit tests but no eval.
+- **Choice:**
+  - The student's answer must be an option index sent as a whole number.
+  - The feedback is the author's text for the option picked. If that text is blank, a general "correct" or "try it in the sim" message is shown, which never names the right option.
+  - There's no partial credit.
+- **Numeric:**
+  - The answer box takes a plain number. "1,2" or "1.2 s" is rejected with a request for a number, not guessed at.
+  - **Correct:** within the tolerance. The edge itself counts, with a tiny allowance for floating-point error.
+  - **Close:** within twice the tolerance, for half credit.
+  - **Known mistakes:** otherwise, the answer is checked against common mistakes in a fixed order: wrong sign, ×10 (forgot to divide by the swings timed), ×100 or ×1000 (wrong unit), ×2 (half versus full cycle), ×2π (cycles versus radians), and degrees versus radians. The first one that fits gives a targeted hint.
+  - **Wrong:** anything else gets a general "check the set-up and measure again".
+- **Feedback never reveals the key or the tolerance, and never says "too high" or "too low".** Students can resubmit freely, so a direction would let them home in on the answer without using the sim.
+- **Written answers are compared after standardising both sides:** lowercase; apostrophes removed, so "doesn't" equals "doesnt"; other punctuation turned into spaces; spaces collapsed. Only an exact match counts. There's no fuzzy matching, because "mass cancels" and "mass doesn't cancel" look almost the same.
+- **A written answer over 1,500 characters is sent back** to be shortened rather than graded.
+- **A question with no usable answer key** (such as the starter's placeholder) is saved with "can't be checked automatically yet".
+- **A bug inside grading never becomes an error page.** It's logged, and the student is told the answer is saved but couldn't be checked right now.

@@ -1,6 +1,6 @@
 # Design notes: the author tool (level a)
 
-This explains the choices behind the author pages and the author API, and what each test file checks. The smaller assumptions are listed in `ASSUMPTIONS.md`, and how to run the tests is in `TESTING.md`.
+This explains the choices behind the author pages, the author API and grading, and what each test file checks. The smaller assumptions are listed in `ASSUMPTIONS.md`, and how to run the tests is in `TESTING.md`.
 
 **Context.** SimLab's student side existed. Level (a) asks for a way to write challenges on the existing simulations, and the task says the review looks at "how you design problems around a simulation, and how you grade the answers". Two facts shaped almost every decision:
 
@@ -18,7 +18,7 @@ AUTHOR (new)                                   STUDENT (starter, unchanged)
         │ Save                                         │ Submit
         ▼                                              ▼
 /api/author/challenges/  (new)                 /api/questions/:id/attempts/
-  ChallengeWriteSerializer → 400 errors          grade() (next step)
+  ChallengeWriteSerializer → 400 errors          grade() (grading/ package)
   save_challenge()  → one transaction
   check_challenge() → warnings
         │                                              │
@@ -113,9 +113,33 @@ There's one migration (`0003`). Everything else uses the starter's columns.
 
 ---
 
+## Grading (code paths; the LLM branch comes next)
+
+`grade(question, response)` lives in the `backend/challenges/grading/` package, with one file per answer type. The attempts endpoint already called `grade()`, so neither the view nor the student page changed.
+
+```
+grade()
+ ├─ choice  → the author's feedback for the option picked       no LLM
+ ├─ numeric → correct / close / known mistake / wrong           no LLM
+ ├─ text    → empty or too long → fixed message                 no LLM
+ │            exact match with a reference answer → correct     no LLM
+ │            anything else → the LLM branch (stubbed for now)
+ └─ no usable key → "can't be checked automatically yet"
+```
+
+- **Code decides everything it can.** Choice and numeric answers never touch an LLM, so they are instant, free, deterministic and covered by unit tests rather than an eval. The LLM is kept for the one judgement code can't make: whether a free-text explanation meets a rubric.
+- **Numeric feedback diagnoses the mistake, but never gives a direction.** An answer off by exactly a factor of 10, 100, 2, 2π or 180/π, or with the wrong sign, is a recognisable physics mistake (not dividing by the swings timed, the wrong unit, half a cycle, radians versus cycles), and gets a hint aimed at that mistake. "Too high" or "too low" is never said: students can resubmit freely, so a direction would let them home in on the answer without the sim. The key and tolerance never appear in feedback, and a test checks this.
+- **Close earns half credit.** Within twice the tolerance means the method was right but the measurement was rough; the feedback asks for a more careful measurement.
+- **Choice feedback comes from the author,** per option, because the author knows which misconception each wrong option stands for. A general fallback covers blank feedback, and it never names the right option.
+- **Written answers: an exact match is checked first.** Both sides are standardised (case, apostrophes, punctuation, spaces), and an exact match with a reference answer is correct with no LLM call. There's no fuzzy matching: "mass cancels" and "mass doesn't cancel" are nearly identical strings with opposite meanings.
+- **Grading never breaks a submission.** An unexpected error is logged, and the attempt is saved with "couldn't be checked right now", never a 500.
+- **Every student-facing sentence is in one file**, `grading/messages.py`, so the wording can be reviewed and changed in one place. The tests refer to messages by name, not by text.
+
+---
+
 ## Tests: what each file checks
 
-The tests are spread across three levels: **48 backend, 65 frontend unit and 8 end-to-end**.
+The tests are spread across three levels: **82 backend, 65 frontend unit and 8 end-to-end**.
 
 ### Backend (`docker compose exec api python manage.py test challenges`)
 
@@ -137,6 +161,26 @@ The tests are spread across three levels: **48 backend, 65 frontend unit and 8 e
 - By default it deletes only `[e2e]` challenges, with their questions and attempts, and keeps a real challenge with a similar title.
 - `--all-authored` keeps only the seeded example and all 5 sims.
 - It reports when there is nothing to delete.
+
+**`challenges/tests_grading.py`:** `grade()` without the LLM, 34 tests.
+- **Standardising:** case, apostrophes ("doesn't" equals "doesnt"), punctuation and spaces, and `None`.
+- **Choice:** the author's feedback for right and wrong options; the fallbacks when feedback is blank or the list is short; invalid responses (`True`, `"1"`, out of range); a missing or broken key.
+- **Numeric:**
+  - an answer exactly on the tolerance edge is correct
+  - half credit just inside twice the tolerance
+  - one test per known mistake
+  - far off is wrong
+  - a key of 0 skips the mistake checks
+  - invalid input (`"abc"`, `""`, `"inf"`, `"nan"`, `None`, `True`)
+  - a missing tolerance means no usable key
+  - unit-less questions get unit-less messages
+  - **no feedback ever contains the key**
+- **Text:** empty, whitespace only, too long, an exact match ignoring case and punctuation, the old single-string answer format, and anything else going to the (stubbed) LLM branch.
+- **`grade()`:**
+  - an unknown answer type means no usable key
+  - a forced bug is logged and returned as "not graded" instead of raising
+  - every branch returns exactly the three fields the attempt needs
+  - the attempts endpoint saves the score and feedback
 
 ### Frontend unit tests (`npm test` in `frontend/`)
 
@@ -187,7 +231,7 @@ The React components themselves (clicks, focus, dialogs) aren't covered. Adding 
 
 ## What's next
 
-- **`grade()`.** Numeric and choice answers are graded in code. A written answer passes without any LLM call when it exactly matches a reference answer (after normalising case, spaces and punctuation); otherwise one small-model call checks it against the rubric. Every call is logged in `LLMCall`, and the grader gets its own eval.
+- **The LLM branch of `grade()`:** written answers that aren't an exact match. One small-model call checks the answer against the rubric, and code computes the score. Every call is logged in `LLMCall`, and the grader gets its own eval and Evaluation page.
 - **The two real challenges,** on two different PhET sims, written with this editor.
 - **Level (b) reuses** the write serializer, `check_challenge()` and the editor, and adds a draft/review status so generated challenges stay hidden until an author approves them.
 
