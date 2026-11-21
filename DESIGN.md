@@ -33,12 +33,14 @@ AUTHOR (new)                                   STUDENT (starter, unchanged)
 | Change | Why |
 |---|---|
 | New `Question.choice_feedback` (a JSON list, one text per option) | Feedback for a choice question is most useful when it targets the misconception behind the option the student picked ("a heavier bob gets a bigger pull, but…"). A single feedback text can't do that. |
+| New `Question.wrong_answers` (a JSON list of `{value, feedback}`) | Common wrong answers the author expects on a numeric question, each with its own hint, such as the value a student gets with Earth's gravity still selected, or with g = 10 instead of 9.8. Generic rules can't know these, especially for derived quantities: timing 10 swings and then computing g gives g/100, which a generic rule would blame on the unit. It is stored with the answer key and, like the key, never sent to students. |
+| `Attempt.score` may be empty (null) | An answer that wasn't graded (no key, input that isn't a number, grading not built yet) is different from a wrong answer. The student card shows it in blue instead of red. |
 | New `Question.measured_with` (optional) | Names the sim card's tool or readout a measurement uses, so the save checks can confirm the sim actually has it. |
 | A text question's `answer` holds a **list** of reference answers | Gives the grader more than one accepted wording to compare against. `answer` was already a JSON field, so no migration was needed. |
 | `rubric` **stays a text field**, one criterion per line | Converting it to JSON would fail on the existing placeholder text. One line per criterion is simple to edit and to split. |
 | `sim_setup` is **reused for PhET questions** | It already exists. For PhET it isn't sent to the sim; instead it's the structured version of the set-up, which the checks compare against the sim card and the editor turns into prose. |
 
-There's one migration (`0003`). Everything else uses the starter's columns.
+There are three small migrations (`0003` to `0005`). Everything else uses the starter's columns.
 
 ---
 
@@ -120,7 +122,8 @@ There's one migration (`0003`). Everything else uses the starter's columns.
 ```
 grade()
  ├─ choice  → the author's feedback for the option picked       no LLM
- ├─ numeric → correct / close / known mistake / wrong           no LLM
+ ├─ numeric → correct / author's wrong answer / close /         no LLM
+ │            known mistake / wrong
  ├─ text    → empty or too long → fixed message                 no LLM
  │            exact match with a reference answer → correct     no LLM
  │            anything else → the LLM branch (stubbed for now)
@@ -129,6 +132,7 @@ grade()
 
 - **Code decides everything it can.** Choice and numeric answers never touch an LLM, so they are instant, free, deterministic and covered by unit tests rather than an eval. The LLM is kept for the one judgement code can't make: whether a free-text explanation meets a rubric.
 - **Numeric feedback diagnoses the mistake, but never gives a direction.** An answer off by exactly a factor of 10, 100, 2, 2π or 180/π, or with the wrong sign, is a recognisable physics mistake (not dividing by the swings timed, the wrong unit, half a cycle, radians versus cycles), and gets a hint aimed at that mistake. "Too high" or "too low" is never said: students can resubmit freely, so a direction would let them home in on the answer without the sim. The key and tolerance never appear in feedback, and a test checks this.
+- **The author's common wrong answers come first** (after "correct"). If the answer matches one within the question's tolerance, its hint is shown. A diagnosis written by someone who knows the problem ("that's the period with Earth's gravity") beats both "close" and the generic rules. The editor recommends adding them, with guidance to assume students skip a unit conversion or use g = 10 instead of 9.8, and a save warning appears when a numeric question has none, when one sits inside the correct answer's tolerance, or when two are too close to tell apart.
 - **Close earns half credit.** Within twice the tolerance means the method was right but the measurement was rough; the feedback asks for a more careful measurement.
 - **Choice feedback comes from the author,** per option, because the author knows which misconception each wrong option stands for. A general fallback covers blank feedback, and it never names the right option.
 - **Written answers: an exact match is checked first.** Both sides are standardised (case, apostrophes, punctuation, spaces), and an exact match with a reference answer is correct with no LLM call. There's no fuzzy matching: "mass cancels" and "mass doesn't cancel" are nearly identical strings with opposite meanings.
@@ -139,13 +143,13 @@ grade()
 
 ## Tests: what each file checks
 
-The tests are spread across three levels: **82 backend, 65 frontend unit and 8 end-to-end**.
+The tests are spread across three levels: **100 backend, 77 frontend unit and 8 end-to-end**.
 
 ### Backend (`docker compose exec api python manage.py test challenges`)
 
 **`challenges/tests.py`:** the starter's 11 tests for the student API. They still pass, which shows the student side wasn't broken.
 
-**`challenges/tests_author.py`:** the author API, 33 tests.
+**`challenges/tests_author.py`:** the author API, 41 tests.
 
 | Group | What it proves |
 |---|---|
@@ -154,7 +158,7 @@ The tests are spread across three levels: **82 backend, 65 frontend unit and 8 e
 | Update | **An edit keeps the question ids and the students' attempts.** A question left out is deleted, a new one is created, a question id from another challenge is rejected (and that challenge is unchanged), duplicate ids are rejected, and PUT can't set `status` either. |
 | Read | **The author view has the answer keys and the student view has none of them.** The list counts questions and attempts correctly. |
 | Delete | Deleting removes the questions and attempts; an unknown id gives 404. |
-| Warnings | A clean challenge gives no warnings, and each rule fires when it should: friction given a number, a length above the maximum, an unknown control or tool, set-up steps that don't mention a value, an answer leaked into student text (also written as "0.50" for 0.5), a tolerance that is too loose or too tight, a single rubric criterion, a wrong option without feedback. PUT returns warnings too. |
+| Warnings | A clean challenge gives no warnings, and each rule fires when it should: friction given a number, a length above the maximum, an unknown control or tool, set-up steps that don't mention a value, an answer leaked into student text (also written as "0.50" for 0.5), a tolerance that is too loose or too tight, a single rubric criterion, a wrong option without feedback, a numeric question without common wrong answers, a wrong answer inside the correct answer's tolerance, two wrong answers whose ranges overlap, a hint that leaks the answer. PUT returns warnings too. Common wrong answers are validated (a number and a hint per row), stored as `[]` on other types, and never sent to students. |
 
 **`challenges/tests_cleanup.py`:** the `cleanup_test_data` command, 4 tests.
 - Without `--yes` it deletes nothing.
@@ -162,7 +166,7 @@ The tests are spread across three levels: **82 backend, 65 frontend unit and 8 e
 - `--all-authored` keeps only the seeded example and all 5 sims.
 - It reports when there is nothing to delete.
 
-**`challenges/tests_grading.py`:** `grade()` without the LLM, 34 tests.
+**`challenges/tests_grading.py`:** `grade()` without the LLM, 44 tests.
 - **Standardising:** case, apostrophes ("doesn't" equals "doesnt"), punctuation and spaces, and `None`.
 - **Choice:** the author's feedback for right and wrong options; the fallbacks when feedback is blank or the list is short; invalid responses (`True`, `"1"`, out of range); a missing or broken key.
 - **Numeric:**
@@ -175,11 +179,13 @@ The tests are spread across three levels: **82 backend, 65 frontend unit and 8 e
   - a missing tolerance means no usable key
   - unit-less questions get unit-less messages
   - **no feedback ever contains the key**
+  - the author's common wrong answers win over "close" and the generic rules, the first in the author's order wins, and malformed rows are skipped
 - **Text:** empty, whitespace only, too long, an exact match ignoring case and punctuation, the old single-string answer format, and anything else going to the (stubbed) LLM branch.
 - **`grade()`:**
   - an unknown answer type means no usable key
   - a forced bug is logged and returned as "not graded" instead of raising
   - every branch returns exactly the three fields the attempt needs
+  - answers that weren't graded (no key, invalid input) get an empty score, also through the endpoint
   - the attempts endpoint saves the score and feedback
 
 ### Frontend unit tests (`npm test` in `frontend/`)
@@ -235,7 +241,8 @@ The React components themselves (clicks, focus, dialogs) aren't covered. Adding 
 - **The two real challenges,** on two different PhET sims, written with this editor.
 - **Level (b) reuses** the write serializer, `check_challenge()` and the editor, and adds a draft/review status so generated challenges stay hidden until an author approves them.
 
-Further ahead, `FUTURE_SCOPE.md` covers three larger pieces:
+Further ahead, `FUTURE_SCOPE.md` covers four larger pieces:
 - checking that a question fits its simulation, using question metadata;
+- hints that get more specific on later tries;
 - separate student and teacher access;
 - versioning questions and answer keys, so an attempt is always graded against the version it answered.

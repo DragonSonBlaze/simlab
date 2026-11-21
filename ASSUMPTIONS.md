@@ -39,6 +39,7 @@ The LLM grading of written answers and its eval will be added here when they lan
   - The tolerance is stored as an absolute ± in the question's unit, as the starter's `tolerance` field is.
   - The editor also accepts a % tolerance and converts it using the answer value before sending.
   - The unit is optional, because a count (loops, nodal lines) has none.
+  - New column `wrong_answers`: common wrong answers the author expects, each with a hint. They're recommended, not required: the author is asked to assume students may skip a unit conversion or use g = 10 instead of 9.8, work out the value each mistake gives, and write a hint that points at the mistake without giving the answer. They're never sent to students. A hint matches answers within the question's tolerance of its value.
 - **Choice:**
   - Exactly one correct option, 2 to 10 options, no two the same (ignoring case and surrounding spaces).
   - The editor tracks the correct option by the option itself, not its position, so deleting an earlier option can't silently move the right answer. The API still receives and stores a 0-based index.
@@ -112,6 +113,7 @@ The LLM grading of written answers and its eval will be added here when they lan
 - **Numeric:**
   - The answer box takes a plain number. "1,2" or "1.2 s" is rejected with a request for a number, not guessed at.
   - **Correct:** within the tolerance. The edge itself counts, with a tiny allowance for floating-point error.
+  - **The author's common wrong answers:** next, in the author's order. The first one within the tolerance gives its hint.
   - **Close:** within twice the tolerance, for half credit.
   - **Known mistakes:** otherwise, the answer is checked against common mistakes in a fixed order: wrong sign, ×10 (forgot to divide by the swings timed), ×100 or ×1000 (wrong unit), ×2 (half versus full cycle), ×2π (cycles versus radians), and degrees versus radians. The first one that fits gives a targeted hint.
   - **Wrong:** anything else gets a general "check the set-up and measure again".
@@ -119,4 +121,5 @@ The LLM grading of written answers and its eval will be added here when they lan
 - **Written answers are compared after standardising both sides:** lowercase; apostrophes removed, so "doesn't" equals "doesnt"; other punctuation turned into spaces; spaces collapsed. Only an exact match counts. There's no fuzzy matching, because "mass cancels" and "mass doesn't cancel" look almost the same.
 - **A written answer over 1,500 characters is sent back** to be shortened rather than graded.
 - **A question with no usable answer key** (such as the starter's placeholder) is saved with "can't be checked automatically yet".
+- **An answer that wasn't graded has an empty score, not 0:** no usable key, input that isn't an answer ("abc" in a number box, an empty explanation), or grading not built yet. The student card colours results green (correct), amber (close), red (wrong) and blue (saved but not graded), so these never look like a wrong answer.
 - **A bug inside grading never becomes an error page.** It's logged, and the student is told the answer is saved but couldn't be checked right now.

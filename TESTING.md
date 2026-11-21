@@ -4,8 +4,8 @@ Three levels of tests cover the author pages and the author API. Run the command
 
 | Level | Where | Count | Needs the apps running? | Leaves data behind? |
 |---|---|---|---|---|
-| Backend unit tests | `backend/challenges/tests*.py` | 82 | the `api` container | no (Django uses a throwaway test database) |
-| Frontend unit tests | `frontend/tests/*.test.js` | 65 | the `web` container, or Node on the host | no (pure functions only) |
+| Backend unit tests | `backend/challenges/tests*.py` | 100 | the `api` container | no (Django uses a throwaway test database) |
+| Frontend unit tests | `frontend/tests/*.test.js` | 77 | the `web` container, or Node on the host | no (pure functions only) |
 | End-to-end test | `frontend/tests/e2e/author-flow.e2e.js` | 8 steps | the backend | no (deletes its own challenge, even when a step fails) |
 
 ## Backend unit tests
@@ -66,7 +66,7 @@ Its challenge is titled `[e2e] Gravity on Planet X`.
 4. **Errors:** click Save on an empty form. A dialog lists every problem, and clicking one jumps to that field.
 5. **Student side:** Preview, then answer and Submit. With the sample challenge:
    - Choice: each option shows the author's feedback for it.
-   - Numeric: 1.18 is correct, 1.25 is close (half credit), 11.79 gets the factor-of-10 hint, 3 is wrong. The feedback never shows the key or the tolerance.
+   - Numeric: 1.18 is correct (green), 1.25 is close (amber, half credit), 1.419 and 0.59 get the author's hints (Earth's gravity, half a swing), 11.79 gets the factor-of-10 hint, 3 is wrong (red), and "abc" asks for a number (blue, not graded). The feedback never shows the key or the tolerance.
    - Written: the second model answer in a different case counts as correct. Other text says grading isn't implemented yet; the LLM branch comes next.
 6. **Removing an answered question:** the editor warns that its student attempts will be deleted on Save.
 7. **Delete:** from the list or the editor header. The message states the question and attempt counts.
