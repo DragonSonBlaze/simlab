@@ -421,8 +421,20 @@ class WarningTests(AuthorApiTestCase):
         payload["questions"][1]["wrong_answers"][1]["value"] = 1.44
         self.assertEqual(
             self.messages(payload, "wrong_answers"),
-            ["Common wrong answers 1.419 and 1.44 are too close to tell apart; only the first hint can be shown."],
+            ["Common wrong answers 1.419 and 1.44 are too close to tell apart: an answer between them only gets the first hint."],
         )
+
+    def test_wrong_answers_whose_ranges_overlap(self):
+        # 0.08 apart with tolerance 0.05: neither is within the other's tolerance, but the ±0.05
+        # ranges overlap between 1.449 and 1.469, so an answer there only gets the first hint.
+        payload = example_payload()
+        payload["questions"][1]["wrong_answers"][1]["value"] = 1.499
+        self.assertEqual(len(self.messages(payload, "wrong_answers")), 1)
+
+    def test_wrong_answers_just_far_enough_apart(self):
+        payload = example_payload()
+        payload["questions"][1]["wrong_answers"][1]["value"] = 1.53  # 0.111 apart: more than 2 × 0.05
+        self.assertEqual(self.messages(payload, "wrong_answers"), [])
 
     def test_answer_leak_in_a_wrong_answer_hint(self):
         payload = example_payload()

@@ -124,11 +124,12 @@ def check_wrong_answers(index, question):
             found.append(warning(index, "wrong_answers", message))
     for i, first in enumerate(values):
         for second in values[i + 1 :]:
-            # Grading takes the first matching row, so the later one's hint loses.
-            if within(first, second, tol):
+            # Each hint catches answers within ±tol of its value, so two ranges overlap once the
+            # values are less than 2·tol apart. Grading takes the first matching row there.
+            if within(first, second, 2 * tol):
                 message = (
-                    f"Common wrong answers {fmt(first)} and {fmt(second)} are too close to tell apart; "
-                    "only the first hint can be shown."
+                    f"Common wrong answers {fmt(first)} and {fmt(second)} are too close to tell apart: "
+                    "an answer between them only gets the first hint."
                 )
                 found.append(warning(index, "wrong_answers", message))
     return found
