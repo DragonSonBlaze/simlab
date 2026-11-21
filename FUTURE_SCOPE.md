@@ -26,7 +26,18 @@ The checks could then go beyond the set-up values:
 
 **How I would approach it.** The author would fill the metadata from dropdowns built from the sim card, the same way set-up values are picked today. Level (b)'s generator would be required to produce it too. I would start with code rules, like the current warnings, so the checks stay fast, free and predictable. A model could later judge whether the prose matches the metadata, as a warning the author can override, never as a block.
 
-## 2. Separate student and teacher access
+## 2. Hints that get more specific on later tries
+
+**Today.** Every try at a question gets the same kind of feedback: the author's hint for a recognised wrong answer, a hint for a common slip (a factor of 10, the wrong unit, half a cycle), or a general "check the set-up and measure again". A student who is stuck after several tries sees the same level of help each time.
+
+**With more time, I would have added hint levels that escalate with each wrong try**, along these lines:
+1. **First wrong try:** the diagnosis only. This is the author's hint for that wrong answer, or the general one.
+2. **Second:** point at the set-up, naming the values the question uses (for example "Check that Length 1 is 0.5 m and Gravity is Planet X"). These are already stored in the question's set-up values and are shown to students in the set-up steps, so naming them gives nothing away.
+3. **Third:** point at the method, still without the answer (for example "The period depends only on the length and g. Which of those did you set?"). The author would write this line per question.
+
+The answer itself would never be given, so the sim stays the way to find it. Each level's wording would live with the question, next to its answer key. This needs the number of tries per student, which is one reason it depends on student logins (section 3); until then the student page could send its own count of tries.
+
+## 3. Separate student and teacher access
 
 **Today.** There are no logins.
 - Anyone can open the author pages, and the author API (`/api/author/challenges/`) is open to anyone who finds it; it's only rate-limited.
@@ -41,7 +52,7 @@ The checks could then go beyond the set-up values:
 - **Link each attempt to its student,** so a student sees their own history, a teacher sees their class's results, and feedback can escalate on later tries.
 - **Optionally, ownership:** a teacher edits only their own challenges.
 
-## 3. Version questions and answer keys
+## 4. Version questions and answer keys
 
 **Today.** Editing a challenge updates its questions in place, which keeps the students' existing attempts, and the editor warns before a question with attempts is removed. But each `Attempt` records only the answer and the grade given at the moment it was submitted. Nothing records which version of the question it answered.
 
