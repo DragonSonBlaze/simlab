@@ -9,6 +9,7 @@ It covers what is built so far:
 - grading without the LLM
 - question metadata made by an LLM on Save (choice questions so far)
 - the text grader, its eval, and the guardrails and teacher review around both
+- algebra answers in LaTeX, checked by SymPy
 - the tests
 
 The LLM grading of written answers and its eval will be added here when they land.
@@ -111,7 +112,17 @@ After the call with Sailesh, LLM-made metadata on each question is the default, 
 
 ## Numeric questions are frozen
 
-Numeric grading (the tolerance, the author's common wrong answers, half credit, the generic messages) works and is tested, but after the call with Sailesh the challenges don't use it: the time went into the choice, text and algebra pipelines. It stays in the code rather than being deleted, which would cost time and put the migrations at risk. Numeric questions get no metadata.
+Numeric grading (the tolerance, the author's common wrong answers, half credit, the generic messages) works and is tested, but after the call with Sailesh the challenges don't use it: algebra replaces it. It stays in the code rather than being deleted, which would cost time and put the migrations at risk. The editor no longer offers numeric for new questions; a question that already is numeric keeps it. Numeric questions get no metadata.
+
+## Algebra answers
+
+- **LaTeX only, for now,** for both the author's reference answer and the student's answer. Both are stored as the LaTeX typed (`Question.answer`, `Attempt.response`); storing a parsed form too is future scope.
+- **The author lists the symbols an answer may use** (`Question.symbols`, LaTeX like `L, T, \theta`). Students see this list, never the key. The key must use only these symbols, or Save gives an error. `\pi` is always the number π; `e` is a symbol (in the photoelectric question it's the electron's charge).
+- **Symbols are positive real quantities,** so roots and powers simplify the way physics expects.
+- **"Correct" means equivalent:** the difference simplifies to zero, or both sides agree at 8 random positive values (relative tolerance 1e-8). A fixed random seed keeps the result the same on every submit.
+- **Every recognised mistake scores 0.** Partial credit (for a sign or a constant factor, say) is a decision for later; each mistake module can set its own score.
+- **An answer that can't be read** (bad LaTeX, a symbol the question doesn't use, too large to check) is sent back ungraded with a reason, never marked wrong.
+- **No LLM in algebra grading yet.** Unexplained wrong answers get a general nudge.
 
 ## Tests and test data
 

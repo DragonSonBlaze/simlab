@@ -188,6 +188,16 @@ Every LLM call goes through one function, `complete_json()`. It is built and tes
 - **No test can reach OpenAI.** Under `manage.py test`, `complete_json` and `moderate` refuse unless a test explicitly fakes the client.
 - **Per-model settings live in one place** (`simlab/settings.py`): which model each stage uses, its token limit, and options such as `temperature`, which reasoning models reject.
 
+### Algebra answers: LaTeX in, SymPy decides (`grading/algebra/`)
+
+After the call with Sailesh, algebra replaces numeric (numeric is frozen: still graded, but new questions can't pick it). Authors write the reference answer in LaTeX and list the symbols an answer may use; students answer in LaTeX, with a live KaTeX preview so a typo shows before Submit. Every step is code, so it's instant, free and the same every time:
+1. **Read safely.** SymPy's `parse_latex` is a grammar parser; `sympify` and `parse_expr` are never used on student text, because they run Python's `eval`. Size limits run on the unevaluated tree before anything is computed (length, digits, exponents, nested powers, tree size), because evaluating something like `9^{9^{9}}` would hang the request. Two parser quirks are fixed in code: `\pi` becomes the number π, and "a symbol before a bracket", which the parser reads as a function call, becomes a product.
+2. **The same expression?** Both sides reduce to the same simplest form (`simplify(student − key) = 0`, only for small expressions), or agree at 8 random positive values of the symbols. Either way it's correct with no LLM.
+3. **A known mistake?** One module per kind, tried in a fixed order: sign, upside down, a constant factor, a missing or extra square root, one variable's power, trig (sine and cosine swapped, the small-angle form), two symbols swapped, a constant or single term off. Each gives feedback that names the kind of mistake, never the fix or the key.
+4. **Otherwise** a general nudge. An LLM step for these is future scope (`FUTURE_SCOPE.md` §10).
+
+Symbols are treated as positive real quantities (lengths, times), so `\sqrt{L/g}` and `\sqrt{L}/\sqrt{g}` count as the same. An answer written as `g = …` is read as its right-hand side.
+
 ### Question metadata (made on Save)
 
 After the call with Sailesh, every question gets **metadata made by an LLM when the author saves it**. Choice and written-answer questions have a generator (`backend/challenges/metadata/choice.py`, `text.py`); algebra will plug into the same framework. Numeric is frozen: it works and is tested, but isn't used in the challenges.
@@ -219,7 +229,7 @@ The README asks to compare eval runs, for example two prompts or two models on t
 
 ## Tests: what each file checks
 
-The tests are spread across three levels: **252 backend, 117 frontend unit and 8 end-to-end**.
+The tests are spread across three levels: **273 backend, 125 frontend unit and 8 end-to-end**.
 
 ### Backend (`docker compose exec api python manage.py test challenges`)
 
@@ -273,6 +283,8 @@ The tests are spread across three levels: **252 backend, 117 frontend unit and 8
 **`challenges/tests_text_llm.py`:** the text grader, 43 tests, with the LLM and moderation faked: rubric points and metadata extras, the payload (never hints or stored feedback), the quote check, rebuilt diagnoses, the score, the feedback order, the cache, and the guardrails (an injection is graded but marked, flagged model text is never shown, moderation down fails closed and isn't cached, feedback copying part of a reference is dropped).
 
 **`challenges/tests_eval.py`:** the eval, 29 tests: bad case files fail loudly with the file and case named, reference cases, the pass rule at every boundary, point and diagnosis agreement, a whole run with the grader faked, the judge, the API (no reference answer or rubric text in any response), the injection and review numbers, and the command.
+
+**`challenges/tests_algebra.py`:** algebra grading, all SymPy, no fakes: reading LaTeX (declared symbols, π, "T = …", a symbol before a bracket, everything that can't be read, and hostile input refused within seconds), equivalent forms counted correct, each mistake module naming its mistake, feedback that never shows the key, ungraded answers sent back, and the author API (a bad key or symbol list is a 400 under the right field; students see the symbols, never the key).
 
 **`challenges/tests_guardrails.py`:** the injection screen on injections and on honest answers that must pass, the word-run leak check, and moderation returning None when it can't run.
 
@@ -340,7 +352,7 @@ The React components themselves (clicks, focus, dialogs) aren't covered. Adding 
 - **The two real challenges,** on two different PhET sims, written with this editor.
 - **Level (b) reuses** the write serializer, `check_challenge()` and the editor, and adds a draft/review status so generated challenges stay hidden until an author approves them.
 
-Further ahead, `FUTURE_SCOPE.md` covers nine larger pieces:
+Further ahead, `FUTURE_SCOPE.md` covers ten larger pieces:
 - checking that a question fits its simulation, using question metadata (the sim-link part is now built);
 - hints that get more specific on later tries;
 - separate student and teacher access;
@@ -349,4 +361,5 @@ Further ahead, `FUTURE_SCOPE.md` covers nine larger pieces:
 - retrieval (RAG) to ground the question metadata in misconception research and earlier reviewed questions;
 - giving the student's answer less authority than the question, by where it sits in the request;
 - rate limits on submitting written answers;
-- more guardrails: a teacher overriding a grade, a relevance check on quotes, and a trained injection classifier.
+- more guardrails: a teacher overriding a grade, a relevance check on quotes, and a trained injection classifier;
+- question metadata with the relevant equations (checked with SymPy), retrieval, and more for algebra (an LLM step for unexplained mistakes, units, partial credit).

@@ -129,3 +129,24 @@ The guardrails built so far are in `DESIGN.md` ("Guardrails"). With more time, I
 - **A trained injection classifier** in place of (or next to) the phrase list, measured with the same two eval numbers: injections caught, and false alarms on honest answers.
 - **Moderation in parallel with the grading call** for the student's answer, so it adds no time; only the model's own sentences would then need checking after the call.
 
+## 10. Question metadata with the relevant equations, and retrieval (RAG)
+
+**Today.** Algebra answers are checked by SymPy against the author's single reference expression, and wrong answers are matched against a fixed set of mistake kinds (sign, upside down, constant factor, square root, power, trig, swapped symbols, a term off). Anything else gets a general nudge. Nothing in a question says which physics relations it rests on.
+
+**With more time, I would have given every question metadata that includes the equations relevant to it**, written in LaTeX and checked with SymPy when the author saves:
+- **the relations the question rests on** (for a pendulum, T = 2π√(L/g); for the photoelectric effect, eV = hf − φ), so code can check that the author's key really follows from them, and can work out intermediate results a student might stop at;
+- **the likely wrong forms** (Earth's g in place of Planet X's, a missing 2π, L and g swapped inside the root), each with its own feedback, matched by the same SymPy comparison, so more wrong answers get a specific hint instead of the general nudge;
+- **the steps of a derivation**, so a multi-line answer could be checked line by line, each line equivalent to the one before.
+
+The LLM would draft this metadata at authoring time, never while a student waits. Code would then check every equation it proposes (it must parse, use the question's symbols and be consistent with the key) before the author sees it, as the current metadata already does.
+
+**And retrieval (RAG)**, as in section 6: the relevant equations and known mistakes for each simulation, from PhET's teacher guides and physics-misconception research, retrieved at Save and put into the same metadata call, so the equations and wrong forms come from sources rather than the model's memory.
+
+**Also on the algebra list:**
+- **An LLM step for mistakes code can't name.** Only after every SymPy check has failed, one call would explain the student's working, with the same guardrails as text grading (no copying the key, moderation, an injection screen on the LaTeX).
+- **More mistake kinds:** degrees vs radians inside a trig function, a unit conversion slip, and dimensional analysis with `sympy.physics.units` (an answer with the wrong units can't be right).
+- **Partial credit** for some mistakes (a sign error or a missing constant could earn half). Every mistake scores 0 today; each module's score is one line to change.
+- **Storing the parsed form.** The LaTeX of the key and of each answer is stored today; a canonical SymPy form next to it would let a teacher group identical wrong answers and spot the most common mistake per question.
+- **A hard time limit on SymPy,** by running the check in a separate process. Today size limits keep every expression small enough to check quickly.
+- **Other input formats** in front of the same checker: a visual math editor that writes LaTeX, plain typed math, or a photo of handwriting transcribed and confirmed by the student.
+
