@@ -1,10 +1,13 @@
 """llm.complete_json with the OpenAI client mocked: no real calls, no key needed."""
 
+import tempfile
+from pathlib import Path
 from types import SimpleNamespace
 from unittest import mock
 
 import httpx2 as httpx  # the HTTP library openai 3.x uses; only to build fake errors
 import openai
+from django.conf import settings
 from django.test import TestCase, override_settings
 
 from .llm import LLMError, complete_json, load_prompt
@@ -110,6 +113,16 @@ class CompleteJsonTests(TestCase):
         timeout = self.client_class.return_value.with_options.call_args.kwargs["timeout"]
         self.assertTrue(9 < timeout <= 10)
 
+    def test_a_stage_can_set_its_own_deadline(self):
+        stages = {**settings.LLM_STAGES, "grade_text": {**settings.LLM_STAGES["grade_text"], "deadline_s": 25}}
+        with override_settings(LLM_STAGES=stages):
+            self.call(reply())
+        timeout = self.client_class.return_value.with_options.call_args.kwargs["timeout"]
+        self.assertTrue(24 < timeout <= 25)
+
+    def test_metadata_stage_has_a_longer_deadline(self):
+        self.assertEqual(settings.LLM_STAGES["metadata_choice"]["deadline_s"], 25)
+
     def test_challenge_and_eval_run_are_set(self):
         challenge = Challenge.objects.create(title="C")
         run = EvalRun.objects.create(task="grade_text")
@@ -126,3 +139,14 @@ class CompleteJsonTests(TestCase):
 class LoadPromptTests(TestCase):
     def test_reads_a_file_under_challenges(self):
         self.assertTrue(load_prompt("fixtures/examples.json").lstrip().startswith("["))
+
+    def test_a_folder_joins_its_numbered_parts_in_order(self):
+        with tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parent) as folder:
+            for name, text in [("02_b.md", "Second.\n"), ("01_a.md", "First."), ("README.md", "Not sent."), ("notes.md", "No.")]:
+                (Path(folder) / name).write_text(text, encoding="utf-8")
+            self.assertEqual(load_prompt(Path(folder).name), "First.\n\nSecond.")
+
+
+class MetadataFlagTests(TestCase):
+    def test_metadata_on_save_is_off_under_manage_py_test(self):
+        self.assertFalse(settings.LLM_METADATA_ON_SAVE)

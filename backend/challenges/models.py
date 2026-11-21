@@ -82,6 +82,8 @@ class Question(models.Model):
     # Numeric only: wrong answers the author expects, [{"value": number, "feedback": hint}],
     # e.g. using g = 10 instead of 9.8. A student who gives one of these values sees its hint.
     wrong_answers = models.JSONField(default=list, blank=True)
+    # Made by the LLM on Save (challenges/metadata/); the author sees it, students never do. {} = none.
+    metadata = models.JSONField(default=dict, blank=True)
 
     class Meta:
         ordering = ["order", "id"]

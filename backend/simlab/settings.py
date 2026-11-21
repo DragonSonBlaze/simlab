@@ -1,4 +1,5 @@
 import os
+import sys
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -106,5 +107,17 @@ LLM_MODEL_SETTINGS = {  # reasoning models reject temperature
 LLM_STAGES = {
     "grade_text": {"model": "gpt-5.4-mini", "prompt": "prompts/grade_text_v1.md", "max_output_tokens": 2000},
     "judge_feedback": {"model": "gpt-5.5", "prompt": "evals/judges/feedback_v1.md", "max_output_tokens": 2000},
+    # A prompt folder: its NN_*.md files are joined in order (llm.load_prompt). 25 s because the
+    # model answers the question and writes text for every option, and the author is waiting, not a student.
+    "metadata_choice": {
+        "model": "gpt-5.4-mini",
+        "prompt": "prompts/metadata_choice_v1",
+        "max_output_tokens": 3000,
+        "deadline_s": 25,
+    },
 }
+# Question metadata is made by the LLM when the author saves (challenges/metadata/). LLM_METADATA_ON_SAVE=0
+# in the environment turns it off. Always off under `manage.py test`, so no test can reach OpenAI by accident.
+RUNNING_TESTS = sys.argv[1:2] == ["test"]
+LLM_METADATA_ON_SAVE = os.environ.get("LLM_METADATA_ON_SAVE", "1") == "1" and not RUNNING_TESTS
 LLM_PRICES_PER_1M = {}  # {"gpt-5.4-mini": {"input": …, "output": …}}: Max fills in, from OpenAI's pricing page

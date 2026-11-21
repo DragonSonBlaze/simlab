@@ -28,8 +28,16 @@ class Malformed(Exception):
 
 
 def load_prompt(relative_path):
-    """A prompt's text, from challenges/<relative_path>."""
-    return (CHALLENGES_DIR / relative_path).read_text(encoding="utf-8")
+    """A prompt's text, from challenges/<relative_path>.
+
+    A folder is a prompt split into parts: its files named NN_*.md are joined in filename order,
+    with a blank line between them. Anything else in the folder (its README.md) is never sent.
+    """
+    path = CHALLENGES_DIR / relative_path
+    if path.is_dir():
+        parts = sorted(p for p in path.glob("[0-9][0-9]_*.md") if p.is_file())
+        return "\n\n".join(p.read_text(encoding="utf-8").strip() for p in parts)
+    return path.read_text(encoding="utf-8")
 
 
 def complete_json(stage, instructions, payload, schema, *, validate=None, model=None, challenge=None, eval_run=None):
@@ -41,7 +49,8 @@ def complete_json(stage, instructions, payload, schema, *, validate=None, model=
 
     model = model or settings.LLM_STAGES[stage]["model"]
     client = OpenAI(max_retries=0)  # the SDK retries twice by default, which would break "at most 1 retry"
-    deadline = time.monotonic() + settings.LLM_DEADLINE_S
+    # A stage may set its own deadline (metadata on Save is slower); otherwise the shared one.
+    deadline = time.monotonic() + settings.LLM_STAGES[stage].get("deadline_s", settings.LLM_DEADLINE_S)
     request = {
         "model": model,
         "instructions": instructions,
