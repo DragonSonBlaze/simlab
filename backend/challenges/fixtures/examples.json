@@ -1,0 +1,464 @@
+[
+  {
+    "model": "challenges.simulation",
+    "pk": 1,
+    "fields": {
+      "kind": "phet",
+      "title": "Pendulum Lab: Energy",
+      "description": "A pendulum swings from a pivot above a protractor. A bar graph shows the kinetic, potential, thermal and total energy of pendulum 1 as it swings. Students drag the mass to a starting angle and release it.",
+      "embed_path": "/phet/pendulum-lab-energy.html",
+      "html": "",
+      "parameters": [
+        {
+          "name": "length",
+          "label": "Length 1",
+          "unit": "m",
+          "min": 0.1,
+          "max": 1,
+          "default": 0.7,
+          "control": "slider with arrow buttons"
+        },
+        {
+          "name": "mass",
+          "label": "Mass 1",
+          "unit": "kg",
+          "min": 0.1,
+          "max": 1.5,
+          "default": 1,
+          "control": "slider with arrow buttons"
+        },
+        {
+          "name": "gravity",
+          "label": "Gravity",
+          "unit": "m/s^2",
+          "default": 9.81,
+          "control": "preset menu (Earth, Moon, Jupiter, Planet X, Custom) and slider from None to Lots"
+        },
+        {
+          "name": "friction",
+          "label": "Friction",
+          "unit": "",
+          "default": "None",
+          "control": "slider from None to Lots, no numbers"
+        },
+        {
+          "name": "release_angle",
+          "label": "Release angle",
+          "unit": "deg",
+          "control": "drag the mass; read the angle on the protractor"
+        },
+        {
+          "name": "pendulum_count",
+          "label": "Number of pendulums",
+          "unit": "",
+          "min": 1,
+          "max": 2,
+          "default": 1,
+          "control": "buttons below the pendulum"
+        },
+        {
+          "name": "speed",
+          "label": "Play speed",
+          "unit": "",
+          "default": "Normal",
+          "control": "Normal or Slow"
+        }
+      ],
+      "readouts": [
+        {
+          "name": "energy_graph",
+          "label": "Energy graph (KE, PE, E_therm, E_total)",
+          "unit": "",
+          "note": "bars without numbers; zoom buttons change the scale"
+        },
+        {
+          "name": "angle",
+          "label": "Angle on the protractor",
+          "unit": "deg"
+        }
+      ],
+      "tools": [
+        {
+          "name": "ruler",
+          "label": "Ruler",
+          "reads": "length in cm"
+        },
+        {
+          "name": "stopwatch",
+          "label": "Stopwatch",
+          "reads": "time in s"
+        },
+        {
+          "name": "period_trace",
+          "label": "Period Trace",
+          "reads": "traces one full swing and shows the period in s"
+        }
+      ],
+      "physics_model": "Pendulum: point mass on a light rod of length L, released from angle theta. Potential energy is measured from the lowest point: PE = m g L (1 - cos theta). KE = 1/2 m v^2. Without friction KE + PE is constant; with friction mechanical energy turns into thermal energy and KE + PE + E_therm stays constant. Period for small angles T = 2 pi sqrt(L / g), independent of mass; it grows slightly at large angles because the simulation solves the full equation of motion. Gravity presets: Earth 9.81, Moon 1.62, Jupiter 24.79, Planet X 14.2 m/s^2. Planet X's value is not shown to students, which makes it a good 'measure g' problem.",
+      "created_at": "2026-11-20T09:00:00Z",
+      "updated_at": "2026-11-20T09:00:00Z"
+    }
+  },
+  {
+    "model": "challenges.simulation",
+    "pk": 2,
+    "fields": {
+      "kind": "phet",
+      "title": "Faraday's Electromagnetic Lab: Pickup Coil",
+      "description": "A bar magnet can be dragged near and through a pickup coil connected to a light bulb or a voltmeter. Moving electrons in the wire and the bulb's brightness show the induced current.",
+      "embed_path": "/phet/faradays-pickup-coil.html",
+      "html": "",
+      "parameters": [
+        {
+          "name": "magnet_strength",
+          "label": "Bar magnet strength",
+          "unit": "%",
+          "min": 0,
+          "max": 100,
+          "default": 75,
+          "control": "slider"
+        },
+        {
+          "name": "magnet_position",
+          "label": "Magnet position and motion",
+          "unit": "",
+          "control": "drag the magnet; speed and direction of the drag matter"
+        },
+        {
+          "name": "loops",
+          "label": "Loops",
+          "unit": "",
+          "default": 2,
+          "control": "arrow buttons (whole numbers)"
+        },
+        {
+          "name": "loop_area",
+          "label": "Loop area",
+          "unit": "%",
+          "min": 20,
+          "max": 100,
+          "default": 50,
+          "control": "slider"
+        },
+        {
+          "name": "indicator",
+          "label": "Indicator",
+          "unit": "",
+          "default": "light bulb",
+          "control": "light bulb or voltmeter"
+        }
+      ],
+      "readouts": [
+        {
+          "name": "bulb_brightness",
+          "label": "Bulb brightness",
+          "unit": "",
+          "note": "qualitative"
+        },
+        {
+          "name": "voltmeter",
+          "label": "Voltmeter needle",
+          "unit": "",
+          "note": "deflection left or right, no numeric scale"
+        },
+        {
+          "name": "electron_motion",
+          "label": "Electrons in the coil",
+          "unit": "",
+          "note": "speed and direction of flow"
+        }
+      ],
+      "tools": [
+        {
+          "name": "magnetic_field",
+          "label": "Magnetic Field (B) arrows",
+          "reads": "field direction and relative strength"
+        },
+        {
+          "name": "compass",
+          "label": "Compass",
+          "reads": "field direction"
+        },
+        {
+          "name": "field_meter",
+          "label": "Field Meter",
+          "reads": "B magnitude, components and angle at a point"
+        },
+        {
+          "name": "lock_to_axis",
+          "label": "Lock to Axis",
+          "reads": "keeps the magnet on the coil axis while dragging"
+        }
+      ],
+      "physics_model": "Faraday's law: emf = -N dPhi/dt with Phi = B A through each loop. The induced current is proportional to the emf. A stationary magnet gives no emf, however strong it is. Faster motion, more loops (N), larger loop area (A) and a stronger magnet all increase the emf; reversing the direction of motion reverses the current (the voltmeter swings the other way). The bulb lights for either current direction.",
+      "created_at": "2026-11-20T09:00:00Z",
+      "updated_at": "2026-11-20T09:00:00Z"
+    }
+  },
+  {
+    "model": "challenges.simulation",
+    "pk": 3,
+    "fields": {
+      "kind": "phet",
+      "title": "Photoelectric Effect: Experiment",
+      "description": "A light source shines on a metal target plate in a vacuum tube. A battery sets the voltage between the plates and an ammeter shows the current. Graphs can be opened on the right.",
+      "embed_path": "/phet/photoelectric-effect-experiment.html",
+      "html": "",
+      "parameters": [
+        {
+          "name": "intensity",
+          "label": "Intensity",
+          "unit": "%",
+          "min": 0,
+          "max": 100,
+          "default": 0,
+          "control": "slider with arrow buttons"
+        },
+        {
+          "name": "wavelength",
+          "label": "Wavelength",
+          "unit": "nm",
+          "min": 100,
+          "max": 1000,
+          "default": 400,
+          "control": "spectrum slider from UV to IR with arrow buttons"
+        },
+        {
+          "name": "target",
+          "label": "Target metal",
+          "unit": "",
+          "default": "Sodium",
+          "control": "menu: Sodium, Potassium, Calcium, Magnesium, Silver, Copper, Platinum, Mystery"
+        },
+        {
+          "name": "voltage",
+          "label": "Battery voltage",
+          "unit": "V",
+          "min": -8,
+          "max": 8,
+          "default": 0,
+          "control": "slider"
+        }
+      ],
+      "readouts": [
+        {
+          "name": "current",
+          "label": "Current",
+          "unit": "uA"
+        },
+        {
+          "name": "battery_voltage",
+          "label": "Battery voltage",
+          "unit": "V"
+        },
+        {
+          "name": "electrons",
+          "label": "Ejected electrons",
+          "unit": "",
+          "note": "Show Electrons and Highest Energy Only checkboxes"
+        }
+      ],
+      "tools": [
+        {
+          "name": "current_vs_intensity",
+          "label": "Current vs Intensity graph",
+          "reads": "current at each intensity"
+        },
+        {
+          "name": "ke_vs_frequency",
+          "label": "Electron Kinetic Energy vs Light Frequency graph",
+          "reads": "maximum electron energy at each frequency"
+        },
+        {
+          "name": "current_vs_voltage",
+          "label": "Current vs Voltage graph",
+          "reads": "current at each voltage; stopping voltage where it reaches zero"
+        }
+      ],
+      "physics_model": "Photon energy E = h f = 1240 / lambda(nm) eV. Electrons are ejected only when E is at least the work function phi; then KE_max = E - phi. Current is proportional to intensity above threshold and zero below it, at any intensity. A negative battery voltage slows the electrons; current stops at the stopping voltage V_s = KE_max / e. Work functions (eV): Sodium 2.46, Potassium 2.29, Calcium 2.87, Magnesium 3.66, Silver 4.26, Copper 4.73, Platinum 5.64, Mystery 3.63. The Mystery value is not shown to students.",
+      "created_at": "2026-11-20T09:00:00Z",
+      "updated_at": "2026-11-20T09:00:00Z"
+    }
+  },
+  {
+    "model": "challenges.simulation",
+    "pk": 4,
+    "fields": {
+      "kind": "phet",
+      "title": "Wave Interference: Interference",
+      "description": "Two sources make waves in water (or sound or light) that overlap and form an interference pattern of reinforcement and cancellation lines. A 1 cm scale bar is shown.",
+      "embed_path": "/phet/wave-interference-interference.html",
+      "html": "",
+      "parameters": [
+        {
+          "name": "frequency",
+          "label": "Frequency",
+          "unit": "",
+          "control": "slider from min to max, no numbers"
+        },
+        {
+          "name": "amplitude",
+          "label": "Amplitude",
+          "unit": "",
+          "control": "slider from 0 to max, no numbers"
+        },
+        {
+          "name": "separation",
+          "label": "Separation",
+          "unit": "cm",
+          "min": 1,
+          "max": 5,
+          "default": 3,
+          "control": "slider with arrow buttons"
+        },
+        {
+          "name": "wave_type",
+          "label": "Wave type",
+          "unit": "",
+          "default": "water",
+          "control": "water, sound or light buttons"
+        },
+        {
+          "name": "sources",
+          "label": "Sources on or off",
+          "unit": "",
+          "control": "green button on each source"
+        }
+      ],
+      "readouts": [
+        {
+          "name": "pattern",
+          "label": "Interference pattern",
+          "unit": "",
+          "note": "nodal (cancellation) lines and reinforcement lines"
+        },
+        {
+          "name": "graph",
+          "label": "Graph",
+          "unit": "",
+          "note": "wave displacement along a line, when Graph is ticked"
+        }
+      ],
+      "tools": [
+        {
+          "name": "tape_measure",
+          "label": "Tape measure",
+          "reads": "distance in cm"
+        },
+        {
+          "name": "stopwatch",
+          "label": "Stopwatch",
+          "reads": "time in s"
+        },
+        {
+          "name": "wave_meter",
+          "label": "Wave meter",
+          "reads": "displacement over time at up to two probe points"
+        }
+      ],
+      "physics_model": "Two coherent sources a distance d apart. At a point with path difference delta, waves reinforce when delta = n lambda and cancel when delta = (n + 1/2) lambda. Far from the sources the reinforcement directions satisfy d sin theta = n lambda. lambda = v / f: higher frequency gives a shorter wavelength and more nodal lines; larger separation also gives more lines. Amplitude changes how strong the pattern looks, not where the lines are.",
+      "created_at": "2026-11-20T09:00:00Z",
+      "updated_at": "2026-11-20T09:00:00Z"
+    }
+  },
+  {
+    "model": "challenges.simulation",
+    "pk": 5,
+    "fields": {
+      "kind": "phet",
+      "title": "Charges and Fields",
+      "description": "Drag +1 nC and -1 nC point charges onto the field area and see the electric field and voltage they create. Sensors, a voltmeter and a tape measure take measurements anywhere.",
+      "embed_path": "/phet/charges-and-fields.html",
+      "html": "",
+      "parameters": [
+        {
+          "name": "charges",
+          "label": "Charges",
+          "unit": "nC",
+          "control": "drag any number of +1 nC and -1 nC charges and move them"
+        },
+        {
+          "name": "display",
+          "label": "Display options",
+          "unit": "",
+          "control": "checkboxes: Electric Field, Direction only, Voltage, Values, Grid"
+        }
+      ],
+      "readouts": [
+        {
+          "name": "field_arrows",
+          "label": "Electric field arrows",
+          "unit": ""
+        },
+        {
+          "name": "voltage_map",
+          "label": "Voltage colour map",
+          "unit": ""
+        },
+        {
+          "name": "grid",
+          "label": "Grid",
+          "unit": "m",
+          "note": "with Values on, distances can be read"
+        }
+      ],
+      "tools": [
+        {
+          "name": "sensor",
+          "label": "E-field sensor",
+          "reads": "field magnitude in V/m and direction at a point"
+        },
+        {
+          "name": "voltmeter",
+          "label": "Voltmeter",
+          "reads": "voltage in V at a point; its pencil draws an equipotential line"
+        },
+        {
+          "name": "tape_measure",
+          "label": "Tape measure",
+          "reads": "distance"
+        }
+      ],
+      "physics_model": "Point charges: E = k q / r^2, directed away from positive and toward negative charge; V = k q / r with k = 8.99e9 N m^2 / C^2. Fields add as vectors and voltages add as numbers (superposition). For 1 nC at 1 m: E = 8.99 V/m and V = 8.99 V. Field lines are perpendicular to equipotential lines.",
+      "created_at": "2026-11-20T09:00:00Z",
+      "updated_at": "2026-11-20T09:00:00Z"
+    }
+  },
+  {
+    "model": "challenges.challenge",
+    "pk": 1,
+    "fields": {
+      "title": "Challenge title",
+      "simulation": 1,
+      "source_pdf": "",
+      "source_text": "",
+      "status": "ready",
+      "error": "",
+      "statement": "Problem statement: the scenario the student works on with the simulation.",
+      "learning_goals": [
+        "Learning goal",
+        "Learning goal"
+      ],
+      "created_at": "2026-11-20T10:00:00Z",
+      "updated_at": "2026-11-20T10:00:00Z"
+    }
+  },
+  {
+    "model": "challenges.question",
+    "pk": 1,
+    "fields": {
+      "challenge": 1,
+      "order": 1,
+      "kind": "",
+      "prompt": "Question: what the student is asked.",
+      "setup_instructions": "Set-up steps: how the student sets up the simulation for this question.",
+      "sim_setup": {},
+      "answer_type": "",
+      "choices": [],
+      "answer": null,
+      "tolerance": null,
+      "unit": "",
+      "rubric": ""
+    }
+  }
+]

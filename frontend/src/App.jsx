@@ -1,0 +1,45 @@
+import { AppBar, Box, Button, Container, Toolbar, Typography } from "@mui/material";
+import AddCircleOutlineIcon from "@mui/icons-material/AddCircleOutline";
+import AssessmentOutlinedIcon from "@mui/icons-material/AssessmentOutlined";
+import ScienceOutlinedIcon from "@mui/icons-material/ScienceOutlined";
+import { Link as RouterLink, Route, Routes } from "react-router-dom";
+import ChallengeList from "./pages/ChallengeList";
+import ChallengePage from "./pages/ChallengePage";
+import SimulationLibrary from "./pages/SimulationLibrary";
+import SimulationDetail from "./pages/SimulationDetail";
+
+export default function App() {
+  return (
+    <Box>
+      <AppBar position="static">
+        <Toolbar>
+          <Typography
+            variant="h6"
+            component={RouterLink}
+            to="/"
+            sx={{ color: "inherit", textDecoration: "none", flexGrow: 1 }}
+          >
+            SimLab
+          </Typography>
+          <Button color="inherit" component={RouterLink} to="/simulations" startIcon={<ScienceOutlinedIcon />}>
+            Simulations
+          </Button>
+          <Button color="inherit" component={RouterLink} to="/evaluation" startIcon={<AssessmentOutlinedIcon />}>
+            Evaluation
+          </Button>
+          <Button color="inherit" component={RouterLink} to="/add" startIcon={<AddCircleOutlineIcon />}>
+            Add challenge
+          </Button>
+        </Toolbar>
+      </AppBar>
+      <Container maxWidth="xl" sx={{ py: 3 }}>
+        <Routes>
+          <Route path="/" element={<ChallengeList />} />
+          <Route path="/challenges/:id" element={<ChallengePage />} />
+          <Route path="/simulations" element={<SimulationLibrary />} />
+          <Route path="/simulations/:id" element={<SimulationDetail />} />
+        </Routes>
+      </Container>
+    </Box>
+  );
+}

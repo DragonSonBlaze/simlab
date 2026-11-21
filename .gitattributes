@@ -1,0 +1,4 @@
+* text=auto eol=lf
+*.pdf binary
+*.png binary
+frontend/public/phet/*.html -text
