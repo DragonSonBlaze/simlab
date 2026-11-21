@@ -2,6 +2,8 @@
 
 SimLab is a platform for simulation-based physics problems. A student solves a challenge next to a live simulation: they set up the scenario each question describes, experiment, measure, and submit answers.
 
+New to simulation-based learning? Browse the PhET simulations at [phet.colorado.edu/en/simulations](https://phet.colorado.edu/en/simulations) and try a few. Students learn physics by changing what they control and watching what happens. The simulations in this project come from PhET.
+
 The student side is built. **Your task has three levels: a framework to add simulation-based problems, AI that generates more problems from simulations, and, as a stretch, AI that generates the simulations. Every level includes grading students' answers.** Details are in [Your task](#your-task).
 
 | Folder | Stack | Runs at |
