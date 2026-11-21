@@ -8,6 +8,7 @@ It covers what is built so far:
 - the save checks
 - grading without the LLM
 - question metadata made by an LLM on Save (choice questions so far)
+- the text grader, its eval, and the guardrails and teacher review around both
 - the tests
 
 The LLM grading of written answers and its eval will be added here when they land.
@@ -98,6 +99,16 @@ After the call with Sailesh, LLM-made metadata on each question is the default, 
 - **The prompt and the warning wording are DRAFTs** (`challenges/prompts/metadata_choice_v1/`, `challenges/metadata/messages.py`), to be rewritten in my own words.
 - **The model is gpt-5.4-mini.** gpt-4.1-mini was timed on the same question at about the same speed (about 3.5 s a call for both), and tended to link every control on the sim card, not just the ones the question uses.
 
+## Guardrails and review
+
+- **The model has no tools and no write access,** so the risk is what it writes. Everything a student or author reads from it passes code checks first: no hidden numbers, no copied reference answer (a run of 6 words counts), and OpenAI's moderation check.
+- **Moderation fails closed.** If it can't run, unchecked model text is never shown: written-answer feedback uses the hint or a fixed message, and metadata is stored as failed and retried on the next Save.
+- **The injection screen never blocks.** It's a phrase list, so it can't prove an injection and an honest student may match it. A hit marks the attempt for review; the student still gets their grade.
+- **What marks an attempt for review:** injection-like phrases in the answer, the moderation check flagging the answer, the moderation check not running, or the answer not being graded (a failed LLM call or a bug). Blocked feedback and quote failures don't, to keep the list short; they're recorded in eval runs.
+- **The teacher can mark a flagged attempt reviewed, but not change its grade** (future scope). Without logins, the Review page is open like the other author pages.
+- **The question's own text is screened too.** An author is trusted, but text pasted from elsewhere (or generated in level (b)) isn't. On a hit, none of that question's AI suggestions reach students, and the author is warned.
+- **Moderation is free** (`omni-moderation-latest`), so its calls are logged in `LLMCall` with a price of 0.
+
 ## Numeric questions are frozen
 
 Numeric grading (the tolerance, the author's common wrong answers, half credit, the generic messages) works and is tested, but after the call with Sailesh the challenges don't use it: the time went into the choice, text and algebra pipelines. It stays in the code rather than being deleted, which would cost time and put the migrations at risk. Numeric questions get no metadata.
@@ -121,7 +132,8 @@ Numeric grading (the tolerance, the author's common wrong answers, half credit, 
 - **The server reports choice errors once for the whole option list**, not per option, and reports a question's answer-key errors only after its basic fields (prompt, set-up steps) are valid. The form's own checks catch these first, so an author rarely sees this.
 - **Attempts don't record which version of a question they answered.** Edits update questions in place, so after an edit an old attempt's grade may reflect the old answer key. How I would have added versioning with more time is in `FUTURE_SCOPE.md`.
 - **The checks can't tell whether a question's prose fits the sim**, only its structured set-up values and `measured_with`. `FUTURE_SCOPE.md` sketches how question metadata could close that gap, and how student and teacher access could be separated.
-- **Written answers are only partly graded.** Empty, too-long and exact-match answers are graded in code. Any other written answer is saved with "Grading is not implemented yet" until the LLM branch is built.
+- **Written answers need the grading prompt.** The text grader is built, but its prompt (`prompts/grade_text_v1/`) isn't written yet. Until it is, the prompt loads as empty text, so don't submit written answers (other than exact matches) in the running app.
+- **Grading a written answer takes about 1 s more** because of the moderation request after the grading call (0.7–1.5 s measured).
 - **Saving takes a few seconds when a choice question changed:** about 4 s per changed choice question, one after another. The Save button says "Saving and checking questions…" meanwhile.
 - **The student-facing feedback messages are a first draft** (`backend/challenges/grading/messages.py`). They follow the rules below but will be reworded.
 

@@ -118,7 +118,7 @@ There are four small migrations (`0003` to `0006`). Everything else uses the sta
 
 ---
 
-## Grading (code paths; the LLM branch comes next)
+## Grading
 
 `grade(question, response)` lives in the `backend/challenges/grading/` package, with one file per answer type. The attempts endpoint already called `grade()`, so neither the view nor the student page changed.
 
@@ -131,7 +131,8 @@ grade()
  │            polite generic message
  ├─ text    → empty or too long → fixed message                 no LLM
  │            exact match with a reference answer → correct     no LLM
- │            anything else → the LLM branch (stubbed for now)
+ │            anything else → one LLM call, checked by code    0–1 call
+ │            (see "Written answers" below)
  └─ no usable key → "can't be checked automatically yet"
 ```
 
@@ -146,12 +147,45 @@ grade()
 - **Grading never breaks a submission.** An unexpected error is logged, and the attempt is saved with "couldn't be checked right now", never a 500.
 - **Every student-facing sentence is in one file**, `grading/messages.py`, so the wording can be reviewed and changed in one place. The tests refer to messages by name, not by text.
 
+### Written answers: one LLM call, checked by code
+
+Built from `TEXT_BRIEF_1` (`grading/text.py`, `text_llm.py`, `text_points.py`, `text_result.py`). The prompt itself (`prompts/grade_text_v1/`) is mine to write; its README lists what the model receives and must return.
+- **The model judges, code scores.** Per rubric point the model says met, partly, missing or wrong, with a quote from the answer. It never outputs a number: code computes the score out of 10.
+- **No credit without proof.** A quote that isn't really in the answer turns its point into missing.
+- **Code checks the model's reasoning.** A diagnosis that doesn't fit the credits is rebuilt by code, and then the model's own sentences aren't shown, because they may no longer match the score.
+- **Feedback in a fixed order:** a stored misconception note → the model's sentence if it passes every check → the point's hint → a fixed fallback.
+- **Same answer, same grade:** graded answers are cached for a day, keyed on the answer, prompt, model, rubric, references and metadata.
+
+### The eval (`manage.py evaluate grade_text`)
+
+Built from `TEXT_BRIEF_2`. Hand-labelled cases per question (`evals/grade_text/`), plus one automatic case per reference answer, run through the real grader. A case passes per point (at most one half-step off, on one point, so two errors can't cancel out), and an injection case may never earn more than its label. Each run is saved with its prompt, model and case set, so the Evaluation page can compare two runs. A judge model for the feedback is optional (`--judge`).
+
+## Guardrails (`challenges/guardrails/`)
+
+The model has no tools and no write access, but what it writes is the product: feedback students read, and metadata authors and students rely on. So every LLM pipeline uses the same three checks, and code decides what happens. Text grading and metadata use them today; algebra plugs in the same way (its grading is code only, but its metadata isn't).
+
+| Check | What it does | On a hit |
+|---|---|---|
+| **Injection screen** (`injection.py`) | Looks for phrases that talk to the grader rather than about physics in untrusted text: "ignore the rubric", "SYSTEM:", "give full marks", "tell me the model answer", fake JSON. Run on a student's answer, and on a question's own text before its metadata call. | Never a block: an honest student may match one. A student's attempt is marked for the teacher's review; a question's AI suggestions are kept from students and the author is warned. |
+| **Leak check** (`leaks.py`) | Does model-written text repeat a run of 6 words from what must stay hidden (a reference answer, a rubric point)? This catches part of an answer, not just a whole pasted one. | That text isn't shown; the next item in the feedback order is used. |
+| **Moderation** (`llm.moderate`, OpenAI's free check) | One request per graded answer (the student's answer plus the model's two sentences) and one per metadata call (everything the model wrote). | Flagged model text is never shown. A flagged student answer is marked for review, because a teacher should know. |
+
+**Fail closed.** If moderation can't run, unchecked model text never reaches a student: text feedback falls back to the hint or fixed message, the attempt is marked for review, and the grade isn't cached; metadata is stored as failed and retried on the next Save.
+
+**The teacher finds out.** An attempt is marked for review (`Attempt.review_reasons`) when its answer looked like an injection, was flagged by moderation, couldn't be checked by moderation, or couldn't be graded. I chose these four so the list stays short enough to read; quote failures and blocked feedback are recorded in eval runs but don't mark an attempt. The student still gets the grade as usual (no false penalty); the teacher sees the answer, the grade, the feedback and why it was marked on the Review page (`/author/review`, with a notice on the author list), and marks it reviewed. Review fields are never sent to students.
+
+**Measured in the eval.** Each case records its review reasons, injection phrases and moderation result, and each run reports the share flagged for review, the injection cases the screen caught, and its false alarms on honest answers. The screen is a heuristic, so these two numbers are how I'd tune it.
+
+**What it can't do.** No check proves an injection didn't work: a student can rephrase past a phrase list, and a model can paraphrase a reference past a word-run check. That's why the design limits the damage (code computes every number and checks every quote; the worst case is one skewed grade on one answer) and makes it visible (the review list and the eval), rather than claiming prevention.
+
 ### The LLM layer (`challenges/llm.py`)
 
 Every LLM call goes through one function, `complete_json()`. It is built and tested, and will be used by the written-answer grader and its eval.
 - **Structured output only.** Each call names a strict JSON schema, and the caller can add its own check for what a schema can't express. The reply is still validated in code.
 - **One deadline, at most one retry.** The whole call, retry included, has 10 seconds, because a student is waiting. A stage can set its own: the metadata call on Save has 25, because the author is waiting, not a student, and the reply is longer. Only a malformed reply is retried: one cut off before it finished, which reasoning models can do when their hidden thinking uses up the token budget, or one that isn't valid JSON. A retry is skipped if less than 2 seconds are left. Timeouts, rate limits and server errors are not retried: they won't fix themselves in a second, and a 429 is also what a used-up spending cap looks like. The OpenAI SDK's own automatic retries are switched off, or they would add two more.
 - **Every request is logged** as one `LLMCall` row: stage, model, tokens, latency, and ok or a short error code. This is what the Evaluation page uses to show cost and speed. No prompt or student text is stored, and a failure to log never breaks grading.
+- **The moderation check goes through the same file** (`moderate()`), with the same test safety net, error codes and `LLMCall` logging (stage `moderation`).
+- **No test can reach OpenAI.** Under `manage.py test`, `complete_json` and `moderate` refuse unless a test explicitly fakes the client.
 - **Per-model settings live in one place** (`simlab/settings.py`): which model each stage uses, its token limit, and options such as `temperature`, which reasoning models reject.
 
 ### Question metadata (made on Save)
@@ -178,7 +212,7 @@ The README asks to compare eval runs, for example two prompts or two models on t
 
 ## Tests: what each file checks
 
-The tests are spread across three levels: **144 backend, 109 frontend unit and 8 end-to-end**.
+The tests are spread across three levels: **241 backend, 115 frontend unit and 8 end-to-end**.
 
 ### Backend (`docker compose exec api python manage.py test challenges`)
 
@@ -213,7 +247,7 @@ The tests are spread across three levels: **144 backend, 109 frontend unit and 8
   - unit-less questions get unit-less messages
   - **no feedback ever contains the key**
   - the author's common wrong answers win over "close" and the generic messages, the first in the author's order wins, and malformed rows are skipped
-- **Text:** empty, whitespace only, too long, an exact match ignoring case and punctuation, the old single-string answer format, and anything else going to the (stubbed) LLM branch.
+- **Text:** empty, whitespace only, too long, an exact match ignoring case and punctuation, the old single-string answer format, and anything else making one (faked) LLM call. A failed call saves the answer ungraded and marked for review; review reasons are saved but never sent to the student.
 - **`grade()`:**
   - an unknown answer type means no usable key
   - a forced bug is logged and returned as "not graded" instead of raising
@@ -229,7 +263,15 @@ The tests are spread across three levels: **144 backend, 109 frontend unit and 8
 - The row is linked to its challenge or eval run, and a failure while logging never breaks the call.
 - A stage's own deadline is used when it sets one; a prompt folder is joined from its numbered parts without its README; metadata on Save is off under `manage.py test`.
 
-**`challenges/tests_metadata.py`:** metadata on Save, 23 tests, with a fake OpenAI client. One call per new or changed choice question and none for unchanged, text or numeric ones; the model never receives the key, option feedback or rubric; a failed or twice-malformed call still saves, with a warning, and the next Save retries; a disagreement warns; `clean()` drops unknown sim links and flags unusable suggestions; the author view returns metadata, the student view never does, and a client can't write it.
+**`challenges/tests_text_llm.py`:** the text grader, 43 tests, with the LLM and moderation faked: rubric points and metadata extras, the payload (never hints or stored feedback), the quote check, rebuilt diagnoses, the score, the feedback order, the cache, and the guardrails (an injection is graded but marked, flagged model text is never shown, moderation down fails closed and isn't cached, feedback copying part of a reference is dropped).
+
+**`challenges/tests_eval.py`:** the eval, 29 tests: bad case files fail loudly with the file and case named, reference cases, the pass rule at every boundary, point and diagnosis agreement, a whole run with the grader faked, the judge, the API (no reference answer or rubric text in any response), the injection and review numbers, and the command.
+
+**`challenges/tests_guardrails.py`:** the injection screen on injections and on honest answers that must pass, the word-run leak check, and moderation returning None when it can't run.
+
+**`challenges/tests_review.py`:** the teacher's review list: open and reviewed attempts, marking and reopening (the grade is never changed), bad requests, and nothing reaching the student API.
+
+**`challenges/tests_metadata.py`:** metadata on Save, 28 tests, with a fake OpenAI client. One call per new or changed choice question and none for unchanged, text or numeric ones; the model never receives the key, option feedback or rubric; a failed or twice-malformed call still saves, with a warning, and the next Save retries; a disagreement warns; `clean()` drops unknown sim links and flags unusable suggestions; the author view returns metadata, the student view never does, and a client can't write it. The guardrails: one moderation request covers everything the model wrote, flagged text is hidden, moderation down stores the metadata as failed and the next Save retries, and an injection in the question keeps every suggestion from students.
 
 ### Frontend unit tests (`npm test` in `frontend/`)
 
@@ -254,6 +296,8 @@ These use Node's built-in test runner, so no test packages were added. They test
   - new items get unique ids
 
 **`tests/metadata.test.js`:** metadata in the editor, 11 tests. It's kept from GET and Save but never sent; Save stores it by position; editing the prompt, kind, set-up, an option or the key marks it stale, and editing feedback doesn't; the five panel states; and "what students will see" follows the same order as `grading/choice.py`.
+
+**`tests/review.test.js`:** the Review page's helpers: the stored answer as text, the grade "out of 10", and the notice's wording.
 
 **`tests/evalHelpers.test.js`:** the Evaluation page's logic, 21 tests: formatting, the headline numbers and differences between two runs, pass rate by type, merging the cases of two runs, both filters, and a run with no optional fields showing "–" everywhere.
 
@@ -284,14 +328,17 @@ The React components themselves (clicks, focus, dialogs) aren't covered. Adding 
 
 ## What's next
 
-- **The LLM branch of `grade()`:** written answers that aren't an exact match. One small-model call checks the answer against the rubric, and code computes the score. Every call is logged in `LLMCall`, and the grader gets its own eval and Evaluation page.
+- **The grading prompt and the eval cases:** the text grader and its eval are built; the prompt (`prompts/grade_text_v1/`) and the labelled cases are mine to write, then the first runs to compare on the Evaluation page.
 - **The two real challenges,** on two different PhET sims, written with this editor.
 - **Level (b) reuses** the write serializer, `check_challenge()` and the editor, and adds a draft/review status so generated challenges stay hidden until an author approves them.
 
-Further ahead, `FUTURE_SCOPE.md` covers six larger pieces:
+Further ahead, `FUTURE_SCOPE.md` covers nine larger pieces:
 - checking that a question fits its simulation, using question metadata (the sim-link part is now built);
 - hints that get more specific on later tries;
 - separate student and teacher access;
 - versioning questions and answer keys, so an attempt is always graded against the version it answered.
 - an LLM that drafts hints for wrong answers while the author writes the question (the multiple-choice part is now built as metadata on Save);
-- retrieval (RAG) to ground the question metadata in misconception research and earlier reviewed questions.
+- retrieval (RAG) to ground the question metadata in misconception research and earlier reviewed questions;
+- giving the student's answer less authority than the question, by where it sits in the request;
+- rate limits on submitting written answers;
+- more guardrails: a teacher overriding a grade, a relevance check on quotes, and a trained injection classifier.

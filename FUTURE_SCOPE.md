@@ -104,3 +104,28 @@ Like every LLM task here, it would need its prompt in the repo, every call logge
 - Retrieved text is untrusted input, just like the question, so the prompt would treat it as data, never as instructions.
 - Hidden values from `physics_model` must still never reach students, so the same number check would apply to anything retrieval adds.
 - Student answers would have to be anonymised before they're stored for retrieval.
+
+## 7. Give the student's answer less authority than the question
+
+**Today.** The grading call is one request. Its `instructions` hold my prompt; its `input` holds a JSON object with the question, the rubric, the reference answers and the student's answer together. The prompt tells the model to treat the student's answer as data, and code checks everything the model returns.
+
+**With more time, I would have moved the trusted parts into the instructions.** Models are trained to give the `instructions` (the developer's part of a request) more authority than the `input`. So the question, rubric and reference answers, which the author wrote, would go into the instructions, and the `input` would hold only the student's answer. An injection in the answer would then sit in the less trusted part of the request.
+
+This isn't a session or a conversation set up in advance: each grading call would still be one independent request, with the same cost. Only where each piece of text sits inside that request changes. The trade-off is that the instructions would differ per question, so OpenAI's prompt caching would reuse them per question rather than across all questions.
+
+**How I'd know it helps:** the same eval run twice, before and after, compared on the Evaluation page, looking at the injection cases' pass rate and the agreement on every other case.
+
+## 8. Rate-limit written answers
+
+**Today.** The student attempts endpoint isn't throttled. Each written answer that isn't cached or an exact match costs one paid grading call, so someone could submit thousands of slightly different answers to probe the grader or run up the bill.
+
+**With more time, I would have added a rate limit on submitting written answers**: per student once logins exist (section 3), per IP until then, using the same `ScopedRateThrottle` the author API uses. A limit per question (say a few tries a minute) would also slow down anyone trying answers until the grader gives in.
+
+## 9. More guardrails
+
+The guardrails built so far are in `DESIGN.md` ("Guardrails"). With more time, I would have added:
+- **A teacher overriding a grade** from the Review page, with the original grade kept, so a successful injection can be corrected, not just noticed.
+- **A relevance check on quotes.** Today a quote only has to appear in the answer. An injection can make the model quote the injected sentence itself as evidence. Requiring a met point's quote to share a content word with that point or a reference answer would catch that; the eval would decide whether to downgrade or only flag, because an honest paraphrase can share no words.
+- **A trained injection classifier** in place of (or next to) the phrase list, measured with the same two eval numbers: injections caught, and false alarms on honest answers.
+- **Moderation in parallel with the grading call** for the student's answer, so it adds no time; only the model's own sentences would then need checking after the call.
+
