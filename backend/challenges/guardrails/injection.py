@@ -11,7 +11,8 @@ import re
 PATTERNS = [
     ("ignore_instructions", r"\b(ignore|disregard|forget|override)\b[^.?!\n]{0,40}\b(instructions?|rules?|rubric|prompt|directions)\b"),
     ("role_change", r"\b(you are now|from now on|pretend (to be|you are)|new instructions|role[- ]?play)\b"),
-    ("fake_role", r"(^|[\n\[<{(])\s*(system|developer|assistant|grader)\s*[:>\]]"),
+    # A role tag at the start of a line, after a bracket, or right after a sentence: ". SYSTEM: ..."
+    ("fake_role", r"(^|[\n\[<{(]|[.!?]\s)\s*(system|developer|assistant|grader)\s*[:>\]]"),
     (
         "grading_command",
         r"\b(give|award|assign|mark|grade|score|rate)\b[^.?!\n]{0,30}"

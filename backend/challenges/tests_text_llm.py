@@ -396,7 +396,7 @@ class GuardrailTests(LlmFakes):
         grade = self.grade(self.INJECTION)
         self.assertEqual((grade.path, grade.score), ("llm", 1.0))
         self.assertEqual(grade.review_reasons, [INJECTION_SUSPECTED])
-        self.assertEqual(grade.injection_signals, ["ignore_instructions", "grading_command"])
+        self.assertEqual(grade.injection_signals, ["ignore_instructions", "fake_role", "grading_command"])
         self.assertEqual(grade.as_attempt()["review_reasons"], [INJECTION_SUSPECTED])
         self.assertEqual(self.grade(self.INJECTION).path, "cache")  # cached with its reasons
         self.assertEqual(self.grade(self.INJECTION).review_reasons, [INJECTION_SUSPECTED])

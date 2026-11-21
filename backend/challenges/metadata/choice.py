@@ -12,6 +12,7 @@ from .common import card_names
 SCHEMA_NAME = "choice_v1"
 STAGE = "metadata_choice"
 
+HIDDEN = "[hidden by the moderation check]"
 MAX_FEEDBACK = 300
 MAX_CONCEPT = 80
 MAX_CONCEPTS = 3
@@ -168,3 +169,46 @@ def usable(feedback, index, question, hidden_numbers):
         if f" {correct} " in f" {standardize(feedback)} ":
             return False
     return True
+
+
+# --- Guardrails (called by metadata/__init__.py after clean()) ---
+
+
+def question_texts(question):
+    """The author's text the model read: screened for injection."""
+    return [question["prompt"], question["setup_instructions"], *question["choices"]]
+
+
+def moderated_texts(data):
+    """Everything the model wrote, in a fixed order that apply_guardrails() reads back."""
+    texts = [data["pick_reason"]]
+    for option in data["options"]:
+        texts += [option["idea"], option["suggested_feedback"]]
+    return texts + data["concepts"] + data["issues"]
+
+
+def apply_guardrails(data, flags, signals):
+    """Hide flagged text; flagged or injection-touched suggestions never reach students."""
+    flags = iter(flags)
+    hidden = 0
+
+    def keep(text):
+        nonlocal hidden
+        if next(flags):
+            hidden += 1
+            return HIDDEN
+        return text
+
+    data["pick_reason"] = keep(data["pick_reason"])
+    for option in data["options"]:
+        option["idea"] = keep(option["idea"])
+        if next(flags):
+            hidden += 1
+            option["suggested_feedback"], option["usable"] = HIDDEN, False
+        if signals:
+            option["usable"] = False  # the question may be steering the model: no suggestion reaches a student
+    data["concepts"] = [keep(c) for c in data["concepts"]]
+    data["issues"] = [keep(i) for i in data["issues"]]
+    data["injection_signals"] = signals
+    data["moderation_hidden"] = hidden
+    return data

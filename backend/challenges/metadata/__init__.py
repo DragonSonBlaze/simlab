@@ -3,12 +3,21 @@
 One call per question whose content changed, and only for answer types with a generator. The calls
 run BEFORE the database transaction (a call takes seconds). Save never fails because of them: a failed
 call stores status "failed" plus a warning, grading uses the plain path, and the next Save tries again.
+
+Guardrails (challenges/guardrails/), the same ones the text grader uses:
+- the question's own text is screened for injection (an author is trusted, but text pasted from
+  elsewhere, or generated in level (b), isn't): on a hit, no AI suggestion reaches students
+- everything the model wrote goes through one moderation request: flagged text is hidden from the
+  author and never shown to students
+- if moderation can't run, the metadata is stored as failed (fail closed), and the next Save retries
 """
 
 import logging
 
 from django.conf import settings
 
+from ..guardrails import moderation_flags
+from ..guardrails.injection import screen
 from ..llm import LLMError, complete_json, load_prompt
 from . import choice, messages
 from .common import source_hash, stored
@@ -58,7 +67,12 @@ def generate(generator, stage, digest, question, simulation, challenge):
             validate=generator.validator(question),
             challenge=challenge,
         )
-        return stored("ok", *args, data=generator.clean(result, question, simulation))
+        data = generator.clean(result, question, simulation)
+        flags = moderation_flags(generator.moderated_texts(data), challenge=challenge)
+        if flags is None:
+            return stored("failed", *args, error="moderation_unavailable")  # fail closed; retried on the next Save
+        signals = screen("\n".join(generator.question_texts(question)))
+        return stored("ok", *args, data=generator.apply_guardrails(data, flags, signals))
     except LLMError as error:
         return stored("failed", *args, error=str(error))
     except Exception:
@@ -79,6 +93,10 @@ def warnings_for(index, question, result):
         found.append(warning(index, "answer", messages.KEY_DISAGREES.format(number=pick + 1, text=text)))
     for issue in data.get("issues") or []:
         found.append(warning(index, "prompt", messages.ISSUE.format(issue=issue)))
+    if data.get("injection_signals"):
+        found.append(warning(index, "prompt", messages.INJECTION_IN_QUESTION.format(signals=", ".join(data["injection_signals"]))))
+    if data.get("moderation_hidden"):
+        found.append(warning(index, "prompt", messages.MODERATION_HIDDEN))
     return found
 
 
