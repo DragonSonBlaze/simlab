@@ -115,8 +115,8 @@ The LLM grading of written answers and its eval will be added here when they lan
   - **Correct:** within the tolerance. The edge itself counts, with a tiny allowance for floating-point error.
   - **The author's common wrong answers:** next, in the author's order. The first one within the tolerance gives its hint.
   - **Close:** within twice the tolerance, for half credit.
-  - **Known mistakes:** otherwise, the answer is checked against common mistakes in a fixed order: wrong sign, ×10 (forgot to divide by the swings timed), ×100 or ×1000 (wrong unit), ×2 (half versus full cycle), ×2π (cycles versus radians), and degrees versus radians. The first one that fits gives a targeted hint.
-  - **Wrong:** anything else gets a general "check the set-up and measure again".
+  - **Wrong:** anything else gets one of five polite generic messages, such as "Not quite. Please check the values you set in the simulation and try again." The message is chosen from the answer, so resubmitting the same value gives the same message.
+- **Hints are a property of the question.** Specific feedback only comes from what the author wrote. No automatic guessing at slips, and no LLM writing feedback for choice or numeric answers.
 - **Feedback never reveals the key or the tolerance, and never says "too high" or "too low".** Students can resubmit freely, so a direction would let them home in on the answer without using the sim.
 - **Written answers are compared after standardising both sides:** lowercase; apostrophes removed, so "doesn't" equals "doesnt"; other punctuation turned into spaces; spaces collapsed. Only an exact match counts. There's no fuzzy matching, because "mass cancels" and "mass doesn't cancel" look almost the same.
 - **A written answer over 1,500 characters is sent back** to be shortened rather than graded.

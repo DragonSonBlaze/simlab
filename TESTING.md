@@ -4,7 +4,7 @@ Three levels of tests cover the author pages and the author API. Run the command
 
 | Level | Where | Count | Needs the apps running? | Leaves data behind? |
 |---|---|---|---|---|
-| Backend unit tests | `backend/challenges/tests*.py` | 100 | the `api` container | no (Django uses a throwaway test database) |
+| Backend unit tests | `backend/challenges/tests*.py` | 113 | the `api` container | no (Django uses a throwaway test database) |
 | Frontend unit tests | `frontend/tests/*.test.js` | 77 | the `web` container, or Node on the host | no (pure functions only) |
 | End-to-end test | `frontend/tests/e2e/author-flow.e2e.js` | 8 steps | the backend | no (deletes its own challenge, even when a step fails) |
 
@@ -21,7 +21,8 @@ docker compose exec api python manage.py test challenges
 | `tests.py` | the starter's 11 tests for the student API |
 | `tests_author.py` | the author API: create, validation errors (400), update in place keeping student attempts, ownership of question ids, `status` can't be set by the client, the author view has the answer keys and the student view has none, delete with cascade, list counts, and every save warning |
 | `tests_cleanup.py` | the `cleanup_test_data` command: dry run, `[e2e]`-only by default, `--all-authored` keeps the seeded examples |
-| `tests_grading.py` | `grade()` without the LLM: text standardising, choice (the author's feedback and fallbacks, invalid responses), numeric (the tolerance edge, half credit within 2× the tolerance, one test per known mistake, invalid input, no answer key), text (empty, too long, exact match), feedback never containing the key, unexpected errors becoming "not graded", and the attempts endpoint saving the grade |
+| `tests_llm.py` | the LLM layer with a fake OpenAI client: one retry only on a malformed reply, no retry on timeouts, rate limits or HTTP errors, the 10 s deadline, one logged `LLMCall` row per request |
+| `tests_grading.py` | `grade()` without the LLM: text standardising, choice (the author's feedback and fallbacks, invalid responses), numeric (the tolerance edge, the author's common wrong answers first, half credit within 2× the tolerance, the five generic messages, invalid input, no answer key), text (empty, too long, exact match), feedback never containing the key, unexpected errors becoming "not graded", and the attempts endpoint saving the grade |
 
 ## Frontend unit tests
 
@@ -66,7 +67,7 @@ Its challenge is titled `[e2e] Gravity on Planet X`.
 4. **Errors:** click Save on an empty form. A dialog lists every problem, and clicking one jumps to that field.
 5. **Student side:** Preview, then answer and Submit. With the sample challenge:
    - Choice: each option shows the author's feedback for it.
-   - Numeric: 1.18 is correct (green), 1.25 is close (amber, half credit), 1.419 and 0.59 get the author's hints (Earth's gravity, half a swing), 11.79 gets the factor-of-10 hint, 3 is wrong (red), and "abc" asks for a number (blue, not graded). The feedback never shows the key or the tolerance.
+   - Numeric: 1.18 is correct (green), 1.25 is close (amber, half credit), 1.419 and 0.59 get the author's hints (Earth's gravity, half a swing), 3 or 11.79 is wrong (red, one of the polite generic messages), and "abc" asks for a number (blue, not graded). The feedback never shows the key or the tolerance.
    - Written: the second model answer in a different case counts as correct. Other text says grading isn't implemented yet; the LLM branch comes next.
 6. **Removing an answered question:** the editor warns that its student attempts will be deleted on Save.
 7. **Delete:** from the list or the editor header. The message states the question and attempt counts.

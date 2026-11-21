@@ -33,7 +33,7 @@ AUTHOR (new)                                   STUDENT (starter, unchanged)
 | Change | Why |
 |---|---|
 | New `Question.choice_feedback` (a JSON list, one text per option) | Feedback for a choice question is most useful when it targets the misconception behind the option the student picked ("a heavier bob gets a bigger pull, but…"). A single feedback text can't do that. |
-| New `Question.wrong_answers` (a JSON list of `{value, feedback}`) | Common wrong answers the author expects on a numeric question, each with its own hint, such as the value a student gets with Earth's gravity still selected, or with g = 10 instead of 9.8. Generic rules can't know these, especially for derived quantities: timing 10 swings and then computing g gives g/100, which a generic rule would blame on the unit. It is stored with the answer key and, like the key, never sent to students. |
+| New `Question.wrong_answers` (a JSON list of `{value, feedback}`) | Common wrong answers the author expects on a numeric question, each with its own hint, such as the value a student gets with Earth's gravity still selected, or with g = 10 instead of 9.8. Code can't guess these reliably, especially for derived quantities: timing 10 swings and then computing g gives g/100, which looks like a unit mistake. It is stored with the answer key and, like the key, never sent to students. |
 | `Attempt.score` may be empty (null) | An answer that wasn't graded (no key, input that isn't a number, grading not built yet) is different from a wrong answer. The student card shows it in blue instead of red. |
 | New `Question.measured_with` (optional) | Names the sim card's tool or readout a measurement uses, so the save checks can confirm the sim actually has it. |
 | A text question's `answer` holds a **list** of reference answers | Gives the grader more than one accepted wording to compare against. `answer` was already a JSON field, so no migration was needed. |
@@ -123,7 +123,7 @@ There are three small migrations (`0003` to `0005`). Everything else uses the st
 grade()
  ├─ choice  → the author's feedback for the option picked       no LLM
  ├─ numeric → correct / author's wrong answer / close /         no LLM
- │            known mistake / wrong
+ │            polite generic message
  ├─ text    → empty or too long → fixed message                 no LLM
  │            exact match with a reference answer → correct     no LLM
  │            anything else → the LLM branch (stubbed for now)
@@ -131,19 +131,29 @@ grade()
 ```
 
 - **Code decides everything it can.** Choice and numeric answers never touch an LLM, so they are instant, free, deterministic and covered by unit tests rather than an eval. The LLM is kept for the one judgement code can't make: whether a free-text explanation meets a rubric.
-- **Numeric feedback diagnoses the mistake, but never gives a direction.** An answer off by exactly a factor of 10, 100, 2, 2π or 180/π, or with the wrong sign, is a recognisable physics mistake (not dividing by the swings timed, the wrong unit, half a cycle, radians versus cycles), and gets a hint aimed at that mistake. "Too high" or "too low" is never said: students can resubmit freely, so a direction would let them home in on the answer without the sim. The key and tolerance never appear in feedback, and a test checks this.
-- **The author's common wrong answers come first** (after "correct"). If the answer matches one within the question's tolerance, its hint is shown. A diagnosis written by someone who knows the problem ("that's the period with Earth's gravity") beats both "close" and the generic rules. The editor recommends adding them, with guidance to assume students skip a unit conversion or use g = 10 instead of 9.8, and a save warning appears when a numeric question has none, when one sits inside the correct answer's tolerance, or when two are too close to tell apart.
+- **Hints are a property of the question, written by the author.** Specific feedback comes only from what the author wrote: the feedback on each choice option, and the common wrong answers on a numeric question. When an answer matches none of them, the student gets one of five polite generic messages ("Not quite. Please check the values you set in the simulation and try again."). The message is picked from the answer itself, so the same answer always gets the same message.
+- **Change of approach.** An earlier version also guessed at common slips automatically (an answer off by ×10, ×100, 2π, …). It was dropped: for a derived quantity such as g = 4π²L/T², the same slip shows up as a different factor, so the automatic guess could name the wrong mistake. An LLM writing feedback was considered too, and left out: students would wait for it, and it could say something the author never saw. Hints drafted by an LLM *while the author writes*, and reviewed by the author, are in `FUTURE_SCOPE.md` §5.
+- **Never a direction, never the key.** "Too high" or "too low" is never said: students can resubmit freely, so a direction would let them home in on the answer without the sim. The key and tolerance never appear in feedback, and a test checks this.
+- **The author's common wrong answers come first** (after "correct"). If the answer matches one within the question's tolerance, its hint is shown. A diagnosis written by someone who knows the problem ("that's the period with Earth's gravity") beats both "close" and a generic message. The editor recommends adding them, with guidance to assume students skip a unit conversion or use g = 10 instead of 9.8, and a save warning appears when a numeric question has none, when one sits inside the correct answer's tolerance, or when two are too close to tell apart.
 - **Close earns half credit.** Within twice the tolerance means the method was right but the measurement was rough; the feedback asks for a more careful measurement.
 - **Choice feedback comes from the author,** per option, because the author knows which misconception each wrong option stands for. A general fallback covers blank feedback, and it never names the right option.
 - **Written answers: an exact match is checked first.** Both sides are standardised (case, apostrophes, punctuation, spaces), and an exact match with a reference answer is correct with no LLM call. There's no fuzzy matching: "mass cancels" and "mass doesn't cancel" are nearly identical strings with opposite meanings.
 - **Grading never breaks a submission.** An unexpected error is logged, and the attempt is saved with "couldn't be checked right now", never a 500.
 - **Every student-facing sentence is in one file**, `grading/messages.py`, so the wording can be reviewed and changed in one place. The tests refer to messages by name, not by text.
 
+### The LLM layer (`challenges/llm.py`)
+
+Every LLM call goes through one function, `complete_json()`. It is built and tested, and will be used by the written-answer grader and its eval.
+- **Structured output only.** Each call names a strict JSON schema, and the caller can add its own check for what a schema can't express. The reply is still validated in code.
+- **One deadline, at most one retry.** The whole call, retry included, has 10 seconds, because a student is waiting. Only a malformed reply is retried: one cut off before it finished, which reasoning models can do when their hidden thinking uses up the token budget, or one that isn't valid JSON. A retry is skipped if less than 2 seconds are left. Timeouts, rate limits and server errors are not retried: they won't fix themselves in a second, and a 429 is also what a used-up spending cap looks like. The OpenAI SDK's own automatic retries are switched off, or they would add two more.
+- **Every request is logged** as one `LLMCall` row: stage, model, tokens, latency, and ok or a short error code. This is what the Evaluation page uses to show cost and speed. No prompt or student text is stored, and a failure to log never breaks grading.
+- **Per-model settings live in one place** (`simlab/settings.py`): which model each stage uses, its token limit, and options such as `temperature`, which reasoning models reject.
+
 ---
 
 ## Tests: what each file checks
 
-The tests are spread across three levels: **100 backend, 77 frontend unit and 8 end-to-end**.
+The tests are spread across three levels: **113 backend, 77 frontend unit and 8 end-to-end**.
 
 ### Backend (`docker compose exec api python manage.py test challenges`)
 
@@ -166,20 +176,18 @@ The tests are spread across three levels: **100 backend, 77 frontend unit and 8 
 - `--all-authored` keeps only the seeded example and all 5 sims.
 - It reports when there is nothing to delete.
 
-**`challenges/tests_grading.py`:** `grade()` without the LLM, 44 tests.
+**`challenges/tests_grading.py`:** `grade()` without the LLM, 46 tests.
 - **Standardising:** case, apostrophes ("doesn't" equals "doesnt"), punctuation and spaces, and `None`.
 - **Choice:** the author's feedback for right and wrong options; the fallbacks when feedback is blank or the list is short; invalid responses (`True`, `"1"`, out of range); a missing or broken key.
 - **Numeric:**
   - an answer exactly on the tolerance edge is correct
   - half credit just inside twice the tolerance
-  - one test per known mistake
-  - far off is wrong
-  - a key of 0 skips the mistake checks
+  - a wrong answer gets one of the five generic messages; all five are reachable, and the same answer always gets the same one
   - invalid input (`"abc"`, `""`, `"inf"`, `"nan"`, `None`, `True`)
   - a missing tolerance means no usable key
   - unit-less questions get unit-less messages
   - **no feedback ever contains the key**
-  - the author's common wrong answers win over "close" and the generic rules, the first in the author's order wins, and malformed rows are skipped
+  - the author's common wrong answers win over "close" and the generic messages, the first in the author's order wins, and malformed rows are skipped
 - **Text:** empty, whitespace only, too long, an exact match ignoring case and punctuation, the old single-string answer format, and anything else going to the (stubbed) LLM branch.
 - **`grade()`:**
   - an unknown answer type means no usable key
@@ -187,6 +195,13 @@ The tests are spread across three levels: **100 backend, 77 frontend unit and 8 
   - every branch returns exactly the three fields the attempt needs
   - answers that weren't graded (no key, invalid input) get an empty score, also through the endpoint
   - the attempts endpoint saves the score and feedback
+
+**`challenges/tests_llm.py`:** the LLM layer, 11 tests, with the OpenAI client replaced by a fake (no real calls).
+- A good reply gives one logged row; a malformed reply (cut off, not JSON, or failing the caller's check) is retried once, giving two rows.
+- A timeout, a rate limit (429) or another HTTP error is not retried.
+- A retry is skipped when less than 2 s of the 10 s deadline is left, and each request only gets the time that's left.
+- Reasoning models aren't sent `temperature`; the others are.
+- The row is linked to its challenge or eval run, and a failure while logging never breaks the call.
 
 ### Frontend unit tests (`npm test` in `frontend/`)
 

@@ -28,7 +28,7 @@ The checks could then go beyond the set-up values:
 
 ## 2. Hints that get more specific on later tries
 
-**Today.** Every try at a question gets the same kind of feedback: the author's hint for a recognised wrong answer, a hint for a common slip (a factor of 10, the wrong unit, half a cycle), or a general "check the set-up and measure again". A student who is stuck after several tries sees the same level of help each time.
+**Today.** Every try at a question gets the same kind of feedback: the author's hint for a recognised wrong answer, or one of a few polite generic messages. A student who is stuck after several tries sees the same level of help each time.
 
 **With more time, I would have added hint levels that escalate with each wrong try**, along these lines:
 1. **First wrong try:** the diagnosis only. This is the author's hint for that wrong answer, or the general one.
