@@ -75,6 +75,10 @@ class Question(models.Model):
     tolerance = models.FloatField(null=True, blank=True)
     unit = models.CharField(max_length=50, blank=True)
     rubric = models.TextField(blank=True)
+    # Same length as choices: the feedback a student sees after picking each option.
+    choice_feedback = models.JSONField(default=list, blank=True)
+    # Optional: the `name` of the tool or readout on the sim card used to measure the answer.
+    measured_with = models.CharField(max_length=50, blank=True)
 
     class Meta:
         ordering = ["order", "id"]
