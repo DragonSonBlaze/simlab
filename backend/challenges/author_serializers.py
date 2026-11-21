@@ -16,6 +16,7 @@ MAX_GOALS = 20
 MAX_SETUP_KEYS = 20
 MAX_CHOICES = 10
 MAX_REFERENCES = 10
+MAX_WRONG_ANSWERS = 10
 
 
 def is_number(value):
@@ -35,7 +36,15 @@ def error(field, message):
 # --- One function per answer type. Each returns ALL key fields: the active ones cleaned,
 # --- the inactive ones empty, so switching a question's type never leaves a stale key behind.
 
-EMPTY_KEY = {"answer": None, "tolerance": None, "unit": "", "choices": [], "choice_feedback": [], "rubric": ""}
+EMPTY_KEY = {
+    "answer": None,
+    "tolerance": None,
+    "unit": "",
+    "choices": [],
+    "choice_feedback": [],
+    "rubric": "",
+    "wrong_answers": [],
+}
 
 
 def numeric_key(attrs):
@@ -54,7 +63,36 @@ def numeric_key(attrs):
         raise error("unit", "The unit must be text, e.g. s, m or V.")
     if len(unit.strip()) > 50:
         raise error("unit", "The unit is too long (max 50 characters).")
-    return {**EMPTY_KEY, "answer": answer, "tolerance": float(tolerance), "unit": unit.strip()}
+    return {
+        **EMPTY_KEY,
+        "answer": answer,
+        "tolerance": float(tolerance),
+        "unit": unit.strip(),
+        "wrong_answers": wrong_answer_rows(attrs.get("wrong_answers")),
+    }
+
+
+def wrong_answer_rows(rows):
+    """Common wrong answers: [{"value": number, "feedback": hint}], optional, at most 10."""
+    if rows is None:
+        return []
+    if not isinstance(rows, list):
+        raise error("wrong_answers", "Common wrong answers must be a list.")
+    if len(rows) > MAX_WRONG_ANSWERS:
+        raise error("wrong_answers", f"At most {MAX_WRONG_ANSWERS} common wrong answers.")
+    cleaned = []
+    for row in rows:
+        row = row if isinstance(row, dict) else {}
+        value, feedback = row.get("value"), row.get("feedback")
+        if not is_number(value):
+            raise error("wrong_answers", "Each common wrong answer needs a number.")
+        if is_blank(feedback):
+            raise error("wrong_answers", "Write a hint for each common wrong answer.")
+        if len(feedback.strip()) > 1000:
+            raise error("wrong_answers", "A hint is too long (max 1,000 characters).")
+        # Only the two known keys are kept, so nothing else the client sends gets stored.
+        cleaned.append({"value": value, "feedback": feedback.strip()})
+    return cleaned
 
 
 def choice_key(attrs):
@@ -134,6 +172,7 @@ class QuestionWriteSerializer(serializers.Serializer):
     choices = serializers.JSONField(required=False, allow_null=True)
     choice_feedback = serializers.JSONField(required=False, allow_null=True)
     rubric = serializers.JSONField(required=False, allow_null=True)
+    wrong_answers = serializers.JSONField(required=False, allow_null=True)
 
     def validate_sim_setup(self, setup):
         # Flat {control name: number or text}: it's sent straight to a generated sim's set_params.
@@ -244,6 +283,7 @@ class AuthorQuestionSerializer(serializers.ModelSerializer):
             "choice_feedback",
             "rubric",
             "measured_with",
+            "wrong_answers",
             "attempt_count",
         ]
 

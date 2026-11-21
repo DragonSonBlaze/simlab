@@ -19,6 +19,7 @@ QUESTION_FIELDS = [
     "choice_feedback",
     "rubric",
     "measured_with",
+    "wrong_answers",
 ]
 
 

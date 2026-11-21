@@ -5,7 +5,7 @@ from rest_framework.test import APIClient
 from .models import Attempt, Challenge, Question
 
 AUTHOR_URL = "/api/author/challenges/"
-KEY_FIELDS = ["answer", "tolerance", "rubric", "choice_feedback", "measured_with"]
+KEY_FIELDS = ["answer", "tolerance", "rubric", "choice_feedback", "measured_with", "wrong_answers"]
 
 
 def example_payload():
@@ -38,6 +38,16 @@ def example_payload():
                 "tolerance": 0.05,
                 "unit": "s",
                 "measured_with": "period_trace",
+                "wrong_answers": [
+                    {
+                        "value": 1.419,
+                        "feedback": "That's the period with Earth's gravity. Check that the Gravity menu is set to Planet X.",
+                    },
+                    {
+                        "value": 0.59,
+                        "feedback": "Period Trace shows a full swing, there and back. Check you didn't time only half of it.",
+                    },
+                ],
             },
             {
                 "order": 2,
@@ -94,10 +104,24 @@ class CreateTests(AuthorApiTestCase):
         payload = example_payload()
         payload["questions"][0]["rubric"] = "left over from text mode"
         payload["questions"][0]["tolerance"] = 3
+        payload["questions"][0]["wrong_answers"] = [{"value": 2, "feedback": "Only numeric questions use these."}]
         created = self.create(payload)
         question = Question.objects.get(id=created["question_ids"][0])
         self.assertEqual(question.rubric, "")
         self.assertIsNone(question.tolerance)
+        self.assertEqual(question.wrong_answers, [])
+
+    def test_wrong_answers_are_saved_trimmed_and_optional(self):
+        payload = example_payload()
+        payload["questions"][1]["wrong_answers"][0]["feedback"] += "  "
+        payload["questions"][1]["wrong_answers"][0]["extra"] = "dropped"
+        created = self.create(payload)
+        saved = Question.objects.get(id=created["question_ids"][1]).wrong_answers
+        self.assertEqual(saved, example_payload()["questions"][1]["wrong_answers"])
+
+        del payload["questions"][1]["wrong_answers"]
+        created = self.create(payload)
+        self.assertEqual(Question.objects.get(id=created["question_ids"][1]).wrong_answers, [])
 
     def test_client_cannot_set_status(self):
         payload = example_payload()
@@ -171,6 +195,25 @@ class ValidationTests(AuthorApiTestCase):
         payload = example_payload()
         payload["questions"][0]["sim_setup"] = {"length": {"value": 0.5}}
         self.assert_question_error(payload, 0, "sim_setup")
+
+    def test_bad_wrong_answers(self):
+        row = {"value": 1.419, "feedback": "Check the Gravity menu."}
+        bad = [
+            "not a list",
+            [{"value": "1.419", "feedback": "A string is not a number."}],
+            [{"value": True, "feedback": "A bool is not a number."}],
+            [{"feedback": "No value."}],
+            [{"value": 1.419, "feedback": "   "}],
+            [{"value": 1.419}],
+            [{"value": 1.419, "feedback": "x" * 1001}],
+            ["1.419"],
+            [row] * 11,
+        ]
+        for rows in bad:
+            with self.subTest(rows=str(rows)[:60]):
+                payload = example_payload()
+                payload["questions"][1]["wrong_answers"] = rows
+                self.assert_question_error(payload, 1, "wrong_answers")
 
     def test_unknown_question_id_on_create(self):
         payload = example_payload()
@@ -247,8 +290,9 @@ class ReadTests(AuthorApiTestCase):
         self.assertEqual(author.status_code, 200)
         questions = author.data["questions"]
         self.assertEqual([q["id"] for q in questions], created["question_ids"])
-        for field in ["answer", "rubric", "choice_feedback", "measured_with", "attempt_count"]:
+        for field in ["answer", "rubric", "choice_feedback", "measured_with", "wrong_answers", "attempt_count"]:
             self.assertIn(field, questions[0])
+        self.assertEqual(questions[1]["wrong_answers"], example_payload()["questions"][1]["wrong_answers"])
         self.assertEqual([q["attempt_count"] for q in questions], [0, 1, 0])
 
         student = self.client.get(f"/api/challenges/{created['id']}/")

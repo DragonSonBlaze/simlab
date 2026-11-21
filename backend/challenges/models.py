@@ -79,6 +79,9 @@ class Question(models.Model):
     choice_feedback = models.JSONField(default=list, blank=True)
     # Optional: the `name` of the tool or readout on the sim card used to measure the answer.
     measured_with = models.CharField(max_length=50, blank=True)
+    # Numeric only: wrong answers the author expects, [{"value": number, "feedback": hint}],
+    # e.g. using g = 10 instead of 9.8. A student who gives one of these values sees its hint.
+    wrong_answers = models.JSONField(default=list, blank=True)
 
     class Meta:
         ordering = ["order", "id"]
