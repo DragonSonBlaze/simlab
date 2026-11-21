@@ -103,6 +103,42 @@ def check_tolerance(index, question):
     return []
 
 
+def check_wrong_answers(index, question):
+    """The author's common wrong answers: missing, or placed where their hint can never show."""
+    rows, key, tol = question["wrong_answers"], question["answer"], question["tolerance"]
+    if not rows:
+        message = (
+            f"Question {index + 1} has no common wrong answers. Add the values students typically get "
+            "(for example using g = 10 instead of 9.8, or skipping a unit conversion) with a hint for each."
+        )
+        return [warning(index, "wrong_answers", message)]
+    found = []
+    values = [row["value"] for row in rows]
+    for value in values:
+        # Grading checks "correct" first, so this hint would never be reached.
+        if within(value, key, tol):
+            message = (
+                f"Common wrong answer {fmt(value)} is within the tolerance of the correct answer, "
+                "so students who give it are marked correct and never see its hint."
+            )
+            found.append(warning(index, "wrong_answers", message))
+    for i, first in enumerate(values):
+        for second in values[i + 1 :]:
+            # Grading takes the first matching row, so the later one's hint loses.
+            if within(first, second, tol):
+                message = (
+                    f"Common wrong answers {fmt(first)} and {fmt(second)} are too close to tell apart; "
+                    "only the first hint can be shown."
+                )
+                found.append(warning(index, "wrong_answers", message))
+    return found
+
+
+def within(a, b, tol):
+    # The same edge allowance as grading/numeric.py, so a check and a grade never disagree.
+    return abs(a - b) <= tol + 1e-9 * max(1, abs(b))
+
+
 def check_rubric(index, question):
     if len(question["rubric"].splitlines()) < 2:
         return [warning(index, "rubric", "Only one rubric criterion: partial credit isn't possible.")]
@@ -131,6 +167,8 @@ def student_texts(data):
         yield index, "setup_instructions", f"{name} set-up steps", q["setup_instructions"]
         for i, choice in enumerate(q["choices"]):
             yield index, "choices", f"{name} option {i + 1}", choice
+        for i, row in enumerate(q["wrong_answers"]):
+            yield index, "wrong_answers", f"{name} hint for common wrong answer {i + 1}", row["feedback"]
         for key, value in q["sim_setup"].items():
             yield index, f"sim_setup.{key}", f"{name} set-up value {key}", fmt(value) if is_number(value) else value
 
@@ -160,6 +198,7 @@ def check_challenge(data, simulation):
         found += check_measured_with(index, q, tool_names)
         if q["answer_type"] == "numeric":
             found += check_tolerance(index, q)
+            found += check_wrong_answers(index, q)
         if q["answer_type"] == "text":
             found += check_rubric(index, q)
         if q["answer_type"] == "choice":

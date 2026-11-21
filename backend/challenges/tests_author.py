@@ -398,6 +398,40 @@ class WarningTests(AuthorApiTestCase):
             self.messages(payload, "choice_feedback"), ["Option 1 has no feedback for students who pick it."]
         )
 
+    def test_numeric_question_without_wrong_answers(self):
+        payload = example_payload()
+        payload["questions"][1]["wrong_answers"] = []
+        messages = self.messages(payload, "wrong_answers")
+        self.assertEqual(len(messages), 1)
+        self.assertTrue(messages[0].startswith("Question 2 has no common wrong answers."))
+
+    def test_wrong_answer_inside_the_tolerance_of_the_key(self):
+        payload = example_payload()
+        payload["questions"][1]["wrong_answers"][0]["value"] = 1.2
+        self.assertEqual(
+            self.messages(payload, "wrong_answers"),
+            [
+                "Common wrong answer 1.2 is within the tolerance of the correct answer, "
+                "so students who give it are marked correct and never see its hint."
+            ],
+        )
+
+    def test_wrong_answers_too_close_to_each_other(self):
+        payload = example_payload()
+        payload["questions"][1]["wrong_answers"][1]["value"] = 1.44
+        self.assertEqual(
+            self.messages(payload, "wrong_answers"),
+            ["Common wrong answers 1.419 and 1.44 are too close to tell apart; only the first hint can be shown."],
+        )
+
+    def test_answer_leak_in_a_wrong_answer_hint(self):
+        payload = example_payload()
+        payload["questions"][1]["wrong_answers"][0]["feedback"] = "On Planet X it should be 1.179 s."
+        self.assertEqual(
+            self.messages(payload, "wrong_answers"),
+            ["Question 2's answer 1.179 appears in Question 2's hint for common wrong answer 1."],
+        )
+
     def test_put_returns_warnings_too(self):
         created = self.create()
         payload = self.payload_with_ids(created)
