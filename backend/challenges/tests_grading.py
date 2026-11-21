@@ -74,6 +74,50 @@ class ChoiceTests(SimpleTestCase):
                 self.assertEqual(result, {"is_correct": False, "score": None, "feedback": messages.NO_KEY})
 
 
+def ai_metadata(pick=1, agrees=True, usable=True, status="ok"):
+    """Stored choice metadata whose suggestions are "AI 1", "AI 2", "AI 3"."""
+    options = [{"idea": "", "suggested_feedback": f"AI {i + 1}", "usable": usable} for i in range(3)]
+    return {"status": status, "data": {"model_pick": pick, "agrees": agrees, "options": options}}
+
+
+class ChoiceMetadataTests(SimpleTestCase):
+    def feedback(self, index, **fields):
+        return grade_choice(choice_question(**fields), index)["feedback"]
+
+    def test_the_authors_feedback_wins_over_a_suggestion(self):
+        self.assertEqual(self.feedback(2, metadata=ai_metadata()), "Time 10 swings at each mass.")
+        self.assertEqual(self.feedback(1, metadata=ai_metadata()), "Right: mass cancels.")
+
+    def test_blank_author_feedback_uses_a_usable_agreeing_suggestion(self):
+        blank = {"choice_feedback": ["", "  ", "Time 10 swings at each mass."], "metadata": ai_metadata()}
+        self.assertEqual(self.feedback(0, **blank), "AI 1")
+        self.assertEqual(self.feedback(1, **blank), "AI 2")
+        self.assertEqual(self.feedback(2, **blank), "Time 10 swings at each mass.")
+
+    def test_otherwise_the_fallback(self):
+        cases = {
+            "the model disagreed": ai_metadata(pick=2, agrees=False),
+            "agrees but a different pick": ai_metadata(pick=2, agrees=True),
+            "unusable suggestion": ai_metadata(usable=False),
+            "failed call": {"status": "failed", "data": None},
+            "metadata off": {"status": "off"},
+            "no metadata": {},
+            "too few options": {"status": "ok", "data": {"model_pick": 1, "agrees": True, "options": []}},
+            "not a dict": None,
+        }
+        for name, metadata in cases.items():
+            with self.subTest(name):
+                fields = {"choice_feedback": ["", "", ""], "metadata": metadata}
+                self.assertEqual(self.feedback(0, **fields), messages.CHOICE_WRONG_FALLBACK)
+                self.assertEqual(self.feedback(1, **fields), messages.CHOICE_RIGHT_FALLBACK)
+
+    def test_grading_a_choice_question_makes_no_llm_call(self):
+        with mock.patch("openai.OpenAI") as client_class:
+            grade(choice_question(choice_feedback=["", "", ""], metadata=ai_metadata()), 0)
+            grade(choice_question(), 2)
+        client_class.assert_not_called()
+
+
 class NumericTests(SimpleTestCase):
     def grade(self, response, **fields):
         return grade_numeric(numeric_question(**fields), response)
