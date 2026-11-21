@@ -5,7 +5,7 @@ import { emptyQuestion, metadataSource } from "./form.js";
 export const load = (form) => ({ type: "load", form });
 export const setField = (field, value) => ({ type: "set_field", field, value }); // simulation, title or statement
 export const setGoals = (goals) => ({ type: "set_goals", goals });
-export const addQuestion = (answer_type = "numeric") => ({ type: "add_question", answer_type });
+export const addQuestion = (answer_type = "choice") => ({ type: "add_question", answer_type });
 export const removeQuestion = (uid) => ({ type: "remove_question", uid });
 export const moveQuestion = (uid, dir) => ({ type: "move_question", uid, dir }); // dir: -1 up, 1 down
 export const updateQuestion = (uid, patch) => ({ type: "update_question", uid, patch });

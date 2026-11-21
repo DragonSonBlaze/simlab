@@ -2,32 +2,87 @@
   "simulation": 1,
   "title": "Gravity on Planet X",
   "statement": "Your probe has landed on Planet X and its gravity sensor is broken. Use the pendulum to work out how strong gravity is there.",
-  "learning_goals": ["Mass does not change a pendulum's period", "Measure a period with Period Trace", "Use T = 2π√(L/g) to find g"],
+  "learning_goals": [
+    "Mass does not change a pendulum's period",
+    "Measure a period with Period Trace",
+    "Use T = 2π√(L/g) to find g"
+  ],
   "questions": [
-    {"order": 0, "kind": "predict", "answer_type": "choice",
-     "prompt": "You double the mass of the bob and keep the length the same. What happens to the period?",
-     "setup_instructions": "One pendulum, Earth gravity. Set Length 1 to 0.50 m.",
-     "sim_setup": {"length": 0.5, "gravity": "Earth"},
-     "choices": ["It gets shorter", "It stays the same", "It gets longer"], "answer": 1,
-     "choice_feedback": ["A heavier bob gets a bigger pull, but it's also harder to speed up. Compare the two effects.",
-                         "Right: mass cancels, so T = 2π√(L/g) has no m in it.",
-                         "Gravity pulls harder on a heavier bob too. Time 10 swings at each mass and compare."],
-     "wrong_answers": []},
-    {"order": 1, "kind": "measure", "answer_type": "numeric",
-     "prompt": "Switch to Planet X. Measure the period of the pendulum.",
-     "setup_instructions": "Gravity menu: Planet X. Set Length 1 to 0.50 m. Release from 10° or less and turn on Period Trace.",
-     "sim_setup": {"length": 0.5, "gravity": "Planet X"},
-     "answer": 1.179, "tolerance": 0.05, "unit": "s", "measured_with": "period_trace",
-     "wrong_answers": [
-       {"value": 1.419, "feedback": "That's the period with Earth's gravity. Check that the Gravity menu is set to Planet X."},
-       {"value": 0.59, "feedback": "Period Trace shows a full swing, there and back. Check you didn't time only half of it."}]},
-    {"order": 2, "kind": "explain", "answer_type": "text",
-     "prompt": "Explain why changing the mass doesn't change the period. Use what you saw in the simulation.",
-     "setup_instructions": "No new set-up. You can change Mass 1 and watch Period Trace.",
-     "sim_setup": {},
-     "answer": ["Gravity pulls harder on a heavier bob, but it also has more inertia, so its acceleration is the same. Mass cancels, so T = 2π√(L/g) has no m. Period Trace showed the same period at 0.5 kg and 1.5 kg.",
-                "The mass cancels out, so the period stays the same."],
-     "rubric": "Heavier bob: bigger force but more inertia, so mass cancels\nPeriod depends only on length and g\nCites evidence from the sim",
-     "wrong_answers": []}
+    {
+      "order": 0,
+      "kind": "predict",
+      "answer_type": "choice",
+      "prompt": "You double the mass of the bob and keep the length the same. What happens to the period?",
+      "setup_instructions": "One pendulum, Earth gravity. Set Length 1 to 0.50 m.",
+      "sim_setup": {
+        "length": 0.5,
+        "gravity": "Earth"
+      },
+      "choices": [
+        "It gets shorter",
+        "It stays the same",
+        "It gets longer"
+      ],
+      "answer": 1,
+      "choice_feedback": [
+        "A heavier bob gets a bigger pull, but it's also harder to speed up. Compare the two effects.",
+        "Right: mass cancels, so T = 2π√(L/g) has no m in it.",
+        "Gravity pulls harder on a heavier bob too. Time 10 swings at each mass and compare."
+      ],
+      "wrong_answers": []
+    },
+    {
+      "order": 1,
+      "kind": "measure",
+      "answer_type": "numeric",
+      "prompt": "Switch to Planet X. Measure the period of the pendulum.",
+      "setup_instructions": "Gravity menu: Planet X. Set Length 1 to 0.50 m. Release from 10° or less and turn on Period Trace.",
+      "sim_setup": {
+        "length": 0.5,
+        "gravity": "Planet X"
+      },
+      "answer": 1.179,
+      "tolerance": 0.05,
+      "unit": "s",
+      "measured_with": "period_trace",
+      "wrong_answers": [
+        {
+          "value": 1.419,
+          "feedback": "That's the period with Earth's gravity. Check that the Gravity menu is set to Planet X."
+        },
+        {
+          "value": 0.59,
+          "feedback": "Period Trace shows a full swing, there and back. Check you didn't time only half of it."
+        }
+      ]
+    },
+    {
+      "order": 2,
+      "kind": "explain",
+      "answer_type": "text",
+      "prompt": "Explain why changing the mass doesn't change the period. Use what you saw in the simulation.",
+      "setup_instructions": "No new set-up. You can change Mass 1 and watch Period Trace.",
+      "sim_setup": {},
+      "answer": [
+        "Gravity pulls harder on a heavier bob, but it also has more inertia, so its acceleration is the same. Mass cancels, so T = 2π√(L/g) has no m. Period Trace showed the same period at 0.5 kg and 1.5 kg.",
+        "The mass cancels out, so the period stays the same."
+      ],
+      "rubric": "Heavier bob: bigger force but more inertia, so mass cancels\nPeriod depends only on length and g\nCites evidence from the sim",
+      "wrong_answers": []
+    },
+    {
+      "order": 3,
+      "kind": "explain",
+      "answer_type": "algebra",
+      "prompt": "Write g in terms of the pendulum's length L and its period T, so you can work out Planet X's gravity from your measurement.",
+      "setup_instructions": "No new set-up. Start from the formula for a pendulum's period.",
+      "sim_setup": {},
+      "answer": "\\frac{4\\pi^2 L}{T^2}",
+      "symbols": [
+        "L",
+        "T"
+      ],
+      "wrong_answers": []
+    }
   ]
 }

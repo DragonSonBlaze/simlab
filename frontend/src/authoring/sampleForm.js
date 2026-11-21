@@ -81,6 +81,15 @@ const explainMass = {
   },
 };
 
+// The derivation behind the challenge, checked by SymPy: any equivalent form is correct.
+const writeG = {
+  ...emptyQuestion("algebra"),
+  kind: "explain",
+  prompt: "Write g in terms of the pendulum's length L and its period T, so you can work out Planet X's gravity from your measurement.",
+  setup_instructions: "No new set-up. Start from the formula for a pendulum's period.",
+  algebra: { latex: "\\frac{4\\pi^2 L}{T^2}", symbols: "L, T" },
+};
+
 const sampleForm = {
   id: null,
   simulation: 1,
@@ -92,7 +101,7 @@ const sampleForm = {
     "Measure a period with Period Trace",
     "Use T = 2π√(L/g) to find g",
   ],
-  questions: [predictMass, measurePeriod, explainMass],
+  questions: [predictMass, measurePeriod, explainMass, writeG],
 };
 
 export default sampleForm;

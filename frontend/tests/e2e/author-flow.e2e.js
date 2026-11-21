@@ -66,7 +66,8 @@ describe("author flow against the live API", () => {
     for (const index of [0, 2]) {
       assert.ok(["ok", "failed", "off"].includes(data.metadata[index].status), JSON.stringify(data.metadata[index]));
     }
-    assert.deepEqual(data.metadata[1], {});
+    assert.deepEqual(data.metadata[1], {}); // numeric
+    assert.deepEqual(data.metadata[3], {}); // algebra: graded by SymPy, no metadata yet
     firstMetadata = data.metadata;
   });
 
@@ -91,6 +92,14 @@ describe("author flow against the live API", () => {
   test("a student can submit an answer", async () => {
     const { status } = await call("POST", `/questions/${questionIds[1]}/attempts/`, { response: "1.18", sim_state: {} });
     assert.equal(status, 201);
+    // Algebra: an equivalent LaTeX form is correct (SymPy, no LLM); a sign slip is named, not solved.
+    const algebra = (response) => call("POST", `/questions/${questionIds[3]}/attempts/`, { response, sim_state: {} });
+    const right = await algebra("4\\pi^2 L/T^2");
+    assert.equal(right.data.is_correct, true, JSON.stringify(right.data));
+    const sign = await algebra("-\\frac{4\\pi^2 L}{T^2}");
+    assert.equal(sign.data.score, 0);
+    assert.match(sign.data.feedback, /sign/);
+    assert.doesNotMatch(sign.data.feedback, /frac|pi/);
   });
 
   test("editing keeps the question ids and the student's attempt, and returns warnings", async () => {
@@ -111,7 +120,7 @@ describe("author flow against the live API", () => {
 
     const list = await call("GET", "/author/challenges/");
     assert.equal(list.data.filter((c) => c.title === TITLE).length, 1, "the edit created a duplicate");
-    assert.equal(list.data.find((c) => c.id === id).attempt_count, 1, "the student's attempt was lost");
+    assert.equal(list.data.find((c) => c.id === id).attempt_count, 3, "the student's attempts were lost");
   });
 
   test("a bad save is rejected under the right question and changes nothing", async () => {

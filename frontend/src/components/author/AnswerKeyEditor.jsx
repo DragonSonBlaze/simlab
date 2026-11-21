@@ -14,6 +14,8 @@ import AddIcon from "@mui/icons-material/Add";
 import CloseIcon from "@mui/icons-material/Close";
 import { emptyOption, parseNumber } from "../../authoring/form";
 import { studentFeedbackFor } from "../../authoring/metadataView";
+import { parseSymbols } from "../../authoring/form";
+import MathPreview from "../MathPreview";
 import { errorProps, fieldKey } from "./fieldErrors";
 import StringListEditor from "./StringListEditor";
 import WrongAnswersEditor from "./WrongAnswersEditor";
@@ -193,6 +195,45 @@ function ChoiceKey({ question, choice, quid, errors, onClearError, onChange }) {
   );
 }
 
+// The reference answer in LaTeX, and the symbols an answer may use. The server checks the LaTeX with
+// SymPy on Save; students answer in LaTeX too, and an equivalent expression is correct with no LLM.
+function AlgebraKey({ algebra, quid, errors, onClearError, onChange }) {
+  const set = (patch, field) => {
+    onChange({ ...algebra, ...patch });
+    onClearError(field);
+  };
+  const symbols = parseSymbols(algebra.symbols);
+  return (
+    <Stack spacing={1.5}>
+      <Typography variant="body2" color="text.secondary">
+        Write the reference answer in LaTeX. Any equivalent form a student writes counts as correct; common
+        mistakes (a sign, a missing square root, a power, sine for cosine…) get their own feedback.
+      </Typography>
+      <TextField
+        label="Reference answer (LaTeX)"
+        value={algebra.latex}
+        onChange={(e) => set({ latex: e.target.value }, "algebra.latex")}
+        size="small"
+        fullWidth
+        placeholder="\frac{a}{b}"
+        inputProps={{ spellCheck: false, style: { fontFamily: "monospace" } }}
+        {...errorProps(errors, quid, "algebra.latex")}
+      />
+      <MathPreview latex={algebra.latex} />
+      <TextField
+        label="Symbols the answer may use"
+        value={algebra.symbols}
+        onChange={(e) => set({ symbols: e.target.value }, "algebra.symbols")}
+        size="small"
+        fullWidth
+        inputProps={{ spellCheck: false, style: { fontFamily: "monospace" } }}
+        {...errorProps(errors, quid, "algebra.symbols", "Comma-separated LaTeX, e.g. L, T, \\theta. Students see this list; \\pi is always allowed.")}
+      />
+      {symbols.length > 0 && <MathPreview latex={symbols.join(",\\; ")} label="Students see these symbols" />}
+    </Stack>
+  );
+}
+
 function TextKey({ text, quid, errors, onClearError, onChange }) {
   return (
     <Stack spacing={2}>
@@ -244,6 +285,8 @@ export default function AnswerKeyEditor({ question, errors, onClearError, onChan
       );
     case "text":
       return <TextKey text={question.text} {...shared} onChange={(text) => onChange({ text })} />;
+    case "algebra":
+      return <AlgebraKey algebra={question.algebra} {...shared} onChange={(algebra) => onChange({ algebra })} />;
     default:
       return null;
   }

@@ -7,7 +7,7 @@ import { emptyForm, emptyOption } from "../src/authoring/form.js";
 import sampleForm from "../src/authoring/sampleForm.js";
 import { validateForm } from "../src/authoring/validate.js";
 
-const [choiceQ, numericQ, textQ] = sampleForm.questions;
+const [choiceQ, numericQ, textQ, algebraQ] = sampleForm.questions;
 const sim = { parameters: [{ name: "length", label: "Length 1", unit: "m" }] };
 
 const withQuestion = (index, patch) => ({
@@ -39,9 +39,10 @@ describe("an empty form", () => {
       issues.filter((i) => i.quid === null).map((i) => i.field),
       ["simulation", "title", "statement", "learning_goals"]
     );
+    // A new question is a choice question now (numeric is frozen): two empty options, none marked.
     assert.deepStrictEqual(
-      issues.filter((i) => i.quid !== null).map((i) => i.field),
-      ["prompt", "setup_instructions", "numeric.value", "numeric.tolerance"]
+      issues.filter((i) => i.quid !== null).map((i) => i.field.replace(/options\.[^.]+\.text$/, "options.")),
+      ["prompt", "setup_instructions", "choice.options.", "choice.options.", "choice.correct"]
     );
   });
 
@@ -184,5 +185,22 @@ test("junk in the inactive answer-type blocks is ignored", () => {
       { ...numericQ, choice: junkChoice, text: junkText },
       { ...textQ, numeric: junkNumeric, choice: junkChoice },
     ],
+  });
+});
+
+describe("algebra rules", () => {
+  const algebra = (patch) => withQuestion(3, { algebra: { ...algebraQ.algebra, ...patch } });
+
+  test("a reference answer is required", () => {
+    assert.equal(onlyError(algebra({ latex: "  " }), algebraQ.uid, "algebra.latex"), "Write the reference answer in LaTeX.");
+  });
+
+  test("no symbol twice", () => {
+    assert.equal(onlyError(algebra({ symbols: "L, T, L" }), algebraQ.uid, "algebra.symbols"), "A symbol is listed twice.");
+  });
+
+  test("no symbols, or odd LaTeX, is left to the server", () => {
+    noErrors(algebra({ symbols: "" }));
+    noErrors(algebra({ latex: "\\frac{L}{" }));
   });
 });

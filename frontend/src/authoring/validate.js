@@ -1,4 +1,4 @@
-import { parseNumber } from "./form.js";
+import { parseNumber, parseSymbols } from "./form.js";
 
 // Client-side checks run when Save is pressed, before any request. Pure functions, no React.
 // All of these block saving. Whitespace-only counts as empty.
@@ -13,6 +13,7 @@ import { parseNumber } from "./form.js";
 //     common wrong answers: a row with a value or a hint needs both, the value is a number, at most 10 rows.
 //   choice: at least 2 options; none empty; no duplicates (ignoring case); a correct one is marked.
 //   text: a model answer (the first reference); at least one rubric criterion.
+//   algebra: a reference answer in LaTeX; no symbol listed twice (the server checks the LaTeX with SymPy).
 //
 // The server re-checks everything on Save, and adds the non-blocking warnings
 // (values out of range, controls not on the sim, hidden values in student text, etc.).
@@ -101,6 +102,13 @@ function checkText({ references, rubric }, add) {
   if (rubric.every(blank)) add("text.rubric", "Add at least one rubric criterion.");
 }
 
+function checkAlgebra({ latex, symbols }, add) {
+  if (blank(latex)) add("algebra.latex", "Write the reference answer in LaTeX.");
+  const list = parseSymbols(symbols);
+  if (new Set(list).size !== list.length) add("algebra.symbols", "A symbol is listed twice.");
+  // Whether the LaTeX reads, and uses only these symbols, is checked by the server (SymPy).
+}
+
 function checkQuestion(q, sim, add) {
   if (blank(q.prompt)) add("prompt", "Write the question's prompt.");
   if (blank(q.setup_instructions)) {
@@ -110,6 +118,7 @@ function checkQuestion(q, sim, add) {
   if (q.answer_type === "numeric") checkNumeric(q.numeric, add);
   if (q.answer_type === "choice") checkChoice(q.choice, add);
   if (q.answer_type === "text") checkText(q.text, add);
+  if (q.answer_type === "algebra") checkAlgebra(q.algebra, add);
 }
 
 // Issues come out in page order (top to bottom), so the first one is the first field to fix.

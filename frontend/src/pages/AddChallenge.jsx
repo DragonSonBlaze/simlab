@@ -382,7 +382,7 @@ export default function AddChallenge() {
               <Button
                 startIcon={<AddIcon />}
                 onClick={() => {
-                  dispatch(addQuestion("numeric"));
+                  dispatch(addQuestion("choice"));
                   clearError(null, "questions");
                 }}
                 data-field={fieldKey(null, "questions")}

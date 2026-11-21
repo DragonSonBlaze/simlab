@@ -12,6 +12,8 @@ import {
   parseNumber,
   stepsFromSetup,
   toPayload,
+  answerTypesFor,
+  parseSymbols,
 } from "../src/authoring/form.js";
 import {
   addQuestion,
@@ -28,7 +30,7 @@ import sampleForm from "../src/authoring/sampleForm.js";
 // The agreed API payload for the sample challenge: exactly what Save must send.
 const expectedPayload = JSON.parse(readFileSync(new URL("./sample-payload.json", import.meta.url), "utf8"));
 
-const [choiceQ, numericQ, textQ] = sampleForm.questions;
+const [choiceQ, numericQ, textQ, algebraQ] = sampleForm.questions;
 const sim = {
   parameters: [
     { name: "length", label: "Length 1", unit: "m" },
@@ -289,7 +291,7 @@ describe("issuesFromDrf", () => {
 describe("formReducer", () => {
   test("move_question keeps each question's text with it, and ignores moves past the ends", () => {
     const moved = formReducer(sampleForm, moveQuestion(choiceQ.uid, 1));
-    assert.deepStrictEqual(moved.questions.map((q) => q.uid), [numericQ.uid, choiceQ.uid, textQ.uid]);
+    assert.deepStrictEqual(moved.questions.map((q) => q.uid), [numericQ.uid, choiceQ.uid, textQ.uid, algebraQ.uid]);
     assert.equal(moved.questions[1].prompt, choiceQ.prompt);
     assert.equal(formReducer(sampleForm, moveQuestion(choiceQ.uid, -1)), sampleForm);
   });
@@ -304,15 +306,15 @@ describe("formReducer", () => {
     const uids = sampleForm.questions.map((q) => q.uid);
     let form = formReducer(sampleForm, addQuestion()); // added while the request ran: no id yet
     form = formReducer(form, moveQuestion(textQ.uid, -1)); // moved while the request ran
-    form = formReducer(form, saved(42, [1, 2, 3], uids));
+    form = formReducer(form, saved(42, [1, 2, 3, 4], uids));
     assert.equal(form.id, 42);
-    assert.deepStrictEqual(form.questions.map((q) => q.id), [1, 3, 2, null]);
+    assert.deepStrictEqual(form.questions.map((q) => q.id), [1, 3, 2, 4, null]);
   });
 
   test("add, remove, set_field and set_goals", () => {
     let form = formReducer(emptyForm(), addQuestion());
     assert.equal(form.questions.length, 2);
-    assert.equal(form.questions[1].answer_type, "numeric");
+    assert.equal(form.questions[1].answer_type, "choice"); // numeric is frozen: new questions start as choice
     form = formReducer(form, removeQuestion(form.questions[0].uid));
     assert.equal(form.questions.length, 1);
     form = formReducer(form, setField("title", "Hi"));
@@ -331,5 +333,45 @@ describe("formReducer", () => {
   test("new questions and options get unique uids", () => {
     assert.notEqual(emptyQuestion().uid, emptyQuestion().uid);
     assert.notEqual(emptyOption().uid, emptyOption().uid);
+  });
+});
+
+describe("algebra questions", () => {
+  test("toPayload sends the LaTeX key and the symbols as a list", () => {
+    const payload = toPayload(sampleForm).questions[3];
+    assert.equal(payload.answer_type, "algebra");
+    assert.equal(payload.answer, "\\frac{4\\pi^2 L}{T^2}");
+    assert.deepStrictEqual(payload.symbols, ["L", "T"]);
+    assert.equal("rubric" in payload, false);
+  });
+
+  test("parseSymbols splits on commas and drops blanks", () => {
+    assert.deepStrictEqual(parseSymbols(" L ,T,, \\theta , "), ["L", "T", "\\theta"]);
+    assert.deepStrictEqual(parseSymbols(""), []);
+  });
+
+  test("fromAuthorChallenge round trip", () => {
+    const api = {
+      id: 3, simulation: 1, title: "T", statement: "S", learning_goals: ["g"],
+      questions: [{ id: 9, order: 0, kind: "explain", answer_type: "algebra", prompt: "p", setup_instructions: "s",
+        answer: "2\\pi\\sqrt{L/g}", symbols: ["L", "g"] }],
+    };
+    const q = fromAuthorChallenge(api).questions[0];
+    assert.deepStrictEqual(q.algebra, { latex: "2\\pi\\sqrt{L/g}", symbols: "L, g" });
+    const back = toPayload(fromAuthorChallenge(api)).questions[0];
+    assert.equal(back.answer, "2\\pi\\sqrt{L/g}");
+    assert.deepStrictEqual(back.symbols, ["L", "g"]);
+  });
+
+  test("numeric is offered only to a question that already is numeric", () => {
+    assert.deepStrictEqual(answerTypesFor("choice"), ["choice", "text", "algebra"]);
+    assert.deepStrictEqual(answerTypesFor("numeric"), ["choice", "text", "algebra", "numeric"]);
+    assert.equal(emptyQuestion().answer_type, "choice");
+  });
+
+  test("server errors on the key and the symbols map to the algebra inputs", () => {
+    const algebraQuestion = { answer_type: "algebra" };
+    assert.equal(formFieldFor("answer", algebraQuestion), "algebra.latex");
+    assert.equal(formFieldFor("symbols", algebraQuestion), "algebra.symbols");
   });
 });

@@ -15,6 +15,7 @@ import {
   Typography,
 } from "@mui/material";
 import { submitAttempt } from "../api";
+import MathPreview from "./MathPreview";
 
 const kindLabels = {
   predict: "Predict",
@@ -115,7 +116,23 @@ export default function QuestionCard({ number, question, simState, active, canAu
             />
           )}
 
-          {!["choice", "numeric", "text"].includes(question.answer_type) && (
+          {question.answer_type === "algebra" && (
+            <Stack spacing={1}>
+              <TextField
+                label="Your answer (LaTeX)"
+                value={response}
+                onChange={(event) => setResponse(event.target.value)}
+                placeholder="\frac{a}{b}"
+                inputProps={{ spellCheck: false, style: { fontFamily: "monospace" } }}
+              />
+              {question.symbols?.length > 0 && (
+                <MathPreview latex={question.symbols.join(",\\; ")} label="Use only these symbols (\pi is fine too)" />
+              )}
+              <MathPreview latex={response} label="Your answer reads as" />
+            </Stack>
+          )}
+
+          {!["choice", "numeric", "text", "algebra"].includes(question.answer_type) && (
             <Box sx={{ border: 1, borderStyle: "dashed", borderColor: "divider", borderRadius: 1, px: 1.5, py: 1.5 }}>
               <Typography color="text.secondary">Answer here</Typography>
             </Box>

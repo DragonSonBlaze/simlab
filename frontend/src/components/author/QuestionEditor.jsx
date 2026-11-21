@@ -3,7 +3,7 @@ import { Box, Button, Chip, Divider, IconButton, MenuItem, Paper, Stack, TextFie
 import ArrowDownwardIcon from "@mui/icons-material/ArrowDownward";
 import ArrowUpwardIcon from "@mui/icons-material/ArrowUpward";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
-import { ANSWER_TYPES, KINDS, stepsFromSetup } from "../../authoring/form";
+import { KINDS, answerTypesFor, stepsFromSetup } from "../../authoring/form";
 import AnswerKeyEditor from "./AnswerKeyEditor";
 import ConfirmDialog from "./ConfirmDialog";
 import { errorProps, fieldKey } from "./fieldErrors";
@@ -45,7 +45,7 @@ export default function QuestionEditor({
   const setAnswerType = (answer_type) => {
     onChange({ answer_type });
     // The old type's key is no longer checked, so drop its errors (trailing dot = everything under it).
-    ["numeric.", "choice.", "text."].forEach(onClearError);
+    ["numeric.", "choice.", "text.", "algebra."].forEach(onClearError);
   };
 
   return (
@@ -81,9 +81,9 @@ export default function QuestionEditor({
             onChange={(e) => setAnswerType(e.target.value)}
             size="small"
           >
-            {ANSWER_TYPES.map((type) => (
+            {answerTypesFor(question.answer_type).map((type) => (
               <MenuItem key={type} value={type}>
-                {type}
+                {type === "numeric" ? "numeric (frozen)" : type}
               </MenuItem>
             ))}
           </TextField>

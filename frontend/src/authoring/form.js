@@ -4,7 +4,19 @@
 export const uid = () => crypto.randomUUID();
 
 export const KINDS = ["predict", "experiment", "measure", "explain"];
-export const ANSWER_TYPES = ["numeric", "choice", "text"];
+export const ANSWER_TYPES = ["numeric", "choice", "text", "algebra"];
+// What a question can be switched to. Numeric is frozen (algebra replaced it), so it's offered only
+// to a question that already is numeric; the server still grades those.
+export const NEW_ANSWER_TYPES = ["choice", "text", "algebra"];
+export const answerTypesFor = (current) =>
+  NEW_ANSWER_TYPES.includes(current) ? NEW_ANSWER_TYPES : [...NEW_ANSWER_TYPES, current];
+
+// "L, T, \theta" -> ["L", "T", "\theta"]: the symbols an algebra answer may use, as LaTeX.
+export const parseSymbols = (text) =>
+  String(text ?? "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
 
 export const emptyOption = () => ({ uid: uid(), text: "", feedback: "" });
 export const emptySetupRow = () => ({ uid: uid(), param: "", value: "" });
@@ -12,7 +24,7 @@ export const emptySetupRow = () => ({ uid: uid(), param: "", value: "" });
 export const emptyWrongAnswer = () => ({ uid: uid(), value: "", feedback: "" });
 
 // Every question carries all three key blocks, so switching answer_type never loses typed work.
-export const emptyQuestion = (answer_type = "numeric") => ({
+export const emptyQuestion = (answer_type = "choice") => ({
   uid: uid(),
   id: null,
   attempt_count: 0,
@@ -27,6 +39,8 @@ export const emptyQuestion = (answer_type = "numeric") => ({
   // `correct` holds the option's uid, not its index, so removing an earlier option can't move the right answer.
   choice: { options: [emptyOption(), emptyOption()], correct: null },
   text: { references: [""], rubric: [""] },
+  // The reference answer in LaTeX, and the symbols an answer may use, typed as "L, T".
+  algebra: { latex: "", symbols: "" },
   // Made by the server on Save (the AI check); shown to the author, never sent back.
   metadata: {},
   metadataStale: false, // edited since the last AI check, in a way that makes the next Save re-run it
@@ -96,6 +110,9 @@ function answerKeyPayload(q) {
       wrong_answers: [], // only numeric questions have them
     };
   }
+  if (q.answer_type === "algebra") {
+    return { answer: q.algebra.latex.trim(), symbols: parseSymbols(q.algebra.symbols), wrong_answers: [] };
+  }
   // text: references[0] is the model answer; the rubric column is text, one criterion per line.
   return { answer: nonEmpty(q.text.references), rubric: nonEmpty(q.text.rubric).join("\n"), wrong_answers: [] };
 }
@@ -161,6 +178,8 @@ function questionFromApi(q) {
       unit: q.unit ?? "",
       wrong_answers: wrong.length ? wrong : [emptyWrongAnswer()], // keep one row to type into
     };
+  } else if (answer_type === "algebra") {
+    question.algebra = { latex: typeof q.answer === "string" ? q.answer : "", symbols: (q.symbols ?? []).join(", ") };
   } else if (answer_type === "choice") {
     const options = (q.choices ?? []).map((text, i) => ({ uid: uid(), text, feedback: q.choice_feedback?.[i] ?? "" }));
     question.choice = { options, correct: options[q.answer]?.uid ?? null };
@@ -219,7 +238,7 @@ export function issuesFromDrf(data) {
 // Translating them lets the issues dialog jump to, and outline, the right input.
 // `question` is the form question the error belongs to (its active answer type decides what "answer" means).
 // Unknown names (sim_setup, id...) are returned as they are; the dialog then jumps to the question card.
-const ANSWER_FIELD = { numeric: "numeric.value", choice: "choice.correct", text: "text.references" };
+const ANSWER_FIELD = { numeric: "numeric.value", choice: "choice.correct", text: "text.references", algebra: "algebra.latex" };
 const API_TO_FORM = {
   tolerance: "numeric.tolerance",
   unit: "numeric.unit",
@@ -227,6 +246,7 @@ const API_TO_FORM = {
   choices: "choice.options",
   choice_feedback: "choice.options",
   rubric: "text.rubric",
+  symbols: "algebra.symbols",
 };
 
 export function formFieldFor(apiField, question) {
