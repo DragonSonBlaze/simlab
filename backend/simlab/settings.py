@@ -95,3 +95,16 @@ REST_FRAMEWORK = {
     "DEFAULT_THROTTLE_CLASSES": [],
     "DEFAULT_THROTTLE_RATES": {"author": "120/min"},
 }
+
+# --- LLM (challenges/llm.py). The OpenAI SDK reads OPENAI_API_KEY from the environment (.env above).
+LLM_DEADLINE_S = 10  # one deadline for a whole complete_json() call, retry included
+LLM_MODEL_SETTINGS = {  # reasoning models reject temperature
+    "gpt-4.1-mini": {"temperature": 0},
+    "gpt-5.4-mini": {"reasoning": {"effort": "low"}},
+    "gpt-5.5": {"reasoning": {"effort": "low"}},
+}
+LLM_STAGES = {
+    "grade_text": {"model": "gpt-5.4-mini", "prompt": "prompts/grade_text_v1.md", "max_output_tokens": 2000},
+    "judge_feedback": {"model": "gpt-5.5", "prompt": "evals/judges/feedback_v1.md", "max_output_tokens": 2000},
+}
+LLM_PRICES_PER_1M = {}  # {"gpt-5.4-mini": {"input": …, "output": …}}: Max fills in, from OpenAI's pricing page

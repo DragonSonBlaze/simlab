@@ -1,0 +1,128 @@
+"""llm.complete_json with the OpenAI client mocked: no real calls, no key needed."""
+
+from types import SimpleNamespace
+from unittest import mock
+
+import httpx2 as httpx  # the HTTP library openai 3.x uses; only to build fake errors
+import openai
+from django.test import TestCase, override_settings
+
+from .llm import LLMError, complete_json, load_prompt
+from .models import Challenge, EvalRun, LLMCall
+
+SCHEMA = {"type": "object", "additionalProperties": False, "required": ["ok"], "properties": {"ok": {"type": "boolean"}}}
+REQUEST = httpx.Request("POST", "https://api.openai.com/v1/responses")
+
+
+def reply(text='{"ok": true}', status="completed", reason=None, refusal=False):
+    """A fake Responses API result with just the fields llm.py reads."""
+    content = [SimpleNamespace(type="refusal" if refusal else "output_text")]
+    return SimpleNamespace(
+        status=status,
+        incomplete_details=SimpleNamespace(reason=reason) if reason else None,
+        output_text=text,
+        output=[SimpleNamespace(type="message", content=content)],
+        usage=SimpleNamespace(input_tokens=120, output_tokens=30),
+    )
+
+
+def http_error(cls, code):
+    return cls("error", response=httpx.Response(code, request=REQUEST), body=None)
+
+
+class CompleteJsonTests(TestCase):
+    def call(self, *results, **kwargs):
+        """Run complete_json with the client returning (or raising) `results` in order."""
+        with mock.patch("openai.OpenAI") as client_class:
+            create = client_class.return_value.with_options.return_value.responses.create
+            create.side_effect = list(results)
+            self.create = create
+            self.client_class = client_class
+            return complete_json("grade_text", "Reply with ok.", {"answer": "hi"}, SCHEMA, **kwargs)
+
+    def rows(self):
+        return list(LLMCall.objects.order_by("id").values_list("ok", "error"))
+
+    def test_success_logs_one_ok_row(self):
+        self.assertEqual(self.call(reply()), {"ok": True})
+        self.client_class.assert_called_once_with(max_retries=0)  # the SDK must not retry on its own
+        row = LLMCall.objects.get()
+        self.assertEqual((row.stage, row.model, row.ok, row.error), ("grade_text", "gpt-5.4-mini", True, ""))
+        self.assertEqual((row.input_tokens, row.output_tokens), (120, 30))
+        self.assertGreaterEqual(row.latency_ms, 0)
+
+    def test_incomplete_retries_once(self):
+        result = self.call(reply("", status="incomplete", reason="max_output_tokens"), reply())
+        self.assertEqual(result, {"ok": True})
+        self.assertEqual(self.rows(), [(False, "incomplete:max_output_tokens"), (True, "")])
+
+    def test_bad_json_twice_raises(self):
+        with self.assertRaisesMessage(LLMError, "bad_json"):
+            self.call(reply("not json"), reply('["a list"]'))
+        self.assertEqual(self.rows(), [(False, "bad_json"), (False, "bad_json")])
+
+    def test_validate_raising_retries(self):
+        def validate(result):
+            if result["ok"] is not True:
+                raise ValueError("ok must be true")
+
+        self.assertEqual(self.call(reply('{"ok": false}'), reply(), validate=validate), {"ok": True})
+        self.assertEqual(self.rows(), [(False, "invalid: ok must be true"), (True, "")])
+
+    @override_settings(LLM_DEADLINE_S=1)
+    def test_no_retry_when_under_two_seconds_remain(self):
+        with self.assertRaisesMessage(LLMError, "bad_json"):
+            self.call(reply("not json"), reply())
+        self.assertEqual(self.create.call_count, 1)
+
+    def test_errors_that_are_not_retried(self):
+        cases = [
+            (openai.APITimeoutError(request=REQUEST), "timeout"),
+            (http_error(openai.RateLimitError, 429), "rate_limit"),
+            (http_error(openai.InternalServerError, 500), "http_500"),
+            (openai.APIConnectionError(request=REQUEST), "connection"),
+            (reply(refusal=True), "refusal"),
+        ]
+        for result, code in cases:
+            with self.subTest(code=code):
+                LLMCall.objects.all().delete()
+                with self.assertRaisesMessage(LLMError, code):
+                    self.call(result, reply())
+                self.assertEqual(self.create.call_count, 1)
+                self.assertEqual(self.rows(), [(False, code)])
+
+    def test_model_settings(self):
+        self.call(reply(), model="gpt-4.1-mini")
+        sent = self.create.call_args.kwargs
+        self.assertEqual(sent["temperature"], 0)
+        self.assertNotIn("reasoning", sent)
+
+        self.call(reply())  # the stage's default model, gpt-5.4-mini
+        sent = self.create.call_args.kwargs
+        self.assertNotIn("temperature", sent)
+        self.assertEqual(sent["reasoning"], {"effort": "low"})
+        self.assertEqual(sent["text"]["format"]["schema"], SCHEMA)
+        self.assertTrue(sent["text"]["format"]["strict"])
+        self.assertEqual(sent["max_output_tokens"], 2000)
+
+    def test_timeout_is_the_time_left(self):
+        self.call(reply())
+        timeout = self.client_class.return_value.with_options.call_args.kwargs["timeout"]
+        self.assertTrue(9 < timeout <= 10)
+
+    def test_challenge_and_eval_run_are_set(self):
+        challenge = Challenge.objects.create(title="C")
+        run = EvalRun.objects.create(task="grade_text")
+        self.call(reply(), challenge=challenge, eval_run=run)
+        row = LLMCall.objects.get()
+        self.assertEqual((row.challenge, row.eval_run), (challenge, run))
+
+    def test_a_logging_error_does_not_break_the_call(self):
+        with mock.patch.object(LLMCall.objects, "create", side_effect=RuntimeError("db down")):
+            with self.assertLogs("challenges.llm", "ERROR"):
+                self.assertEqual(self.call(reply()), {"ok": True})
+
+
+class LoadPromptTests(TestCase):
+    def test_reads_a_file_under_challenges(self):
+        self.assertTrue(load_prompt("fixtures/examples.json").lstrip().startswith("["))
