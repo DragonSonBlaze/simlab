@@ -2,6 +2,7 @@ from django.urls import path
 
 from .add_challenge_views import AuthorChallengeDetailView, AuthorChallengeListView
 from .eval_views import EvalRunDetailView, EvalRunListView, LlmUsageView
+from .review_views import ReviewDetailView, ReviewListView
 from .views import (
     AttemptCreateView,
     ChallengeDetailView,
@@ -21,6 +22,9 @@ urlpatterns = [
     # Author API (answer keys included): see add_challenge_views.py
     path("author/challenges/", AuthorChallengeListView.as_view()),
     path("author/challenges/<int:pk>/", AuthorChallengeDetailView.as_view()),
+    # The teacher's review list: attempts the guardrails marked (see review_views.py)
+    path("author/review/", ReviewListView.as_view()),
+    path("author/review/<int:pk>/", ReviewDetailView.as_view()),
     # Read-only eval API for the Evaluation page: see eval_views.py
     path("evals/runs/", EvalRunListView.as_view()),
     path("evals/runs/<int:pk>/", EvalRunDetailView.as_view()),

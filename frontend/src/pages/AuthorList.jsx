@@ -12,7 +12,8 @@ import {
   Typography,
 } from "@mui/material";
 import AddIcon from "@mui/icons-material/Add";
-import { deleteChallenge, listAuthorChallenges } from "../api";
+import { deleteChallenge, listAuthorChallenges, listReview } from "../api";
+import { openCountText } from "../authoring/reviewView";
 import StatusChip from "../components/StatusChip";
 import ConfirmDialog from "../components/author/ConfirmDialog";
 import { challengeDeleteMessage } from "../components/author/deleteMessages";
@@ -26,6 +27,14 @@ export default function AuthorList() {
   const [toDelete, setToDelete] = useState(null); // the challenge whose delete dialog is open
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState("");
+  const [reviewCount, setReviewCount] = useState(0); // answers the guardrails marked for a teacher
+
+  useEffect(() => {
+    // A failure here only hides the notice; the list itself still loads.
+    listReview("open")
+      .then((body) => setReviewCount(body.open_count))
+      .catch(() => setReviewCount(0));
+  }, []);
 
   // The author list carries the sim title and the question and attempt counts the delete warning needs.
   const load = useCallback(
@@ -72,6 +81,18 @@ export default function AuthorList() {
           New challenge
         </Button>
       </Stack>
+      {reviewCount > 0 && (
+        <Alert
+          severity="warning"
+          action={
+            <Button color="inherit" size="small" component={RouterLink} to="/author/review">
+              Review
+            </Button>
+          }
+        >
+          {openCountText(reviewCount)}: the grader marked them for a teacher to check.
+        </Alert>
+      )}
       {error && <Alert severity="error">{error}</Alert>}
       {!error && challenges === null && <CircularProgress />}
       {!error && challenges?.length === 0 && <Typography color="text.secondary">No challenges yet.</Typography>}

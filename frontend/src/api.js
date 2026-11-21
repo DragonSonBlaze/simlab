@@ -25,3 +25,10 @@ export const getAuthorChallenge = (id) => api.get(`/author/challenges/${id}/`).t
 export const createChallenge = (payload) => api.post("/author/challenges/", payload).then((r) => r.data);
 export const updateChallenge = (id, payload) => api.put(`/author/challenges/${id}/`, payload).then((r) => r.data);
 export const deleteChallenge = (id) => api.delete(`/author/challenges/${id}/`);
+
+// The teacher's review list: attempts the guardrails marked (injection phrases, a flagged or unchecked
+// answer, a failed grading call). status: "open" (default), "reviewed" or "all".
+export const listReview = (status = "open") =>
+  api.get("/author/review/", { params: { status } }).then((r) => r.data);
+export const setReviewed = (attemptId, reviewed) =>
+  api.post(`/author/review/${attemptId}/`, { reviewed }).then((r) => r.data);
