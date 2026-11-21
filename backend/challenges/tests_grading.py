@@ -1,5 +1,6 @@
 """Unit tests for grading/. Messages are referenced by constant, never copied, so Max can reword them."""
 
+import json
 import math
 from unittest import mock
 
@@ -64,12 +65,13 @@ class ChoiceTests(SimpleTestCase):
         for response in [True, False, "1", 5, -1, 1.0, None]:
             with self.subTest(response=response):
                 result = grade_choice(choice_question(), response)
-                self.assertEqual(result, {"is_correct": False, "score": 0.0, "feedback": messages.CHOICE_INVALID})
+                self.assertEqual(result, {"is_correct": False, "score": None, "feedback": messages.CHOICE_INVALID})
 
     def test_missing_or_bad_key(self):
         for answer in [None, 3, -1, True, "1"]:
             with self.subTest(answer=answer):
-                self.assertEqual(grade_choice(choice_question(answer=answer), 1)["feedback"], messages.NO_KEY)
+                result = grade_choice(choice_question(answer=answer), 1)
+                self.assertEqual(result, {"is_correct": False, "score": None, "feedback": messages.NO_KEY})
 
 
 class NumericTests(SimpleTestCase):
@@ -120,7 +122,7 @@ class NumericTests(SimpleTestCase):
         expected = messages.with_unit(messages.NUMERIC_INVALID, "s")
         for response in ["abc", "", "  ", "inf", "-inf", "nan", None, True, "1.2 s", "1,2", [1.2]]:
             with self.subTest(response=response):
-                self.assertEqual(self.grade(response), {"is_correct": False, "score": 0.0, "feedback": expected})
+                self.assertEqual(self.grade(response), {"is_correct": False, "score": None, "feedback": expected})
 
     def test_blank_unit_invalid_message_has_no_unit(self):
         feedback = self.grade("abc", unit="")["feedback"]
@@ -136,7 +138,8 @@ class NumericTests(SimpleTestCase):
     def test_missing_key_or_tolerance(self):
         for fields in [{"tolerance": None}, {"tolerance": 0}, {"tolerance": -1}, {"answer": None}, {"answer": "1.179"}]:
             with self.subTest(fields=fields):
-                self.assertEqual(self.grade("1.179", **fields)["feedback"], messages.NO_KEY)
+                result = self.grade("1.179", **fields)
+                self.assertEqual(result, {"is_correct": False, "score": None, "feedback": messages.NO_KEY})
 
     def test_feedback_never_contains_the_key_or_tolerance(self):
         key, tol = 1.179, 0.05
@@ -180,13 +183,13 @@ class TextTests(SimpleTestCase):
             with self.subTest(response=response):
                 self.assertEqual(
                     grade_text(text_question(), response),
-                    {"is_correct": False, "score": 0.0, "feedback": messages.TEXT_EMPTY},
+                    {"is_correct": False, "score": None, "feedback": messages.TEXT_EMPTY},
                 )
 
     def test_too_long(self):
         result = grade_text(text_question(), "a" * (MAX_LENGTH + 1))
         self.assertEqual(result["feedback"], messages.TEXT_TOO_LONG.format(limit=f"{MAX_LENGTH:,}"))
-        self.assertEqual(result["score"], 0.0)
+        self.assertIsNone(result["score"])
         self.assertNotIn("{limit}", result["feedback"])
 
     def test_exact_match_ignores_case_and_punctuation(self):
@@ -206,13 +209,13 @@ class TextTests(SimpleTestCase):
 class GradeTests(SimpleTestCase):
     def test_unknown_type_has_no_key(self):
         result = grade(Question(answer_type="", answer=None), "anything")
-        self.assertEqual(result, {"is_correct": False, "score": 0.0, "feedback": messages.NO_KEY})
+        self.assertEqual(result, {"is_correct": False, "score": None, "feedback": messages.NO_KEY})
 
     def test_a_bug_is_not_graded_and_does_not_raise(self):
         broken = mock.Mock(side_effect=ValueError("bug"))
         with mock.patch.dict(GRADERS, {"numeric": broken}), self.assertLogs("challenges.grading", "ERROR"):
             result = grade(numeric_question(), "1.18")
-        self.assertEqual(result, {"is_correct": False, "score": 0.0, "feedback": messages.NOT_GRADED})
+        self.assertEqual(result, {"is_correct": False, "score": None, "feedback": messages.NOT_GRADED})
 
     def test_not_implemented_passes_through(self):
         with self.assertRaises(NotImplementedError):
@@ -234,7 +237,7 @@ class GradeTests(SimpleTestCase):
                 result = grade(question, response)
                 self.assertEqual(set(result), KEYS)
                 self.assertIsInstance(result["is_correct"], bool)
-                self.assertIsInstance(result["score"], float)
+                self.assertTrue(result["score"] is None or isinstance(result["score"], float))
                 self.assertIsInstance(result["feedback"], str)
 
 
@@ -261,4 +264,96 @@ class AttemptViewTests(TestCase):
         )
         response = APIClient().post(f"/api/questions/{question.id}/attempts/", {"response": "Gravity."}, format="json")
         self.assertEqual(response.status_code, 201)
-        self.assertEqual(Attempt.objects.get(question=question).score, 0)
+        self.assertIsNone(Attempt.objects.get(question=question).score)
+        self.assertIsNone(json.loads(response.content)["score"])  # sent as null, not 0
+
+    def test_ungraded_attempts_return_a_null_score(self):
+        challenge = Challenge.objects.create(title="Grading", status="ready", simulation_id=1)
+        numeric = Question.objects.create(
+            challenge=challenge, prompt="Measure.", answer_type="numeric", answer=1.179, tolerance=0.05, unit="s"
+        )
+        placeholder = Question.objects.get(challenge_id=1)  # the starter's question: answer_type ""
+        client = APIClient()
+        for question, answer in [(numeric, "abc"), (placeholder, "0")]:
+            with self.subTest(question=question.id):
+                response = client.post(f"/api/questions/{question.id}/attempts/", {"response": answer}, format="json")
+                self.assertEqual(response.status_code, 201)
+                self.assertIsNone(json.loads(response.content)["score"])
+        wrong = client.post(f"/api/questions/{numeric.id}/attempts/", {"response": "3"}, format="json")
+        self.assertEqual(json.loads(wrong.content)["score"], 0.0)  # a real wrong answer is still 0
+
+
+class NullScoreTests(SimpleTestCase):
+    def test_every_ungraded_path_has_a_null_score(self):
+        broken = mock.Mock(side_effect=ValueError("bug"))
+        cases = [
+            (Question(answer_type=""), "x", messages.NO_KEY),
+            (choice_question(answer=None), 1, messages.NO_KEY),
+            (numeric_question(tolerance=None), "1.18", messages.NO_KEY),
+            (choice_question(), "1", messages.CHOICE_INVALID),
+            (numeric_question(), "abc", messages.with_unit(messages.NUMERIC_INVALID, "s")),
+            (text_question(), "  ", messages.TEXT_EMPTY),
+            (text_question(), "a" * (MAX_LENGTH + 1), messages.TEXT_TOO_LONG.format(limit=f"{MAX_LENGTH:,}")),
+        ]
+        for question, response, feedback in cases:
+            with self.subTest(feedback=feedback):
+                self.assertEqual(grade(question, response), {"is_correct": False, "score": None, "feedback": feedback})
+        with mock.patch.dict(GRADERS, {"numeric": broken}), self.assertLogs("challenges.grading", "ERROR"):
+            self.assertIsNone(grade(numeric_question(), "1.18")["score"])
+
+    def test_real_answers_keep_their_scores(self):
+        self.assertEqual(grade(numeric_question(), "1.18")["score"], 1.0)
+        self.assertEqual(grade(numeric_question(), "1.25")["score"], 0.5)
+        self.assertEqual(grade(numeric_question(), "3")["score"], 0.0)
+        self.assertEqual(grade(choice_question(), 0)["score"], 0.0)
+
+
+EARTH = "That's the period with Earth's gravity. Check that the Gravity menu is set to Planet X."
+HALF = "Period Trace shows a full swing, there and back. Check you didn't time only half of it."
+EXAMPLE_WRONG_ANSWERS = [{"value": 1.419, "feedback": EARTH}, {"value": 0.59, "feedback": HALF}]
+
+
+class WrongAnswerTests(SimpleTestCase):
+    def grade(self, response, wrong_answers=EXAMPLE_WRONG_ANSWERS, **fields):
+        return grade_numeric(numeric_question(wrong_answers=wrong_answers, **fields), response)
+
+    def test_author_hint_within_the_tolerance(self):
+        for x in ["1.419", "1.469", "1.369"]:  # the edges count, like a right answer's
+            with self.subTest(x=x):
+                self.assertEqual(self.grade(x), {"is_correct": False, "score": 0.0, "feedback": EARTH})
+        self.assertEqual(self.grade("0.6")["feedback"], HALF)
+        self.assertEqual(self.grade("1.5")["feedback"], messages.NUMERIC_WRONG)  # outside every row
+
+    def test_author_hint_beats_close(self):
+        rows = [{"value": 1.26, "feedback": "Specific hint."}]
+        self.assertEqual(self.grade("1.25", rows), {"is_correct": False, "score": 0.0, "feedback": "Specific hint."})
+
+    def test_author_hint_beats_the_generic_table(self):
+        self.assertEqual(self.grade("0.5895")["feedback"], HALF)  # without it: MISTAKE_HALF
+        rows = [{"value": 11.79, "feedback": "Divide by the 10 swings you timed."}]
+        self.assertEqual(self.grade("11.79", rows)["feedback"], "Divide by the 10 swings you timed.")
+
+    def test_correct_beats_an_author_row(self):
+        rows = [{"value": 1.19, "feedback": "Should never show."}]
+        self.assertEqual(self.grade("1.18", rows)["feedback"], messages.NUMERIC_CORRECT)
+
+    def test_author_order_decides_ties(self):
+        rows = [{"value": 1.5, "feedback": "First."}, {"value": 1.52, "feedback": "Second."}]
+        self.assertEqual(self.grade("1.51", rows)["feedback"], "First.")
+        self.assertEqual(self.grade("1.51", list(reversed(rows)))["feedback"], "Second.")
+
+    def test_malformed_rows_are_skipped(self):
+        good = {"value": 1.5, "feedback": "Good row."}
+        junk = ["x", None, {"value": "1.5", "feedback": "S"}, {"value": True, "feedback": "B"}, {"value": 1.5}]
+        junk += [{"value": 1.5, "feedback": "  "}, {"value": 1.5, "feedback": 7}]
+        self.assertEqual(self.grade("1.5", junk + [good])["feedback"], "Good row.")
+        for rows in [junk, None, "junk", {"value": 1.5}]:
+            with self.subTest(rows=str(rows)[:40]):
+                self.assertEqual(self.grade("1.5", rows)["feedback"], messages.NUMERIC_WRONG)
+
+    def test_hint_never_contains_the_key_unless_the_author_wrote_it(self):
+        for x in ["1.419", "0.59", "1.25", "11.79", "3"]:
+            with self.subTest(x=x):
+                self.assertNotIn(fmt(1.179), number_tokens(self.grade(x)["feedback"]))
+        rows = [{"value": 2, "feedback": "The answer is 1.179, said the author."}]
+        self.assertIn(fmt(1.179), number_tokens(self.grade("2", rows)["feedback"]))  # the author's words, as written

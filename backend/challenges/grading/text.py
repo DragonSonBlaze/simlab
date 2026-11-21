@@ -21,9 +21,9 @@ def grade_text(question, response):
     text = "" if response is None else str(response)
     standard = standardize(text)
     if not standard:
-        return {"is_correct": False, "score": 0.0, "feedback": messages.TEXT_EMPTY}
+        return {"is_correct": False, "score": None, "feedback": messages.TEXT_EMPTY}
     if len(text.strip()) > MAX_LENGTH:
-        return {"is_correct": False, "score": 0.0, "feedback": messages.TEXT_TOO_LONG.format(limit=f"{MAX_LENGTH:,}")}
+        return {"is_correct": False, "score": None, "feedback": messages.TEXT_TOO_LONG.format(limit=f"{MAX_LENGTH:,}")}
     # Exact match only (after standardising case, apostrophes and punctuation). Never fuzzy.
     # A reference that standardises to "" must not match: the empty check above already handled "".
     if any(standardize(r) == standard for r in references(question) if standardize(r)):

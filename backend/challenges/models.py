@@ -95,7 +95,8 @@ class Attempt(models.Model):
     response = models.JSONField(null=True)
     sim_state = models.JSONField(default=dict, blank=True)
     is_correct = models.BooleanField(default=False)
-    score = models.FloatField(default=0)
+    # None = not graded (no usable key, not an answer, or grading not built yet); 0 = graded wrong.
+    score = models.FloatField(null=True, blank=True, default=None)
     feedback = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 

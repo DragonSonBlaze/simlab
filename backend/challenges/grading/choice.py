@@ -11,10 +11,10 @@ def is_index(value, choices):
 def grade_choice(question, response):
     choices = question.choices or []
     if not is_index(question.answer, choices):
-        return {"is_correct": False, "score": 0.0, "feedback": messages.NO_KEY}
+        return {"is_correct": False, "score": None, "feedback": messages.NO_KEY}
     # The card sends the option's index as a number; anything else isn't an option.
     if not is_index(response, choices):
-        return {"is_correct": False, "score": 0.0, "feedback": messages.CHOICE_INVALID}
+        return {"is_correct": False, "score": None, "feedback": messages.CHOICE_INVALID}
 
     is_correct = response == question.answer
     feedback = option_feedback(question, response)
