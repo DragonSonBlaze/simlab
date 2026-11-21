@@ -67,3 +67,14 @@ This matters when a question is edited after students have submitted:
 - **Old attempts keep their version;** new attempts use the latest one.
 - **Re-grading is an explicit author action.** When a key is corrected, the author chooses whether to re-grade earlier attempts against the new key, with the old and new grades both kept.
 - **Removing a question with attempts** archives it instead of deleting it, so the attempts and the version they answered aren't lost.
+
+## 5. An LLM to help authors write hints for wrong answers
+
+**Today.** Hints are part of the question, written by the author: the feedback on each multiple-choice option, and the common wrong answers (a value plus a hint) on numeric questions. When an author leaves them out, students get a polite generic message. No LLM is involved, so a student's feedback is always something the author wrote or approved, it's the same every time, and it costs nothing when they submit.
+
+**With more time, I would have added an LLM that drafts these hints while the author is writing the question**, never while a student is answering:
+- **Numeric questions:** the LLM would propose the mistakes students are likely to make (using Earth's gravity instead of Planet X's, leaving a length in centimetres, timing half a swing), each written as a change to the formula rather than as a number. Code would then compute the wrong value each mistake gives, because an LLM's arithmetic can't be trusted for answer keys. The LLM would draft a hint for each.
+- **Multiple-choice questions:** the same step could draft feedback for any wrong option the author left blank, naming the misconception behind it.
+- **The author reviews everything,** and saves it as part of the question like any hand-written hint. Students would still only ever see stored, reviewed text.
+
+Like every LLM task here, it would need its prompt in the repo, every call logged in `LLMCall`, and its own eval. For example: do the computed wrong values match the mistakes they claim, and do the hints avoid giving the answer away?

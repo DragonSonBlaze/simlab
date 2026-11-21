@@ -241,8 +241,9 @@ The React components themselves (clicks, focus, dialogs) aren't covered. Adding 
 - **The two real challenges,** on two different PhET sims, written with this editor.
 - **Level (b) reuses** the write serializer, `check_challenge()` and the editor, and adds a draft/review status so generated challenges stay hidden until an author approves them.
 
-Further ahead, `FUTURE_SCOPE.md` covers four larger pieces:
+Further ahead, `FUTURE_SCOPE.md` covers five larger pieces:
 - checking that a question fits its simulation, using question metadata;
 - hints that get more specific on later tries;
 - separate student and teacher access;
 - versioning questions and answer keys, so an attempt is always graded against the version it answered.
+- an LLM that drafts hints for wrong answers while the author writes the question (reviewed by the author; code computes the wrong values).
