@@ -39,7 +39,7 @@ def answer(result):
     return reply(json.dumps(result))
 
 
-@override_settings(LLM_METADATA_ON_SAVE=True)
+@override_settings(LLM_METADATA_ON_SAVE=True, LLM_CALLS_IN_TESTS=True)
 class MetadataOnSaveTests(AuthorApiTestCase):
     def save(self, *results, payload=None, challenge_id=None):
         """POST (or PUT to challenge_id) with the fake client returning `results` in order."""

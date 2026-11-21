@@ -33,6 +33,7 @@ def http_error(cls, code):
     return cls("error", response=httpx.Response(code, request=REQUEST), body=None)
 
 
+@override_settings(LLM_CALLS_IN_TESTS=True)
 class CompleteJsonTests(TestCase):
     def call(self, *results, **kwargs):
         """Run complete_json with the client returning (or raising) `results` in order."""
@@ -150,3 +151,13 @@ class LoadPromptTests(TestCase):
 class MetadataFlagTests(TestCase):
     def test_metadata_on_save_is_off_under_manage_py_test(self):
         self.assertFalse(settings.LLM_METADATA_ON_SAVE)
+
+
+class SafetyNetTests(TestCase):
+    """No LLM_CALLS_IN_TESTS here: the real complete_json must refuse before it builds a client."""
+
+    def test_complete_json_refuses_under_the_test_runner(self):
+        with mock.patch("openai.OpenAI") as client_class:
+            with self.assertRaisesMessage(LLMError, "disabled_in_tests"):
+                complete_json("grade_text", "Reply with ok.", {"answer": "hi"}, SCHEMA)
+        client_class.assert_not_called()

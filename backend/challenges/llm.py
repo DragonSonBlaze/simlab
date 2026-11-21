@@ -45,6 +45,8 @@ def complete_json(stage, instructions, payload, schema, *, validate=None, model=
 
     Retries once, only on malformed output, and only if MIN_RETRY_S remain of the deadline.
     """
+    if settings.RUNNING_TESTS and not getattr(settings, "LLM_CALLS_IN_TESTS", False):
+        raise LLMError("disabled_in_tests")  # a test must fake the LLM; it must never reach OpenAI
     from openai import OpenAI  # imported here so tests and `manage.py check` work without the package or a key
 
     model = model or settings.LLM_STAGES[stage]["model"]
