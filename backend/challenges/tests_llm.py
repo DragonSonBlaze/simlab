@@ -10,7 +10,7 @@ import openai
 from django.conf import settings
 from django.test import TestCase, override_settings
 
-from .llm import LLMError, complete_json, load_prompt
+from .llm import LLMError, complete_json, load_prompt, moderate
 from .models import Challenge, EvalRun, LLMCall
 
 SCHEMA = {"type": "object", "additionalProperties": False, "required": ["ok"], "properties": {"ok": {"type": "boolean"}}}
@@ -153,6 +153,56 @@ class MetadataFlagTests(TestCase):
         self.assertFalse(settings.LLM_METADATA_ON_SAVE)
 
 
+def moderation_reply(*flagged):
+    return SimpleNamespace(results=[SimpleNamespace(flagged=f) for f in flagged])
+
+
+@override_settings(LLM_CALLS_IN_TESTS=True)
+class ModerateTests(TestCase):
+    def call(self, texts, result, **kwargs):
+        with mock.patch("openai.OpenAI") as client_class:
+            create = client_class.return_value.with_options.return_value.moderations.create
+            create.side_effect = [result]
+            self.create = create
+            self.client_class = client_class
+            return moderate(texts, **kwargs)
+
+    def test_one_request_and_blank_texts_are_not_sent(self):
+        self.assertEqual(self.call(["fine", "", "bad", None], moderation_reply(False, True)), [False, False, True, False])
+        self.assertEqual(self.create.call_args.kwargs, {"model": "omni-moderation-latest", "input": ["fine", "bad"]})
+        self.client_class.assert_called_once_with(max_retries=0)
+        timeout = self.client_class.return_value.with_options.call_args.kwargs["timeout"]
+        self.assertEqual(timeout, 5)
+        row = LLMCall.objects.get()
+        self.assertEqual((row.stage, row.model, row.ok), ("moderation", "omni-moderation-latest", True))
+
+    def test_nothing_to_check_makes_no_request(self):
+        self.assertEqual(self.call(["", "  "], moderation_reply()), [False, False])
+        self.create.assert_not_called()
+        self.assertFalse(LLMCall.objects.exists())
+
+    def test_failures_raise_and_are_logged(self):
+        cases = [
+            (openai.APITimeoutError(request=REQUEST), "timeout"),
+            (http_error(openai.RateLimitError, 429), "rate_limit"),
+            (moderation_reply(True), "bad_moderation"),  # one result for two texts
+            (ValueError("odd"), "unexpected"),
+        ]
+        for result, code in cases:
+            with self.subTest(code=code):
+                LLMCall.objects.all().delete()
+                with self.assertRaisesMessage(LLMError, code):
+                    self.call(["a", "b"], result)
+                self.assertFalse(LLMCall.objects.get().ok)
+
+    def test_challenge_and_eval_run_are_set(self):
+        challenge = Challenge.objects.create(title="C")
+        run = EvalRun.objects.create(task="grade_text")
+        self.call(["a"], moderation_reply(False), challenge=challenge, eval_run=run)
+        row = LLMCall.objects.get()
+        self.assertEqual((row.challenge, row.eval_run), (challenge, run))
+
+
 class SafetyNetTests(TestCase):
     """No LLM_CALLS_IN_TESTS here: the real complete_json must refuse before it builds a client."""
 
@@ -160,4 +210,10 @@ class SafetyNetTests(TestCase):
         with mock.patch("openai.OpenAI") as client_class:
             with self.assertRaisesMessage(LLMError, "disabled_in_tests"):
                 complete_json("grade_text", "Reply with ok.", {"answer": "hi"}, SCHEMA)
+        client_class.assert_not_called()
+
+    def test_moderate_refuses_under_the_test_runner(self):
+        with mock.patch("openai.OpenAI") as client_class:
+            with self.assertRaisesMessage(LLMError, "disabled_in_tests"):
+                moderate(["some text"])
         client_class.assert_not_called()

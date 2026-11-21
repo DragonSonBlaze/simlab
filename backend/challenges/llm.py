@@ -7,6 +7,7 @@ prompt or the student's text. Settings live in simlab/settings.py (LLM_*).
 import json
 import logging
 import time
+from contextlib import contextmanager
 from pathlib import Path
 
 from django.conf import settings
@@ -86,10 +87,17 @@ def complete_json(stage, instructions, payload, schema, *, validate=None, model=
 
 def send(client, request, timeout):
     """One request to the Responses API. API failures become LLMError with a short code."""
+    with api_errors():
+        return client.with_options(timeout=timeout).responses.create(**request)
+
+
+@contextmanager
+def api_errors():
+    """Turn the SDK's exceptions into LLMError with a short code, for every kind of request."""
     import openai
 
     try:
-        return client.with_options(timeout=timeout).responses.create(**request)
+        yield
     except openai.APITimeoutError:  # checked first: it's a subclass of APIConnectionError
         raise LLMError("timeout")
     except openai.RateLimitError:  # 429: also what a used-up spending cap looks like
@@ -98,6 +106,44 @@ def send(client, request, timeout):
         raise LLMError(f"http_{e.status_code}")
     except openai.APIConnectionError:
         raise LLMError("connection")
+
+
+def moderate(texts, *, challenge=None, eval_run=None):
+    """Is each text flagged by OpenAI's moderation check? A list of booleans, one per text.
+
+    One request for all the texts (the check is free). Blank texts aren't sent and count as not
+    flagged. Raises LLMError when the check can't run: callers decide what that means (guardrails/).
+    """
+    if settings.RUNNING_TESTS and not getattr(settings, "LLM_CALLS_IN_TESTS", False):
+        raise LLMError("disabled_in_tests")  # a test must fake the LLM; it must never reach OpenAI
+    flags = [False] * len(texts)
+    sent = [(i, text) for i, text in enumerate(texts) if isinstance(text, str) and text.strip()]
+    if not sent:
+        return flags
+    from openai import OpenAI
+
+    model = settings.LLM_MODERATION_MODEL
+    client = OpenAI(max_retries=0)
+    started, response, error = time.monotonic(), None, ""
+    try:
+        with api_errors():
+            response = client.with_options(timeout=settings.LLM_MODERATION_DEADLINE_S).moderations.create(
+                model=model, input=[text for _, text in sent]
+            )
+        results = response.results or []
+        if len(results) != len(sent):
+            raise LLMError("bad_moderation")
+        for (i, _), result in zip(sent, results):
+            flags[i] = bool(result.flagged)
+        return flags
+    except LLMError as e:
+        error = str(e)
+        raise
+    except Exception as e:  # anything odd counts as "the check couldn't run", never as "all clear"
+        error = f"unexpected: {type(e).__name__}"
+        raise LLMError("unexpected")
+    finally:
+        log_call("moderation", model, response, started, error, challenge, eval_run)
 
 
 def read(response, validate):
