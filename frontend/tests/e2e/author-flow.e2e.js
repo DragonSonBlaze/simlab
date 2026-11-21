@@ -14,7 +14,10 @@ import { validateForm } from "../../src/authoring/validate.js";
 const API = process.env.E2E_API_URL || "http://localhost:8000/api";
 // The cleanup command matches this prefix, so it never touches real challenges.
 const TITLE = `[e2e] ${sampleForm.title}`;
-const KEY_FIELDS = ["answer", "tolerance", "rubric", "choice_feedback", "measured_with", "wrong_answers"];
+const KEY_FIELDS = ["answer", "tolerance", "rubric", "choice_feedback", "measured_with", "wrong_answers", "metadata"];
+// The AI check's warnings (backend/challenges/metadata/messages.py) depend on a real model's answer,
+// so the steps below assert only the code checks' warnings, and print the AI's.
+const isAiWarning = (w) => /^(AI check:|The AI )/.test(w.message);
 
 async function call(method, url, body) {
   const res = await fetch(API + url, {
@@ -32,6 +35,7 @@ const payload = toPayload(form);
 let id = null;
 let questionIds = [];
 let savedPayload = null; // what the editor would hold after loading the saved challenge
+let firstMetadata = null; // the choice question's AI check from the POST
 
 describe("author flow against the live API", () => {
   before(async () => {
@@ -47,13 +51,21 @@ describe("author flow against the live API", () => {
     assert.deepEqual(validateForm(form, null), []);
   });
 
-  test("POST creates the challenge with no warnings", async () => {
+  test("POST creates the challenge with no warnings, and the choice question gets its AI check", async () => {
     const { status, data } = await call("POST", "/author/challenges/", payload);
     assert.equal(status, 201, JSON.stringify(data));
     id = data.id;
     questionIds = data.question_ids;
     assert.equal(questionIds.length, payload.questions.length);
-    assert.deepEqual(data.warnings, []);
+    assert.deepEqual(data.warnings.filter((w) => !isAiWarning(w)), []);
+    const ai = data.warnings.filter(isAiWarning);
+    if (ai.length) console.log("AI check warnings (not asserted):", ai);
+    // Only choice questions get metadata. Its status is "ok", or "failed" if OpenAI was down
+    // (the save still works), or "off" if LLM_METADATA_ON_SAVE=0.
+    assert.equal(data.metadata.length, payload.questions.length);
+    assert.ok(["ok", "failed", "off"].includes(data.metadata[0].status), JSON.stringify(data.metadata[0]));
+    assert.deepEqual(data.metadata.slice(1), [{}, {}]);
+    firstMetadata = data.metadata[0];
   });
 
   test("loading it back into the form gives the same payload, now with question ids", async () => {
@@ -86,6 +98,8 @@ describe("author flow against the live API", () => {
     const { status, data } = await call("PUT", `/author/challenges/${id}/`, edited);
     assert.equal(status, 200, JSON.stringify(data));
     assert.deepEqual(data.question_ids, questionIds);
+    // The choice question didn't change, so its AI check is reused, not run again.
+    if (firstMetadata.status === "ok") assert.deepEqual(data.metadata[0], firstMetadata);
     assert.ok(
       data.warnings.some((w) => w.question === 1 && /max/i.test(w.message)),
       `expected an above-max warning, got ${JSON.stringify(data.warnings)}`
