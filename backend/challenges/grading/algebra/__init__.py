@@ -6,8 +6,10 @@ grade_algebra(question, response), in order:
    -> correct, with no LLM at all
 3. else a known mistake, one module each (mistakes/): sign, upside down, a constant factor, a square
    root, one variable's power, trig, two variables swapped, a term off -> its targeted feedback
-4. else a general nudge. This is where an LLM could explain the mistake later (FUTURE_SCOPE.md); for
-   now it's a fixed message.
+4. else a likely wrong answer stored in the question's metadata (made on Save, checked by SymPy) -> its
+   hint, with 0 calls
+5. else the fixed message.
+SymPy makes every verdict and every score: on every wrong path the score is 0, whatever the words say.
 
 The key is `question.answer` (a LaTeX string) and the allowed symbols are `question.symbols` (LaTeX,
 e.g. ["L", "T"]). Feedback never shows the key.
@@ -15,11 +17,15 @@ e.g. ["L", "T"]). Feedback never shows the key.
 
 from dataclasses import asdict, dataclass, field
 
+import logging
+
 from .. import messages
 from .compare import equivalent, evaluable
 from .mistakes import classify
 from .parse import Unreadable, positive, read, symbol_name
 
+
+logger = logging.getLogger(__name__)
 
 # How a symbol is shown to a student: Greek as Unicode, subscript digits as ₁, never a SymPy name
 # like "ell" or LaTeX like "\\theta" (gap G5).
@@ -51,13 +57,15 @@ def shown_list(symbols):
 
 @dataclass
 class AlgebraGrade:
-    path: str  # no_key | unreadable | correct | mistake | unexplained
+    path: str  # no_key | unreadable | correct | mistake | known_mistake | unexplained
     is_correct: bool = False
     score: float | None = None
     feedback: str = ""
     method: str = ""  # symbolic | numeric, when correct
     mistake: str = ""  # the mistake module's CODE
     detail: dict = field(default_factory=dict)
+    feedback_source: str = ""  # unexplained: "llm" or "fixed"
+    explanation: dict = field(default_factory=dict)  # unexplained: code's facts and the model's fields, for the eval and logs
 
     def as_attempt(self):
         return {"is_correct": self.is_correct, "score": self.score, "feedback": self.feedback}
@@ -76,7 +84,8 @@ def grade_algebra(question, response):
     return grade_algebra_detailed(question, response).as_attempt()
 
 
-def grade_algebra_detailed(question, response):
+def grade_algebra_detailed(question, response, *, use_cache=True, model=None, prompt=None, eval_run=None):
+    """The full grade. The eval passes use_cache=False, its own prompt and model, and eval_run for the LLMCall rows."""
     names = allowed_names(question)
     if names is None or not isinstance(question.answer, str):
         return AlgebraGrade(path="no_key", feedback=messages.NO_KEY)
@@ -103,7 +112,30 @@ def grade_algebra_detailed(question, response):
         return AlgebraGrade(
             path="mistake", score=0.0, feedback=mistake_message(code, detail), mistake=code, detail=detail
         )
-    return AlgebraGrade(path="unexplained", score=0.0, feedback=messages.ALGEBRA_WRONG)
+    form = stored_wrong_form(question, student, names, symbols)
+    if form is not None:
+        return AlgebraGrade(
+            path="known_mistake", score=0.0, feedback=form["hint"], mistake="wrong_form",
+            detail={"latex": form["latex"], "class": form.get("class", "conceptual")},
+        )
+    return AlgebraGrade(path="unexplained", score=0.0, feedback=messages.ALGEBRA_WRONG, feedback_source="fixed")
+
+
+def stored_wrong_form(question, student, names, symbols):
+    """A likely wrong answer from the question's metadata that this answer equals, if its hint may reach students."""
+    meta = getattr(question, "metadata", None) or {}
+    if meta.get("status") != "ok":
+        return None
+    for form in (meta.get("data") or {}).get("wrong_forms") or []:
+        if not form.get("hint_usable") or not form.get("hint"):
+            continue
+        try:
+            expr = read(form.get("latex") or "", set(names))
+        except Unreadable:
+            continue
+        if equivalent(student, expr, symbols):
+            return form
+    return None
 
 
 def unreadable_message(error, question):

@@ -103,8 +103,9 @@ function checkText({ references, rubric }, add) {
 }
 
 function checkAlgebra({ latex, symbols }, add) {
-  if (blank(latex)) add("algebra.latex", "Write the reference answer in LaTeX.");
   const list = parseSymbols(symbols);
+  // An empty key is allowed when the symbols are listed: the AI derives it on Save (the server says if it's off).
+  if (blank(latex) && list.length === 0) add("algebra.latex", "Write the reference answer in LaTeX, or list the symbols and leave it empty.");
   if (new Set(list).size !== list.length) add("algebra.symbols", "A symbol is listed twice.");
   // Whether the LaTeX reads, and uses only these symbols, is checked by the server (SymPy).
 }

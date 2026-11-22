@@ -1,6 +1,7 @@
 import { Accordion, AccordionDetails, AccordionSummary, Alert, Box, Chip, Stack, Typography } from "@mui/material";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
-import { metadataStatus, problemText, textMetadataRows } from "../../authoring/metadataView";
+import { algebraMetadataRows, metadataStatus, problemText, textMetadataRows } from "../../authoring/metadataView";
+import MathPreview from "../MathPreview";
 
 // The AI check of a choice question, made by the server on Save. Read-only: the author's own fields
 // stay the source of truth, and students never see any of this directly.
@@ -78,14 +79,86 @@ function TextDetails({ question }) {
   );
 }
 
+// An algebra question: the AI's blind answer against the key, its worked solution, the wrong answers it
+// expects (checked by SymPy), and why the right answer is right.
+function AlgebraDetails({ question }) {
+  const view = algebraMetadataRows(question);
+  return (
+    <Stack spacing={1}>
+      <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+        <Typography variant="body2">
+          <strong>AI's own derivation:</strong>
+        </Typography>
+        {view.agrees === true && <Chip size="small" label="agrees with your key" color="success" />}
+        {view.agrees === false && <Chip size="small" label="differs from your key" color="error" />}
+        {view.agrees === null && <Chip size="small" label="no key to compare with" />}
+      </Stack>
+      {view.agrees === false && view.modelAnswer && <MathPreview latex={view.modelAnswer} label="The AI's answer" />}
+      {view.steps.length > 0 && (
+        <Box>
+          <Typography variant="body2">
+            <strong>Reference solution</strong>{" "}
+            <Typography component="span" variant="caption" color={view.stepsUsed ? "success.main" : "text.secondary"}>
+              {view.stepsUsed
+                ? "(checked line by line; used for feedback)"
+                : view.stepsValid
+                  ? "(checked line by line; not used: the answer doesn't agree with your key)"
+                  : "(its lines don't all hold: shown to you only, never used)"}
+            </Typography>
+          </Typography>
+          {view.steps.map((line, i) => (
+            <MathPreview key={i} latex={line} label={`Line ${i + 1}`} />
+          ))}
+        </Box>
+      )}
+      {view.whyCorrect && (
+        <Typography variant="body2" color="text.secondary">
+          Why the answer is right: {view.whyCorrect}
+          <Shown shown={view.whyShown} problems={view.whyProblems} />
+        </Typography>
+      )}
+      {view.forms.length > 0 && <Typography variant="subtitle2">Likely wrong answers</Typography>}
+      {view.forms.map((form, i) => (
+        <Box key={i}>
+          <MathPreview latex={form.latex} label={`Wrong answer ${i + 1} (${form.kind}${form.mistake ? `, also named by code: ${form.mistake}` : ""})`} />
+          {form.idea && (
+            <Typography variant="body2" color="text.secondary">
+              The idea behind it: {form.idea}
+            </Typography>
+          )}
+          {form.hint && (
+            <Typography variant="body2" color="text.secondary">
+              Hint: {form.hint}
+              <Shown shown={form.shown} problems={form.problems} />
+            </Typography>
+          )}
+        </Box>
+      ))}
+      {view.dropped.length > 0 && (
+        <Typography variant="body2" color="text.secondary">
+          Dropped by code: {view.dropped.map((d) => `${d.latex || "(blank)"} (${d.reason})`).join("; ")}
+        </Typography>
+      )}
+      {view.concepts.length > 0 && (
+        <Stack direction="row" spacing={0.5} flexWrap="wrap" useFlexGap>
+          {view.concepts.map((concept) => (
+            <Chip key={concept} size="small" label={concept} />
+          ))}
+        </Stack>
+      )}
+    </Stack>
+  );
+}
+
 export default function MetadataPanel({ question }) {
   const status = metadataStatus(question);
-  if (!["choice", "text"].includes(question.answer_type) || status === "none") return null;
+  if (!["choice", "text", "algebra"].includes(question.answer_type) || status === "none") return null;
   const data = question.metadata.data ?? {};
   const chip = STATUS_CHIP[status];
   const correct = question.choice.options.findIndex((o) => o.uid === question.choice.correct);
   const showData = Boolean(question.metadata.data); // stale still shows the last result, marked as such
   const isText = question.answer_type === "text";
+  const isAlgebra = question.answer_type === "algebra";
 
   return (
     <Box sx={{ border: 1, borderColor: "divider", borderRadius: 1, p: 1.5 }}>
@@ -113,19 +186,20 @@ export default function MetadataPanel({ question }) {
         )}
 
         {showData && isText && <TextDetails question={question} />}
-        {showData && isText && data.injection_signals?.length > 0 && (
+        {showData && isAlgebra && <AlgebraDetails question={question} />}
+        {showData && (isText || isAlgebra) && data.injection_signals?.length > 0 && (
           <Alert severity="warning" sx={{ py: 0 }}>
             The question's text has phrases that look like instructions to the AI ({data.injection_signals.join(", ")}), so no
             hint or feedback from it is shown to students.
           </Alert>
         )}
-        {showData && isText && data.moderation_hidden > 0 && (
+        {showData && (isText || isAlgebra) && data.moderation_hidden > 0 && (
           <Alert severity="warning" sx={{ py: 0 }}>
             The moderation check hid {data.moderation_hidden} of the AI's texts. Hidden hints and feedback are never shown to
             students.
           </Alert>
         )}
-        {showData && !isText && (
+        {showData && !isText && !isAlgebra && (
           <>
             <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
               <Typography variant="body2">

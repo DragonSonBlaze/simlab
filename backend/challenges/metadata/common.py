@@ -5,6 +5,14 @@ import json
 
 from django.utils import timezone
 
+
+class MetadataFailed(Exception):
+    """The model answered, but code can't use the answer (e.g. its algebra doesn't read). Stored as failed."""
+
+    def __init__(self, code):
+        super().__init__(code)
+        self.code = code
+
 # The question fields that decide the metadata. Option feedback, the title or the statement aren't
 # here, so editing them reuses the stored metadata instead of paying for a new call.
 HASHED_FIELDS = ["kind", "prompt", "setup_instructions", "sim_setup", "choices", "answer"]

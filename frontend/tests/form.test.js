@@ -357,7 +357,7 @@ describe("algebra questions", () => {
         answer: "2\\pi\\sqrt{L/g}", symbols: ["L", "g"] }],
     };
     const q = fromAuthorChallenge(api).questions[0];
-    assert.deepStrictEqual(q.algebra, { latex: "2\\pi\\sqrt{L/g}", symbols: "L, g" });
+    assert.deepStrictEqual(q.algebra, { latex: "2\\pi\\sqrt{L/g}", symbols: "L, g", aiKeyConfirmed: false });
     const back = toPayload(fromAuthorChallenge(api)).questions[0];
     assert.equal(back.answer, "2\\pi\\sqrt{L/g}");
     assert.deepStrictEqual(back.symbols, ["L", "g"]);

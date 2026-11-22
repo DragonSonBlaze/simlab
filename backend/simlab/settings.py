@@ -123,6 +123,13 @@ LLM_STAGES["metadata_text"] = {
     "max_output_tokens": 3000,
     "deadline_s": 25,
 }
+# An algebra question: a blind reference solution, likely wrong answers, and a key when the author gave none.
+LLM_STAGES["metadata_algebra"] = {
+    "model": "gpt-5.4-mini",
+    "prompt": "prompts/metadata_algebra_v1",
+    "max_output_tokens": 3000,
+    "deadline_s": 25,
+}
 # Question metadata is made by the LLM when the author saves (challenges/metadata/). LLM_METADATA_ON_SAVE=0
 # in the environment turns it off. Always off under `manage.py test`, so no test can reach OpenAI by accident.
 RUNNING_TESTS = sys.argv[1:2] == ["test"]

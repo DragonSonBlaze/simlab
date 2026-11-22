@@ -56,9 +56,10 @@ GRADER_NOTE = Policy(max_chars=200, **AUTHOR)  # partial_if, not_enough, a misco
 GRADE_RIGHT = Policy("student", 200, verdict="positive")
 GRADE_NEXT = Policy("student", 300)
 GRADE_NEXT_ALL_MET = Policy("student", 300, verdict="positive")
-# Algebra (future metadata)
+# Algebra metadata (metadata/algebra.py)
 ALGEBRA_HINT = Policy("student", 160)
 ALGEBRA_WHY_CORRECT = Policy("student", 160, verdict="positive")
+ALGEBRA_IDEA = Policy(max_chars=300, **AUTHOR)  # a wrong form's idea, for the author
 # The student's own answer: moderated in the same request, so a teacher can be told; never checked or shown.
 STUDENT_INPUT = Policy("input", 100_000, min_words=0)
 

@@ -232,3 +232,34 @@ def read(latex, allowed):
 
 def positive(name):
     return Symbol(name, positive=True)
+
+
+def read_relation(latex, allowed):
+    """One line of a worked solution, "T^2 = 4\\pi^2 L/g", -> (lhs, rhs), with positive symbols.
+
+    For the reference steps the AI writes on Save (metadata/algebra.py), never for a student's answer.
+    Any symbol may appear (a line may introduce an intermediate like K_{max}); \\varphi still counts as
+    a declared \\phi. The same safety limits as read(). Raises Unreadable.
+    """
+    text = normalised(latex or "")
+    if not text:
+        raise Unreadable("empty")
+    if DERIVATION.search(text) or WORDS_OR_UNITS.search(text) or text.count("=") != 1:
+        raise Unreadable("equation")
+    if len(text) > MAX_LENGTH or LONG_NUMBER.search(text):
+        raise Unreadable("too_big")
+    expr = parse(text)
+    if not isinstance(expr, sympy.Equality):
+        raise Unreadable("equation")
+    sides = []
+    for side in (expr.lhs, expr.rhs):
+        if not isinstance(side, sympy.Expr):
+            raise Unreadable("unreadable")
+        check_size(side)
+        side = as_products(side).xreplace({PI: sympy.pi})
+        side = side.xreplace({
+            s: Symbol(TWINS[s.name]) for s in side.free_symbols
+            if s.name not in allowed and TWINS.get(s.name) in allowed
+        })
+        sides.append(side.xreplace({s: positive(s.name) for s in side.free_symbols}))
+    return tuple(sides)

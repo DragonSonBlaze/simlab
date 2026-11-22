@@ -17,6 +17,13 @@ export const saved = (id, question_ids, uids, metadata = []) => ({ type: "saved"
 // A question has metadata once the server stored a status for it (ok, failed or off).
 const hasMetadata = (q) => Boolean(q.metadata?.status);
 
+// An algebra key left empty that the AI wrote on Save: the editor shows it, so the next Save sends it back.
+function withServerKey(q) {
+  const aiKey = q.metadata?.ai_key;
+  if (q.answer_type !== "algebra" || !aiKey || q.algebra.latex.trim()) return q;
+  return { ...q, algebra: { ...q.algebra, latex: aiKey, aiKeyConfirmed: false } };
+}
+
 export function formReducer(form, action) {
   switch (action.type) {
     case "load":
@@ -68,9 +75,7 @@ export function formReducer(form, action) {
         ...form,
         id: action.id,
         questions: form.questions.map((q) =>
-          idByUid[q.uid]
-            ? { ...q, id: idByUid[q.uid], metadata: metadataByUid[q.uid], metadataStale: false }
-            : q
+          idByUid[q.uid] ? withServerKey({ ...q, id: idByUid[q.uid], metadata: metadataByUid[q.uid], metadataStale: false }) : q
         ),
       };
     }

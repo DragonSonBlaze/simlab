@@ -191,8 +191,12 @@ test("junk in the inactive answer-type blocks is ignored", () => {
 describe("algebra rules", () => {
   const algebra = (patch) => withQuestion(3, { algebra: { ...algebraQ.algebra, ...patch } });
 
-  test("a reference answer is required", () => {
-    assert.equal(onlyError(algebra({ latex: "  " }), algebraQ.uid, "algebra.latex"), "Write the reference answer in LaTeX.");
+  test("a reference answer is required only when no symbols are listed (else the AI derives it)", () => {
+    assert.equal(
+      onlyError(algebra({ latex: "  ", symbols: "" }), algebraQ.uid, "algebra.latex"),
+      "Write the reference answer in LaTeX, or list the symbols and leave it empty."
+    );
+    noErrors(algebra({ latex: "  ", symbols: "L, T" }));
   });
 
   test("no symbol twice", () => {

@@ -82,6 +82,7 @@ export const PROBLEM_LABELS = {
   moderation_flagged: "the moderation check flagged it",
   moderation_unavailable: "the moderation check couldn't run",
   injection_in_question: "the question's text looks like instructions to the AI",
+  formula_in_words: "it spells out a formula in words",
 };
 
 // "contains a number; copies the answer", or "" when there's no reason to give.
@@ -98,3 +99,50 @@ export function heldBackReason(q, optionIndex) {
 // "Use this" only on a suggestion that still matches the question: after an edit the question,
 // options or key may have changed, so the old suggestion is re-checked on the next Save instead.
 export const canUseSuggestion = (q) => metadataStatus(q) !== "stale";
+
+// --- Algebra ---
+
+// "none" (the key is the author's), "unconfirmed" (the AI wrote it and nobody has checked it yet) or
+// "confirmed". It's the AI's only while the box still holds exactly what the AI wrote.
+export function aiKeyState(q) {
+  const meta = q.metadata ?? {};
+  const latex = (q.algebra?.latex ?? "").trim();
+  if (!meta.ai_key || latex !== meta.ai_key) return "none";
+  return meta.ai_key_confirmed || q.algebra?.aiKeyConfirmed ? "confirmed" : "unconfirmed";
+}
+
+// Why a wrong form the AI suggested was dropped, in words (codes from metadata/algebra.py).
+export const DROP_REASONS = {
+  unreadable: "it couldn't be read",
+  unknown_symbols: "it uses a symbol the question doesn't",
+  equivalent_to_key: "it's the same as the key",
+  duplicate: "it repeats another form",
+};
+
+// An algebra question's metadata, ready for the editor's panel. "Shown" means students may see it:
+// the server marked it usable (the AI's answer agrees with the key and the text passed every check).
+export function algebraMetadataRows(q) {
+  const data = q.metadata?.data ?? {};
+  return {
+    agrees: data.agrees ?? null, // true, false, or null when there was no key to compare with
+    modelAnswer: data.model_answer ?? "",
+    steps: data.steps ?? [],
+    stepsValid: data.steps_valid === true,
+    stepsUsed: data.steps_usable === true,
+    whyCorrect: data.why_correct ?? "",
+    whyShown: data.why_correct_usable === true,
+    whyProblems: data.why_correct_problems ?? [],
+    forms: (data.wrong_forms ?? []).map((f) => ({
+      latex: f.latex ?? "",
+      idea: f.idea ?? "",
+      kind: f.class ?? "",
+      mistake: f.mistake ?? "",
+      hint: f.hint ?? "",
+      shown: f.hint_usable === true,
+      problems: f.hint_problems ?? [],
+    })),
+    dropped: (data.dropped_wrong_forms ?? []).map((d) => ({ latex: d.latex ?? "", reason: DROP_REASONS[d.reason] ?? d.reason })),
+    concepts: data.concepts ?? [],
+    secondCall: data.second_call ?? null,
+  };
+}

@@ -7,6 +7,7 @@ Error wording follows frontend/src/authoring/validate.js where the same rule exi
 
 import math
 
+from django.conf import settings
 from rest_framework import serializers
 
 from .models import Challenge, Question, Simulation
@@ -164,7 +165,13 @@ def algebra_key(attrs):
         raise error("symbols", "Each symbol must be one LaTeX symbol, like L, g, \\theta or m_1.")
     if len(set(names)) != len(names):
         raise error("symbols", "A symbol is listed twice.")
-    if not isinstance(latex, str) or not latex.strip():
+    if latex is None or (isinstance(latex, str) and not latex.strip()):
+        # Empty: the AI derives the key on Save (metadata/algebra.py), from two blind calls that must agree.
+        # Only when the AI check is on, and the symbols say what the answer may use.
+        if settings.LLM_METADATA_ON_SAVE and symbols:
+            return {**EMPTY_KEY, "answer": "", "symbols": symbols}
+        raise error("answer", "Write the reference answer in LaTeX.")
+    if not isinstance(latex, str):
         raise error("answer", "Write the reference answer in LaTeX.")
     try:
         read(latex, set(names))
@@ -204,6 +211,8 @@ class QuestionWriteSerializer(serializers.Serializer):
     rubric = serializers.JSONField(required=False, allow_null=True)
     wrong_answers = serializers.JSONField(required=False, allow_null=True)
     symbols = serializers.JSONField(required=False, allow_null=True)
+    # Write-only: the author ticked "I've checked this AI-written key". Stored in the metadata, not a column.
+    ai_key_confirmed = serializers.BooleanField(required=False, default=False)
 
     def validate_sim_setup(self, setup):
         # Flat {control name: number or text}: it's sent straight to a generated sim's set_params.

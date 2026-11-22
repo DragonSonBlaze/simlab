@@ -20,13 +20,13 @@ from django.conf import settings
 from ..guardrails.injection import screen
 from ..guardrails.output import check_outputs, context_for, unavailable
 from ..llm import LLMError, complete_json, load_prompt
-from . import choice, messages, text
-from .common import source_hash, stored
+from . import algebra, choice, messages, text
+from .common import MetadataFailed, source_hash, stored
 
 logger = logging.getLogger(__name__)
 
-# answer_type -> generator module. Algebra plugs in here later; numeric is frozen.
-GENERATORS = {"choice": choice, "text": text}
+# answer_type -> generator module. Numeric is frozen.
+GENERATORS = {"choice": choice, "text": text, "algebra": algebra}
 
 
 def build_metadata(questions, simulation, existing_by_id, challenge=None, topics=()):
@@ -43,22 +43,26 @@ def build_metadata(questions, simulation, existing_by_id, challenge=None, topics
             metadata.append({})
             continue
         stage = settings.LLM_STAGES[generator.STAGE]
-        digest = source_hash(
-            generator.SCHEMA_NAME, stage["prompt"], stage["model"], simulation, question,
-            generator.HASHED_FIELDS, topics if generator.USES_TOPICS else None,
-        )
+
+        def rehash(generator=generator, stage=stage, question=question):
+            return source_hash(
+                generator.SCHEMA_NAME, stage["prompt"], stage["model"], simulation, question,
+                generator.HASHED_FIELDS, topics if generator.USES_TOPICS else None,
+            )
+
+        digest = rehash()
         previous = existing_by_id.get(question.get("id")) or {}
         if not settings.LLM_METADATA_ON_SAVE:
             # Off: no call. Stored metadata is kept while it still describes the question (same hash);
             # turning the switch off must not wipe it. A changed question can't keep metadata about the old one.
             result = previous if previous.get("status") and previous.get("source_hash") == digest else {"status": "off"}
-            metadata.append(result)
-            warnings += warnings_for(index, question, result)
-            continue
-        if previous.get("status") == "ok" and previous.get("source_hash") == digest:
+        elif previous.get("status") == "ok" and previous.get("source_hash") == digest:
             result = previous  # nothing that matters changed: no call
         else:
             result = generate(generator, stage, digest, question, simulation, challenge, topics)
+        if generator is algebra:
+            # May fill an empty key with the AI's (two agreeing calls), and tracks the author's confirmation.
+            result = algebra.settle_key(question, previous, result, rehash)
         metadata.append(result)
         warnings += warnings_for(index, question, result)
     return metadata, warnings
@@ -68,22 +72,12 @@ def generate(generator, stage, digest, question, simulation, challenge, topics=(
     """One call, validated and cleaned. Any failure becomes status "failed", never an exception."""
     args = (generator.SCHEMA_NAME, digest, stage["prompt"], stage["model"])
     try:
-        result = complete_json(
-            generator.STAGE,
-            load_prompt(stage["prompt"]),
-            generator.payload(question, simulation, list(topics)),
-            generator.SCHEMA,
-            validate=generator.validator(question),
-            challenge=challenge,
-        )
-        # Every text the model wrote goes through the output guard: code checks, then one moderation request.
-        context = context_for(question, simulation)
-        verdicts = check_outputs(generator.output_items(result, question), context, challenge=challenge)
-        if unavailable(verdicts):
-            return stored("failed", *args, error="moderation_unavailable")  # fail closed; retried on the next Save
-        signals = screen("\n".join(generator.question_texts(question)))
-        data = generator.clean(result, question, simulation, verdicts=verdicts, signals=signals)
+        make = lambda: one_call(generator, stage, question, simulation, challenge, topics)  # noqa: E731
+        # A generator may make more than one call (algebra with no key makes two, which must agree).
+        data = generator.generate(make, question) if hasattr(generator, "generate") else make()
         return stored("ok", *args, data=data)
+    except MetadataFailed as error:  # e.g. moderation couldn't run (fail closed), or the AI's maths doesn't read
+        return stored("failed", *args, error=error.code)
     except LLMError as error:
         return stored("failed", *args, error=str(error))
     except Exception:
@@ -92,13 +86,34 @@ def generate(generator, stage, digest, question, simulation, challenge, topics=(
         return stored("failed", *args, error="unexpected")
 
 
+def one_call(generator, stage, question, simulation, challenge, topics=()):
+    """One call, its output guard and the generator's clean(). Raises LLMError or MetadataFailed."""
+    result = complete_json(
+        generator.STAGE,
+        load_prompt(stage["prompt"]),
+        generator.payload(question, simulation, list(topics)),
+        generator.SCHEMA,
+        validate=generator.validator(question),
+        challenge=challenge,
+    )
+    # Every text the model wrote goes through the output guard: code checks, then one moderation request.
+    context = context_for(question, simulation)
+    verdicts = check_outputs(generator.output_items(result, question), context, challenge=challenge)
+    if unavailable(verdicts):
+        raise MetadataFailed("moderation_unavailable")  # fail closed; retried on the next Save
+    signals = screen("\n".join(generator.question_texts(question)))
+    return generator.clean(result, question, simulation, verdicts=verdicts, signals=signals)
+
+
 def warnings_for(index, question, result):
     """Author warnings from stored metadata. Reused metadata repeats them: they still apply."""
+    found = algebra.warnings_for(index, question, result, warning) if question.get("answer_type") == "algebra" else []
     if result.get("status") == "failed":
-        return [warning(index, "prompt", messages.CALL_FAILED.format(code=result.get("error") or "unknown"))]
+        if result.get("error") != "model_answer_unreadable":  # that one has its own algebra warning
+            found.insert(0, warning(index, "prompt", messages.CALL_FAILED.format(code=result.get("error") or "unknown")))
+        return found
     data = result.get("data") or {}
-    found = []
-    if data.get("agrees") is False:
+    if question.get("answer_type") == "choice" and data.get("agrees") is False:
         pick = data["model_pick"]
         text = question["choices"][pick] if 0 <= pick < len(question["choices"]) else "?"
         found.append(warning(index, "answer", messages.KEY_DISAGREES.format(number=pick + 1, text=text)))

@@ -1,5 +1,8 @@
 import {
   Button,
+  Checkbox,
+  Chip,
+  FormControlLabel,
   FormHelperText,
   IconButton,
   Radio,
@@ -13,7 +16,7 @@ import {
 import AddIcon from "@mui/icons-material/Add";
 import CloseIcon from "@mui/icons-material/Close";
 import { emptyOption, parseNumber } from "../../authoring/form";
-import { canUseSuggestion, heldBackReason, studentFeedbackFor } from "../../authoring/metadataView";
+import { aiKeyState, canUseSuggestion, heldBackReason, studentFeedbackFor } from "../../authoring/metadataView";
 import { parseSymbols } from "../../authoring/form";
 import MathPreview from "../MathPreview";
 import { errorProps, fieldKey } from "./fieldErrors";
@@ -207,14 +210,19 @@ function ChoiceKey({ question, choice, quid, errors, onClearError, onChange }) {
   );
 }
 
+export const AI_KEY_HELP = "Leave empty and the AI will derive it on Save. You'll be asked to check it.";
+export const AI_KEY_CHECKBOX = "I've checked this AI-written key";
+
 // The reference answer in LaTeX, and the symbols an answer may use. The server checks the LaTeX with
 // SymPy on Save; students answer in LaTeX too, and an equivalent expression is correct with no LLM.
-function AlgebraKey({ algebra, quid, errors, onClearError, onChange }) {
+// Left empty, the AI derives the key on Save; the author is asked to check it until they tick the box.
+function AlgebraKey({ question, algebra, quid, errors, onClearError, onChange }) {
   const set = (patch, field) => {
     onChange({ ...algebra, ...patch });
     onClearError(field);
   };
   const symbols = parseSymbols(algebra.symbols);
+  const aiKey = aiKeyState({ ...question, algebra });
   return (
     <Stack spacing={1.5}>
       <Typography variant="body2" color="text.secondary">
@@ -229,9 +237,30 @@ function AlgebraKey({ algebra, quid, errors, onClearError, onChange }) {
         fullWidth
         placeholder="\frac{a}{b}"
         inputProps={{ spellCheck: false, style: { fontFamily: "monospace" } }}
-        {...errorProps(errors, quid, "algebra.latex")}
+        {...errorProps(errors, quid, "algebra.latex", AI_KEY_HELP)}
       />
       <MathPreview latex={algebra.latex} />
+      {aiKey !== "none" && (
+        <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap" useFlexGap>
+          <Chip
+            size="small"
+            label={aiKey === "confirmed" ? "AI-written key, checked" : "AI-written key: check it"}
+            color={aiKey === "confirmed" ? "success" : "warning"}
+            variant="outlined"
+          />
+          <FormControlLabel
+            control={
+              <Checkbox
+                size="small"
+                checked={aiKey === "confirmed"}
+                disabled={Boolean(question.metadata?.ai_key_confirmed)}
+                onChange={(e) => onChange({ ...algebra, aiKeyConfirmed: e.target.checked })}
+              />
+            }
+            label={AI_KEY_CHECKBOX}
+          />
+        </Stack>
+      )}
       <TextField
         label="Symbols the answer may use"
         value={algebra.symbols}
@@ -298,7 +327,9 @@ export default function AnswerKeyEditor({ question, errors, onClearError, onChan
     case "text":
       return <TextKey text={question.text} {...shared} onChange={(text) => onChange({ text })} />;
     case "algebra":
-      return <AlgebraKey algebra={question.algebra} {...shared} onChange={(algebra) => onChange({ algebra })} />;
+      return (
+        <AlgebraKey question={question} algebra={question.algebra} {...shared} onChange={(algebra) => onChange({ algebra })} />
+      );
     default:
       return null;
   }

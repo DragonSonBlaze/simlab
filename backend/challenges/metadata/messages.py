@@ -14,3 +14,14 @@ INJECTION_IN_QUESTION = (
     "Its suggestions won't be shown to students. Check the wording."
 )
 MODERATION_HIDDEN = "The moderation check flagged some of the AI's text for this question. It's hidden, and never shown to students."
+
+# Algebra (metadata/algebra.py)
+ALGEBRA_KEY_DISAGREES = "The AI's own derivation gives a different answer from your key: check your key."
+ALGEBRA_AI_ANSWER_UNREADABLE = (
+    "The AI's answer for this question couldn't be read as LaTeX in your symbols, so its check didn't run. "
+    "The question is saved; the check runs again on the next Save."
+)
+ALGEBRA_KEY_NOT_DERIVED = (
+    "The AI couldn't derive a reliable answer; add the key yourself. Until then, answers to this question aren't graded."
+)
+ALGEBRA_AI_KEY = "The answer key was written by the AI: check it."

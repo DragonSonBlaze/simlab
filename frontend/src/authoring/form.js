@@ -39,8 +39,9 @@ export const emptyQuestion = (answer_type = "choice") => ({
   // `correct` holds the option's uid, not its index, so removing an earlier option can't move the right answer.
   choice: { options: [emptyOption(), emptyOption()], correct: null },
   text: { references: [""], rubric: [""] },
-  // The reference answer in LaTeX, and the symbols an answer may use, typed as "L, T".
-  algebra: { latex: "", symbols: "" },
+  // The reference answer in LaTeX, and the symbols an answer may use, typed as "L, T". Empty LaTeX:
+  // the AI derives the key on Save. aiKeyConfirmed: the author ticked "I've checked this AI-written key".
+  algebra: { latex: "", symbols: "", aiKeyConfirmed: false },
   // Made by the server on Save (the AI check); shown to the author, never sent back.
   metadata: {},
   metadataStale: false, // edited since the last AI check, in a way that makes the next Save re-run it
@@ -111,7 +112,9 @@ function answerKeyPayload(q) {
     };
   }
   if (q.answer_type === "algebra") {
-    return { answer: q.algebra.latex.trim(), symbols: parseSymbols(q.algebra.symbols), wrong_answers: [] };
+    const key = { answer: q.algebra.latex.trim(), symbols: parseSymbols(q.algebra.symbols), wrong_answers: [] };
+    // Write-only: the server stores the confirmation in the metadata, while the key is still the AI's.
+    return q.algebra.aiKeyConfirmed ? { ...key, ai_key_confirmed: true } : key;
   }
   // text: references[0] is the model answer; the rubric column is text, one criterion per line.
   return { answer: nonEmpty(q.text.references), rubric: nonEmpty(q.text.rubric).join("\n"), wrong_answers: [] };
@@ -136,7 +139,8 @@ function questionPayload(q, order) {
 // kind, prompt, set-up, options and key. Option feedback isn't in it, so editing feedback (or "Use this")
 // doesn't make the metadata stale, and the server doesn't re-run the check for it either.
 export function metadataSource(q) {
-  const { order, measured_with, choice_feedback, wrong_answers, id, ...source } = questionPayload(q, 0);
+  // ai_key_confirmed isn't in the server's hash either: ticking it never re-runs the check.
+  const { order, measured_with, choice_feedback, wrong_answers, id, ai_key_confirmed, ...source } = questionPayload(q, 0);
   return JSON.stringify(source);
 }
 
@@ -179,7 +183,11 @@ function questionFromApi(q) {
       wrong_answers: wrong.length ? wrong : [emptyWrongAnswer()], // keep one row to type into
     };
   } else if (answer_type === "algebra") {
-    question.algebra = { latex: typeof q.answer === "string" ? q.answer : "", symbols: (q.symbols ?? []).join(", ") };
+    question.algebra = {
+      latex: typeof q.answer === "string" ? q.answer : "",
+      symbols: (q.symbols ?? []).join(", "),
+      aiKeyConfirmed: false,
+    };
   } else if (answer_type === "choice") {
     const options = (q.choices ?? []).map((text, i) => ({ uid: uid(), text, feedback: q.choice_feedback?.[i] ?? "" }));
     question.choice = { options, correct: options[q.answer]?.uid ?? null };
