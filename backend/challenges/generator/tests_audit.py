@@ -56,7 +56,7 @@ class ThePayloadTests(AuditBase):
         self.assertEqual(list(sent), ["simulation", "challenge", "candidates", "audit", "chosen"])
         self.assertEqual(sent["chosen"], ["c1", "c3", "c5"])
         self.assertEqual([c["id"] for c in sent["candidates"]], ["c1", "c3", "c5"])
-        self.assertEqual(list(sent["audit"][0]), ["id", "key", "options", "goal", "symbols", "generator_claims", "blind", "comparison", "warnings"])
+        self.assertEqual(list(sent["audit"][0]), ["id", "key", "options", "goal", "sim", "symbols", "generator_claims", "blind", "comparison", "warnings"])
 
     def test_it_sends_the_same_simulation_and_challenge_as_pass_a(self):
         self.setup_example()
@@ -83,6 +83,19 @@ class ThePayloadTests(AuditBase):
         self.assertEqual(audit_items[1]["options"], [])
         self.assertEqual(audit_items[2]["key"], "\\frac{N\\Phi}{t}")
         self.assertEqual(audit_items[2]["symbols"], ["N", "\\Phi", "t"])
+
+    def test_the_sim_block_is_what_the_question_sets_uses_and_observes(self):
+        self.setup_example()
+        items = self.payload()["audit"]
+        for item, cand in zip(items, self.leaders):
+            reply_candidate = self.reply_["slots"][cand.slot - 1]["candidates"][cand.index]
+            self.assertEqual(list(item["sim"]), ["sim_setup", "controls_used", "observes", "measured_with"])
+            self.assertEqual(item["sim"]["controls_used"], reply_candidate["controls_used"])
+            self.assertEqual(item["sim"]["observes"], reply_candidate["observes"])
+            self.assertEqual(item["sim"]["measured_with"], reply_candidate["measured_with"])
+            self.assertEqual(item["sim"]["sim_setup"], {k: v for k, v in reply_candidate["sim_setup"].items() if v is not None})
+            self.assertNotIn(None, item["sim"]["sim_setup"].values(), "controls the model left unset are dropped")
+        self.assertTrue(items[0]["sim"]["controls_used"] and items[0]["sim"]["observes"])
 
     def test_the_goal_is_its_number_and_text(self):
         self.setup_example()

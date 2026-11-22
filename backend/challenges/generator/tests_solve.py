@@ -155,7 +155,7 @@ class ThePayloadTests(SolveBase):
                 for secret in filter(None, secrets):
                     self.assertFalse(any(secret in leaf for leaf in leaves), f"{secret!r} is in the payload")
                     self.assertNotIn(json.dumps(secret, ensure_ascii=False)[1:-1], blob)
-                forbidden = {"key", "answer", "feedback", "choice_feedback", "misconceptions", "misconception", "why_right", "why", "rubric", "points", "references", "derivation", "facts", "facts_used", "scenario", "meta", "sim_setup", "choice", "text", "algebra", "unknown", "goal"}
+                forbidden = {"key", "answer", "feedback", "choice_feedback", "misconceptions", "misconception", "why_right", "why", "rubric", "points", "references", "derivation", "facts", "facts_used", "scenario", "meta", "sim_setup", "choice", "text", "algebra", "unknown", "goal", "controls_used", "observes", "measured_with"}
                 self.assertEqual(forbidden & set(keys(sent)), set())
 
     def test_the_options_are_the_same_set_the_generator_wrote(self):

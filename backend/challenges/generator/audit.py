@@ -92,6 +92,14 @@ def goal_of(cand, plan):
     return {"number": number, "text": goals[number - 1]} if ok else None
 
 
+def sim_of(cand):
+    """What the question sets and uses on the sim, as the generator wrote it (the controls it left null dropped):
+    pass B checks it against the card and the question's steps. Pass A is never sent it (it solves from what a
+    student sees)."""
+    c = cand.candidate
+    return {"sim_setup": c["sim_setup"], "controls_used": c["controls_used"], "observes": c["observes"], "measured_with": c["measured_with"]}
+
+
 def audit_item(cand, plan, entry, challenge_signals=()):
     q = cand.question
     return {
@@ -99,6 +107,7 @@ def audit_item(cand, plan, entry, challenge_signals=()):
         "key": key_of(cand),
         "options": [{"option": i, "text": text, "feedback": q["choice_feedback"][i]} for i, text in enumerate(q["choices"])] if cand.answer_type == "choice" else [],
         "goal": goal_of(cand, plan),
+        "sim": sim_of(cand),
         "symbols": list(q["symbols"]) if cand.answer_type == "algebra" else [],
         "generator_claims": claims_of(cand, plan),
         "blind": blind_view(cand, entry),
