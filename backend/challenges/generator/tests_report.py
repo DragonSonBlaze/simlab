@@ -16,7 +16,7 @@ class ReportTests(EvaluateBase):
     def test_the_report_is_json_safe_and_has_every_section(self):
         made = self.make()
         self.assertEqual(json.loads(json.dumps(made)), made)
-        self.assertEqual(list(made), ["status", "error", "slots", "candidates", "challenge", "calls", "counts", "versions"])
+        self.assertEqual(list(made), ["status", "error", "plan", "slots", "candidates", "challenge", "calls", "counts", "versions"])
 
     def test_per_slot(self):
         made = self.make()

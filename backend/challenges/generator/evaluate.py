@@ -25,7 +25,7 @@ EVALUATED = "evaluated"
 PASS_A_FAILED = "pass_a_failed"
 PASS_B_FAILED = "pass_b_failed"
 PLAN_UNUSABLE = "plan_unusable"
-UNUSABLE_PLAN_CHECKS = {"G1", "G13", safety.INTERNAL}  # a plan reject that leaves nothing to evaluate
+UNUSABLE_PLAN_CHECKS = {"G1", "G10", "G11", "G13", safety.INTERNAL}  # a plan reject that leaves nothing to evaluate: no call is made, the author regenerates
 
 
 @dataclass
@@ -262,6 +262,8 @@ def empty_reasons(run, number, gate_rejected):
         if cand.slot == number and cand.id in run.verdicts and verdict.is_dropped(run.verdicts[cand.id]):
             found = run.verdicts[cand.id]
             reasons.append(f"{cand.id} was dropped: overall {found['overall']}, set by {', '.join(found['set_by'])}")
+    if not reasons and run.status == PLAN_UNUSABLE:
+        reasons.append(f"the plan can't be used, so no candidate was evaluated: {run.error}")
     if not reasons:
         reasons.append("the slot has no candidate")
     return reasons

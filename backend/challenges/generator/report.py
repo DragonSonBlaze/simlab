@@ -174,6 +174,12 @@ def counts(run, candidates, calls):
     }
 
 
+def plan_results(run):
+    """The gate's results for the plan (title, statement, goals, facts), as check_reply made them."""
+    found = run.gated.get("plan") if isinstance(run.gated, dict) else None
+    return [r for r in found if isinstance(r, gate.Result)] if isinstance(found, list) else []
+
+
 def call_list(run):
     """Every call the run made, in order: pass A once, pass B once or twice."""
     found = []
@@ -196,6 +202,7 @@ def make_report(run):
     return {
         "status": run.status,
         "error": run.error,
+        "plan": {"rejects": [str(r) for r in gate.rejected(plan_results(run))], "warnings": [str(r) for r in gate.warnings(plan_results(run))]},
         "slots": run.slot_results,
         "candidates": cands + gate_rejected_report(run),
         "challenge": run.challenge,
