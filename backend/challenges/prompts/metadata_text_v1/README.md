@@ -1,6 +1,6 @@
 # metadata_text_v1: preparing a written-answer question for grading
 
-**Written by Max.** The instructions for stage `metadata_text` (`simlab/settings.py`; code in `challenges/metadata/text.py`). `llm.load_prompt()` joins the files named `NN_*.md` in filename order, with a blank line between them; this README is never sent.
+**I wrote this prompt.** The instructions for stage `metadata_text` (`simlab/settings.py`; code in `challenges/metadata/text.py`). `llm.load_prompt()` joins the files named `NN_*.md` in filename order, with a blank line between them; this README is never sent.
 
 | File | What it does |
 |---|---|

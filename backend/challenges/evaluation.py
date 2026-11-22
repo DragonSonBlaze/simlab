@@ -1,6 +1,6 @@
 """The eval of the LLM tasks: `python manage.py evaluate grade_text`.
 
-It runs Max's hand-labelled cases (evals/grade_text/, loaded by eval_cases.py) through the real
+It runs the hand-labelled cases (evals/grade_text/, loaded by eval_cases.py) through the real
 grader, one after another, and saves an EvalRun with one EvalResult per case. A case passes per
 point (TEXT_PIPELINE.md §7), so two errors on different points can't cancel out.
 """
@@ -20,7 +20,7 @@ from .guardrails import GRADING_FAILED
 from .llm import CHALLENGES_DIR, LLMError, complete_json, load_prompt
 from .models import EvalResult, EvalRun, LLMCall
 
-JUDGE_PROMPT = "evals/judges/feedback_v1.md"  # Max writes it
+JUDGE_PROMPT = "evals/judges/feedback_v1.md"  # optional: the judge runs only with --judge
 
 # --- The pass rule and the numbers ---
 
@@ -95,10 +95,10 @@ def run_grade_text(*, prompt=None, model=None, label="", notes="", judge=False, 
     prompt = prompt or stage["prompt"]
     model = model or stage["model"]
     if judge and not judge_prompt_exists():
-        raise ValueError("--judge needs evals/judges/feedback_v1.md, which Max writes.")
+        raise ValueError("--judge needs evals/judges/feedback_v1.md. Write the judge prompt there first.")
     cases = load_cases(directory or EVALS_DIR / "grade_text")
     if not cases:
-        raise ValueError("No case files in evals/grade_text/. Max writes them; see its README.md.")
+        raise ValueError("No case files in evals/grade_text/. See its README.md for the format.")
     if limit is not None:
         cases = cases[:limit]
 

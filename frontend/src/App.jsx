@@ -3,7 +3,7 @@ import AddCircleOutlineIcon from "@mui/icons-material/AddCircleOutline";
 import AssessmentOutlinedIcon from "@mui/icons-material/AssessmentOutlined";
 import FactCheckOutlinedIcon from "@mui/icons-material/FactCheckOutlined";
 import ScienceOutlinedIcon from "@mui/icons-material/ScienceOutlined";
-import { Link as RouterLink, Route, Routes } from "react-router-dom";
+import { Navigate, Link as RouterLink, Route, Routes } from "react-router-dom";
 import ChallengeList from "./pages/ChallengeList";
 import ChallengePage from "./pages/ChallengePage";
 import SimulationLibrary from "./pages/SimulationLibrary";
@@ -53,6 +53,8 @@ export default function App() {
           <Route path="/author/:id/results" element={<Results />} />
           {/* One editor for both modes: create when there's no :id, edit when there is. */}
           <Route path="/author/new" element={<AddChallenge />} />
+          {/* The hackathon README names /add for the Add Challenge page. */}
+          <Route path="/add" element={<Navigate to="/author/new" replace />} />
           <Route path="/author/:id/edit" element={<AddChallenge />} />
         </Routes>
       </Container>

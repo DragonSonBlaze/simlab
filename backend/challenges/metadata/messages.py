@@ -1,4 +1,4 @@
-"""Author-facing warnings from the metadata check. DRAFT wording: Max rewrites these.
+"""Author-facing warnings from the metadata check, in one place so the wording can change together.
 
 They join the Save response's warnings, so they follow the same rules: say what to check, never block.
 """

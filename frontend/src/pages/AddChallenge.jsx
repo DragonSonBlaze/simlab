@@ -205,7 +205,6 @@ export default function AddChallenge() {
     }
 
     const payload = toPayload(form);
-    console.log("Save payload", payload); // keep during dev: shows exactly what the server receives
     setSaving(true);
     try {
       const result = form.id ? await updateChallenge(form.id, payload) : await createChallenge(payload);

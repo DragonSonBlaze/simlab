@@ -200,11 +200,8 @@ class ContextTests(TestCase):
 
 
 # Every student-facing template in grading/messages.py must pass the rules the LLM is held to.
-# Failures are reported to Max, not reworded here: the wording is his. Remove a name once it's fixed.
-KNOWN_TEMPLATE_FAILURES = {
-    "ALGEBRA_UNREADABLE[equation]": ["math"],  # "T = …"
-    "ALGEBRA_UNREADABLE[equation_lhs]": ["math"],  # "V = …"
-}
+# A template that fails is reworded in messages.py, never excused here.
+KNOWN_TEMPLATE_FAILURES = {}
 
 
 def message_templates():

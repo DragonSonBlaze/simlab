@@ -1,6 +1,6 @@
 # metadata_choice_v1
 
-**DRAFT by Claude; Max rewrites it in his own words before the metadata eval.**
+**A first draft, written with Claude.** It's the version in use; my own `metadata_choice_v2` is the next one.
 
 The instructions for stage `metadata_choice` (`simlab/settings.py`). `llm.load_prompt()` joins the files named `NN_*.md` in filename order, with a blank line between them. This README is never sent.
 

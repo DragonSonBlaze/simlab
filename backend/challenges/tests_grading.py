@@ -1,4 +1,4 @@
-"""Unit tests for grading/. Messages are referenced by constant, never copied, so Max can reword them."""
+"""Unit tests for grading/. Messages are referenced by constant, never copied, so their wording can change freely."""
 
 import json
 import zlib

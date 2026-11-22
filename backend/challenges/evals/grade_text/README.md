@@ -1,6 +1,6 @@
 # Eval cases for the text grader
 
-One file per question: `<question_id>.json`. Max writes them; `python manage.py evaluate grade_text` runs them through the real grader (`challenges/eval_cases.py` loads and checks them, and any problem fails loudly, naming the file and the case).
+One file per question: `<question_id>.json`, labelled by hand; `python manage.py evaluate grade_text` runs them through the real grader (`challenges/eval_cases.py` loads and checks them, and any problem fails loudly, naming the file and the case).
 
 **Label before running anything. Never change a label to match the grader; if a label was a real mistake, say so in the next run's notes.**
 

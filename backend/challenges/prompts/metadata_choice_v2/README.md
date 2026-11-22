@@ -1,6 +1,6 @@
 # metadata_choice_v2: hints for a multiple-choice question
 
-**Written by Max.** Not in use yet: `simlab/settings.py` still points the `metadata_choice` stage at `prompts/metadata_choice_v1`. `llm.load_prompt()` joins the files named `NN_*.md` in filename order, with a blank line between them; this README is never sent.
+**My next version of the multiple-choice prompt.** Not in use yet: `simlab/settings.py` still points the `metadata_choice` stage at `prompts/metadata_choice_v1`. `llm.load_prompt()` joins the files named `NN_*.md` in filename order, with a blank line between them; this README is never sent.
 
 | File | What it does |
 |---|---|

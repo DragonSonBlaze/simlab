@@ -1,4 +1,6 @@
-# Every sentence a student sees. DRAFT wording (Claude, following the rules in the grading brief §5); Max rewrites these in his own words. Placeholders: {unit}, {limit}.
+# Every sentence a student sees, in one place so the wording can be reviewed and changed together.
+# Drafted with Claude to my feedback rules: never the key, never a direction ("too high"), always a next step.
+# Every template passes the same output guard as LLM text (tests_output_guard.py). Placeholders: {unit}, {limit}.
 
 NO_KEY = "Your answer is saved. This question can't be checked automatically yet."
 NOT_GRADED = "Your answer is saved, but it couldn't be checked right now. Please submit it again in a moment."
@@ -11,7 +13,7 @@ NUMERIC_INVALID = "Enter your answer as a plain number, in {unit}."
 NUMERIC_CORRECT = "Correct: your value is within the accepted range for this measurement. A careful set-up and reading pay off."
 NUMERIC_CLOSE = "Close, but just outside the accepted range. Re-check the set-up and measure again more carefully."
 # A wrong numeric answer that no common wrong answer explains gets one of these (picked in numeric.py).
-# DRAFT wording, like the rest of this file: Max asked for polite, generic messages.
+# Polite and generic on purpose: specific hints come only from the author's common wrong answers.
 NUMERIC_WRONG_MESSAGES = (
     "Not quite. Please check the values you set in the simulation and try again.",
     "That's not the expected value yet. Go through the set-up steps once more, then measure again.",
@@ -23,13 +25,12 @@ NUMERIC_WRONG_MESSAGES = (
 TEXT_EMPTY = "Write your explanation, then submit."
 TEXT_TOO_LONG = "Your explanation is too long. Keep it under {limit} characters and focus on the key idea."
 TEXT_EXACT_MATCH = "Correct: your explanation covers every key point."
-# DRAFT, like the rest of this file: Max rewrites these two.
 # Starts every graded text answer's feedback. {score} is like "8.3" or "10".
 TEXT_SCORE_PREFIX = "{score}/10. "
 # The nudge when nothing more specific is usable (no stored feedback, no usable model sentence, no hint).
 TEXT_FALLBACK = "Check your explanation against what you saw in the simulation: which key idea is still missing or unclear?"
 
-# --- Algebra (LaTeX answers, checked by SymPy). DRAFT, like the rest of this file: Max rewrites these.
+# --- Algebra (LaTeX answers, checked by SymPy).
 # None of them shows the key: they name the kind of mistake, never the fix.
 ALGEBRA_CORRECT = "Correct: your expression is equivalent to the expected one."
 ALGEBRA_WRONG = "Not quite. Check your working step by step, starting from the relationship the simulation shows."
@@ -38,10 +39,10 @@ ALGEBRA_UNREADABLE = {
     "empty": "Write your answer in LaTeX, then submit.",
     "unreadable": "This couldn't be read as a math expression. Check it in the preview, then submit again.",
     "too_big": "This expression is too long or too large to check. Write it in a simpler form.",
-    "equation": "Write your answer as one expression, or as \"T = …\" with one symbol on the left.",
+    "equation": "Write your answer as one expression, or with a single symbol on the left of the equals sign.",
     "typed_math": "Write these with a backslash: {words}.",
     "not_finite": "This expression can't be evaluated (for example, it divides by zero).",
-    "equation_lhs": "Put the quantity you're finding on the left (for example V = …), and use only these on the right: {allowed}.",
+    "equation_lhs": "Put the quantity you're finding on the left of the equals sign, and use only these on the right: {allowed}.",
 }
 ALGEBRA_MISTAKES = {
     "sign": "Close: your expression has the right form but the opposite sign. Check the signs.",

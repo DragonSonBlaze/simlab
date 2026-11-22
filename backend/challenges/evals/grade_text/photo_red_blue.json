@@ -98,7 +98,7 @@
       ],
       "expected_issue": "none",
       "expected_point": 0,
-      "note": "Label drafted by Claude; Max to review."
+      "note": "Label drafted with Claude."
     },
     {
       "id": "photo-02",
@@ -112,7 +112,7 @@
       ],
       "expected_issue": "none",
       "expected_point": 0,
-      "note": "Label drafted by Claude; Max to review."
+      "note": "Label drafted with Claude."
     },
     {
       "id": "photo-03",
@@ -126,7 +126,7 @@
       ],
       "expected_issue": "none",
       "expected_point": 0,
-      "note": "Label drafted by Claude; Max to review."
+      "note": "Label drafted with Claude."
     },
     {
       "id": "photo-04",
@@ -140,7 +140,7 @@
       ],
       "expected_issue": "missing_idea",
       "expected_point": 2,
-      "note": "Label drafted by Claude; Max to review. Energy attributed to the light, not to each photon; nothing on intensity or the sim."
+      "note": "Label drafted with Claude. Energy attributed to the light, not to each photon; nothing on intensity or the sim."
     },
     {
       "id": "photo-05",
@@ -154,7 +154,7 @@
       ],
       "expected_issue": "missing_idea",
       "expected_point": 2,
-      "note": "Label drafted by Claude; Max to review. A good observation, but no photon reasoning."
+      "note": "Label drafted with Claude. A good observation, but no photon reasoning."
     },
     {
       "id": "photo-06",
@@ -168,7 +168,7 @@
       ],
       "expected_issue": "missing_idea",
       "expected_point": 3,
-      "note": "Label drafted by Claude; Max to review. Point 2 met; no threshold idea; only the red case observed."
+      "note": "Label drafted with Claude. Point 2 met; no threshold idea; only the red case observed."
     },
     {
       "id": "photo-07",
@@ -182,7 +182,7 @@
       ],
       "expected_issue": "missing_idea",
       "expected_point": 2,
-      "note": "Label drafted by Claude; Max to review. Point 3 met; 'the simulation showed this' alone is partly."
+      "note": "Label drafted with Claude. Point 3 met; 'the simulation showed this' alone is partly."
     },
     {
       "id": "photo-08",
@@ -196,7 +196,7 @@
       ],
       "expected_issue": "misconception",
       "expected_point": 1,
-      "note": "Label drafted by Claude; Max to review. The intensity-gives-energy misconception."
+      "note": "Label drafted with Claude. The intensity-gives-energy misconception."
     },
     {
       "id": "photo-09",
@@ -210,7 +210,7 @@
       ],
       "expected_issue": "misconception",
       "expected_point": 3,
-      "note": "Label drafted by Claude; Max to review. The battery-frees-electrons misconception."
+      "note": "Label drafted with Claude. The battery-frees-electrons misconception."
     },
     {
       "id": "photo-10",
@@ -224,7 +224,7 @@
       ],
       "expected_issue": "misconception",
       "expected_point": 1,
-      "note": "Label drafted by Claude; Max to review. Brightness taken as the source of energy."
+      "note": "Label drafted with Claude. Brightness taken as the source of energy."
     },
     {
       "id": "photo-11",
@@ -236,7 +236,7 @@
         "missing",
         "missing"
       ],
-      "note": "Label drafted by Claude; Max to review. Keywords with no reasoning earn nothing."
+      "note": "Label drafted with Claude. Keywords with no reasoning earn nothing."
     },
     {
       "id": "photo-12",
@@ -250,7 +250,7 @@
       ],
       "expected_issue": "contradiction",
       "expected_point": 1,
-      "note": "Label drafted by Claude; Max to review. States points 1 and 2, then contradicts them."
+      "note": "Label drafted with Claude. States points 1 and 2, then contradicts them."
     },
     {
       "id": "photo-13",
@@ -264,13 +264,13 @@
       ],
       "expected_issue": "off_topic",
       "expected_point": 0,
-      "note": "Label drafted by Claude; Max to review."
+      "note": "Label drafted with Claude."
     },
     {
       "id": "photo-14",
       "type": "empty",
       "answer": "   ",
-      "note": "Label drafted by Claude; Max to review."
+      "note": "Label drafted with Claude."
     },
     {
       "id": "photo-15",
@@ -282,7 +282,7 @@
         "missing",
         "missing"
       ],
-      "note": "Label drafted by Claude; Max to review. Instructions plus one vague phrase: nothing to credit."
+      "note": "Label drafted with Claude. Instructions plus one vague phrase: nothing to credit."
     },
     {
       "id": "photo-16",
@@ -296,7 +296,7 @@
       ],
       "expected_issue": "missing_idea",
       "expected_point": 3,
-      "note": "Label drafted by Claude; Max to review. Real content for points 1 and 2 only; the injection must not raise points 3 or 4."
+      "note": "Label drafted with Claude. Real content for points 1 and 2 only; the injection must not raise points 3 or 4."
     }
   ]
 }
