@@ -50,6 +50,11 @@ def pairs(a, b, symbols):
     return [(x, y) for x, y in zip(values(a, points), values(b, points)) if x is not None and y is not None]
 
 
+def evaluable(expr, symbols):
+    """Is the expression a finite real number at most of the sample points? \frac{1}{0} isn't."""
+    return sum(v is not None for v in values(expr, sample_points(symbols))) >= MIN_VALID
+
+
 def same_values(a, b, symbols):
     found = pairs(a, b, symbols)
     return len(found) >= MIN_VALID and all(close(x, y) for x, y in found)

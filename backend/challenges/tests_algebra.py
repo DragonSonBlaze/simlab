@@ -161,6 +161,13 @@ class NotGradedTests(SimpleTestCase):
         self.assertEqual(graded(r"\frac{L}{T").feedback, messages.ALGEBRA_UNREADABLE["unreadable"])
         self.assertEqual(graded(None).feedback, messages.ALGEBRA_UNREADABLE["empty"])
 
+    def test_an_answer_with_no_value_is_not_graded(self):
+        for answer in [r"\frac{1}{0}", r"\frac{L}{0}", r"\sqrt{-L}"]:
+            with self.subTest(answer=answer):
+                result = graded(answer)
+                self.assertEqual((result.path, result.score, result.mistake), ("unreadable", None, ""))
+                self.assertEqual(result.feedback, messages.ALGEBRA_UNREADABLE["not_finite"])
+
     def test_a_broken_key_is_no_key(self):
         for fields in [{"answer": None}, {"answer": r"\frac{L}{"}, {"symbols": ("Lg",)}, {"answer": r"L q"}]:
             with self.subTest(fields=fields):

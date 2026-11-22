@@ -16,7 +16,7 @@ e.g. ["L", "T"]). Feedback never shows the key.
 from dataclasses import asdict, dataclass, field
 
 from .. import messages
-from .compare import equivalent
+from .compare import equivalent, evaluable
 from .mistakes import classify
 from .parse import Unreadable, positive, read, symbol_name
 
@@ -63,6 +63,9 @@ def grade_algebra_detailed(question, response):
         return AlgebraGrade(path="unreadable", feedback=unreadable_message(error, question), detail={"code": error.code})
 
     symbols = {positive(name) for name in names}
+    if not evaluable(student, symbols):
+        # Before any comparison: an answer with no value (e.g. it divides by zero) isn't wrong, it's unreadable (G2).
+        return AlgebraGrade(path="unreadable", feedback=messages.ALGEBRA_UNREADABLE["not_finite"], detail={"code": "not_finite"})
     method = equivalent(student, key, symbols)
     if method:
         return AlgebraGrade(path="correct", is_correct=True, score=1.0, feedback=messages.ALGEBRA_CORRECT, method=method)
