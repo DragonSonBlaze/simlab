@@ -83,6 +83,27 @@ class ReadTests(SimpleTestCase):
                     read(latex, {"L", "T"})
                 self.assertEqual(caught.exception.code, code)
 
+    def test_a_cut_off_answer_is_sent_back_not_graded(self):
+        # parse_latex drops what it can't read at the end, so these used to be graded as the part before it.
+        photo = {"answer": r"\frac{hf-\phi}{e}", "symbols": ("h", "f", r"\phi", "e")}
+        cut = {
+            r"(hf - \phi)/": photo, r"\frac{hf-\phi}{e}+": photo, r"hf-": photo, r"\frac{hf-\phi}{e}*": photo,
+            r"(hf-\phi)/e)": photo, r"\frac{hf-\phi}{e}-": photo, r"hf-\phi/": photo,
+            r"4\pi^2L/": {}, r"\frac{4\pi^2 L}{T^2}+": {}, r"4\pi^2L/T^": {}, r"4\pi^2L/T^2)": {},
+            r"\frac{4\pi^2 L}{T^2}^": {}, r"4\pi^2 L \cdot": {}, r"\left(\frac{2\pi}{T}\right)^2 L)": {},
+        }
+        for answer, fields in cut.items():
+            with self.subTest(answer=answer):
+                result = graded(answer, **fields)
+                self.assertEqual((result.path, result.score, result.detail), ("unreadable", None, {"code": "unreadable"}))
+        still = {
+            r"\left(\frac{2\pi}{T}\right)^2 L": {}, r"L\left(\frac{2\pi}{T}\right)^{2}": {},
+            r"\frac{L}{(T/(2\pi))^2}": {}, r"V = \frac{hf-\phi}{e}": photo, r"\frac{1}{e}\left(hf-\phi\right)": photo,
+        }
+        for answer, fields in still.items():
+            with self.subTest(answer=answer):
+                self.assertTrue(graded(answer, **fields).is_correct)
+
     def test_hostile_input_is_refused_quickly(self):
         started = time.monotonic()
         for latex in [r"2^{2^{100}}", r"9^{9^{9}}", r"10^{1000000}", "+".join(["L"] * 500), r"(L+1)^{50}"]:

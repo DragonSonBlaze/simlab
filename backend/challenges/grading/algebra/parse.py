@@ -35,10 +35,39 @@ class Unreadable(Exception):
         self.detail = detail
 
 
+# parse_latex silently drops whatever it can't read at the end: "4\\pi^2L/T^" comes back as 4π²L/T and
+# "(hf-\\phi)/e)" as (hf-φ)/e. A cut-off answer would then be graded as if the missing part weren't there,
+# often with a confident, wrong diagnosis. strict=True isn't the fix: it also refuses the valid
+# "\\left(\\frac{2\\pi}{T}\\right)^2 L". So two plain checks run first.
+TRAILING_OPERATOR = re.compile(r"(?:[-+*/^_=]|\\(?:cdot|times|div))$")
+BRACKETS = {")": "(", "]": "[", "}": "{"}
+ESCAPED_BRACE = re.compile(r"\\[{}]")  # \{ and \} are printed braces, not grouping
+
+
+def cut_off(text):
+    """True when the text ends with an operator or its brackets don't balance (it was cut off or mistyped).
+
+    \\left( and \\right) count as ordinary brackets; the escaped braces \\{ and \\} are ignored."""
+    text = text.strip()
+    if TRAILING_OPERATOR.search(text):
+        return True
+    counts = dict.fromkeys(BRACKETS.values(), 0)
+    for char in ESCAPED_BRACE.sub("", text):
+        if char in counts:
+            counts[char] += 1
+        elif char in BRACKETS:
+            counts[BRACKETS[char]] -= 1
+            if counts[BRACKETS[char]] < 0:  # closed before it was opened
+                return True
+    return any(counts.values())
+
+
 def parse(text):
     """LaTeX -> an unevaluated SymPy object. Raises Unreadable."""
     from sympy.parsing.latex import parse_latex  # loads the ANTLR parser only when needed
 
+    if cut_off(text):
+        raise Unreadable("unreadable")
     try:
         return parse_latex(text)
     except RecursionError:  # e.g. a sum of hundreds of terms
