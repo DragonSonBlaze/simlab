@@ -7,7 +7,7 @@ import unittest
 from challenges.generator import brief, gate
 from challenges.generator.bank import example_for, load_bank
 from challenges.generator.convert import example_as_reply
-from challenges.generator.evaluate import evaluate, evaluate_report
+from challenges.generator.evaluate import author_payload, chosen_cands, evaluate, evaluate_report
 from challenges.generator.exampleruns import example_slots, gate_reply
 from challenges.generator.harness import STORYLINE, EvaluatorTestCase
 from challenges.generator.tests_evaluate import drop, timeout
@@ -371,3 +371,52 @@ class Holes(FeatureBase):
         made = self.report()
         self.assertEqual((made["challenge"]["dropped"], made["challenge"]["parts"]["builds"]["band"]), (True, [9, 10]))
         self.assertEqual(made["counts"]["drops_on_grade_alone"], 1)
+
+
+class F9TheAuthorPayloadFromARun(FeatureBase):
+    def evaluated(self):
+        return evaluate(self.sim, self.reply, self.slots, self.gated, seed=7)
+
+    def test_a_kept_challenge_gives_its_questions_in_slot_order(self):
+        run = self.evaluated()
+        self.assertEqual([(c.id, c.slot, c.answer_type) for c in chosen_cands(run)], [("c1", 1, "choice"), ("c3", 2, "text"), ("c5", 3, "algebra")])
+        built = author_payload(run)
+        self.assertEqual((built["simulation"], built["title"], built["statement"]), (self.sim.id, self.reply["title"], self.reply["statement"]))
+        self.assertEqual(built["learning_goals"], self.reply["learning_goals"])
+        self.assertEqual([q["answer_type"] for q in built["questions"]], ["choice", "text", "algebra"])
+        self.assertEqual([q["prompt"] for q in built["questions"]], [self.reply["slots"][i]["candidates"][0]["prompt"] for i in range(3)])
+
+    def test_a_twin_takes_its_slots_place(self):
+        self.reply["slots"][0]["candidates"][1]["scenario"] += " (a second scenario)"
+        self.reply["slots"][0]["candidates"][1]["prompt"] += " Think about the loops."
+        self.fake.script["evaluate_audit"] = [drop("c1")]
+        run = self.evaluated()
+        built = author_payload(run)
+        self.assertEqual([c.id for c in chosen_cands(run)], ["c2", "c3", "c5"])
+        self.assertTrue(built["questions"][0]["prompt"].endswith("Think about the loops."))
+        self.assertEqual(len(built["questions"]), 3)
+
+    def test_a_dropped_challenge_gives_none(self):
+        break_setup(self.reply, 1)
+        break_setup(self.reply, 2)
+        self.regate()
+        run = self.evaluated()
+        self.assertTrue(run.challenge["dropped"])
+        self.assertIsNone(author_payload(run))
+
+    def test_an_unevaluated_challenge_is_not_dropped_so_it_is_returned(self):
+        self.fake.script["evaluate_audit"] = [timeout()]
+        run = self.evaluated()
+        self.assertEqual(len(author_payload(run)["questions"]), 3)
+
+
+class F9PlanThatCantBeUsed(FeatureBase):
+    title = PENDULUM
+
+    def test_a_plan_that_cant_be_used_gives_none(self):
+        self.reply["statement"] += " On Planet X the gravity is 14.2 m/s^2."
+        self.regate()
+        run = evaluate(self.sim, self.reply, self.slots, self.gated, seed=7)
+        self.assertEqual(run.status, "plan_unusable")
+        self.assertEqual(chosen_cands(run), [])
+        self.assertIsNone(author_payload(run))

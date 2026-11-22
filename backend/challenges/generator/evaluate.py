@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from ..guardrails.injection import screen
 from . import audit, gate, report, safety, solve, verdict
 from .brief import Card
+from .convert import challenge_payload
 
 # The run's status
 EVALUATED = "evaluated"
@@ -78,6 +79,22 @@ def challenge_signals(plan):
     texts = [("title", plan.get("title")), ("statement", plan.get("statement"))]
     texts += [(f"learning goal {i + 1}", goal) for i, goal in enumerate(plan.get("learning_goals") or [])]
     return [f"possible instruction in the {where} ({name})" for where, text in texts if isinstance(text, str) for name in screen(text)]
+
+
+def chosen_cands(run):
+    """The Cands in the final set, one per kept slot, in slot order (the report's `chosen` ids, as objects)."""
+    by_id = {cand.id: cand for cand in run.cands}
+    return [by_id[r["chosen"]] for r in run.slot_results if r["chosen"] in by_id]
+
+
+def author_payload(run):
+    """The author API's challenge payload for a run (convert.challenge_payload): the plan's title, statement and
+    goals and the chosen questions in slot order. None when the challenge was dropped: nothing reaches the author's
+    form. A challenge pass B never graded is not dropped, so it is returned (its report says it was not evaluated)."""
+    if run.status == PLAN_UNUSABLE or run.challenge.get("dropped", True):
+        return None
+    chosen = [(cand.candidate, cand.answer_type) for cand in chosen_cands(run)]
+    return challenge_payload(getattr(run.simulation, "id", None), run.plan, chosen)
 
 
 def plan_of(reply):
