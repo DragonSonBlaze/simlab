@@ -219,7 +219,7 @@ A written-answer question gets one call on Save that prepares it for the grader:
 
 ### Results per question (`/author/:id/results`)
 
-The teacher's view of how a class did, per question, from `GET /api/author/challenges/<id>/stats/` (author-side, because it shows students' answers):
+The teacher's evaluation page: a class overview (one row per question with answers, % correct, average mark and how many need review; the average across questions and the lowest), then each question in detail, from `GET /api/author/challenges/<id>/stats/` (author-side, because it shows students' answers):
 - **Headline numbers:** answers, correct, average score out of 10, not graded.
 - **Multiple choice:** a bar per option, single colour, with the correct option in the "good" green and labelled "✓ correct" so it never relies on colour alone. Counts and percentages sit at the bar ends, and every bar has a hover tooltip.
 - **Written and algebra answers:** score columns out of 10. Only the tallest is labelled; the tooltip and the answers table carry the rest.

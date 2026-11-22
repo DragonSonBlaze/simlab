@@ -36,6 +36,7 @@ def question_stats(question, attempts):
         "attempts": len(attempts),
         "graded": len(graded),
         "correct": sum(1 for a in attempts if a.is_correct),
+        "needs_review": sum(1 for a in attempts if a.review_reasons and a.reviewed_at is None),
         "average_score": sum(a.score for a in graded) / len(graded) if graded else None,
         "score_distribution": [{"score": mark, "count": distribution.get(mark, 0)} for mark in range(11)],
         # What students were told, most common first: the teacher's view of the feedback.

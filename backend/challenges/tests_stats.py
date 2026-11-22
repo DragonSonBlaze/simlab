@@ -49,6 +49,7 @@ class StatsTests(TestCase):
         self.assertEqual(len(q["answers"]), 4)
         self.assertEqual(q["answers"][0]["response"], "answer None")  # newest first
         self.assertTrue(q["answers"][0]["flagged"])
+        self.assertEqual(q["needs_review"], 1)
 
     def test_no_attempts_and_unknown_challenge(self):
         empty = Challenge.objects.create(title="Empty", status="ready", simulation_id=3)

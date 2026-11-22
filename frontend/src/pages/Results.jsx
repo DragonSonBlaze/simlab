@@ -21,7 +21,7 @@ import {
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import { getChallengeStats } from "../api";
 import { responseText } from "../authoring/reviewView";
-import { outOf10, summary } from "../authoring/resultsView";
+import { outOf10, overview, summary } from "../authoring/resultsView";
 import OptionBars from "../components/results/OptionBars";
 import ScoreColumns from "../components/results/ScoreColumns";
 
@@ -39,9 +39,51 @@ function Stat({ label, value }) {
   );
 }
 
-function QuestionResults({ q }) {
+// The whole challenge at a glance; each row jumps to its question below.
+function Overview({ questions }) {
+  const { rows, tiles } = overview(questions);
+  const jump = (id) => document.getElementById(`question-${id}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
   return (
     <Paper variant="outlined" sx={{ p: 2 }}>
+      <Stack spacing={2}>
+        <Typography variant="subtitle1">Class overview</Typography>
+        <Grid container spacing={2}>
+          {tiles.map((t) => (
+            <Stat key={t.label} {...t} />
+          ))}
+        </Grid>
+        <Table size="small">
+          <TableHead>
+            <TableRow>
+              <TableCell>Question</TableCell>
+              <TableCell>Type</TableCell>
+              <TableCell align="right">Answers</TableCell>
+              <TableCell align="right">Correct</TableCell>
+              <TableCell align="right">Average</TableCell>
+              <TableCell align="right">Need review</TableCell>
+            </TableRow>
+          </TableHead>
+          <TableBody>
+            {rows.map((r) => (
+              <TableRow key={r.id} hover onClick={() => jump(r.id)} sx={{ cursor: "pointer" }}>
+                <TableCell>Question {r.number}</TableCell>
+                <TableCell>{r.type}</TableCell>
+                <TableCell align="right">{r.answers}</TableCell>
+                <TableCell align="right">{r.correct}</TableCell>
+                <TableCell align="right">{r.average}</TableCell>
+                <TableCell align="right">{r.needsReview || "–"}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </Stack>
+    </Paper>
+  );
+}
+
+function QuestionResults({ q }) {
+  return (
+    <Paper variant="outlined" sx={{ p: 2, scrollMarginTop: 16 }} id={`question-${q.id}`}>
       <Stack spacing={2}>
         <Stack direction="row" spacing={1} alignItems="center">
           <Typography variant="subtitle1">Question {q.number}</Typography>
@@ -148,7 +190,7 @@ export default function Results() {
     <Stack spacing={2}>
       <Stack direction="row" alignItems="center" spacing={1} flexWrap="wrap" useFlexGap>
         <Typography variant="h5" sx={{ flexGrow: 1 }}>
-          Results{data ? `: ${data.challenge.title || `Challenge ${data.challenge.id}`}` : ""}
+          Class results{data ? `: ${data.challenge.title || `Challenge ${data.challenge.id}`}` : ""}
         </Typography>
         <Button component={RouterLink} to={`/author/${id}/edit`}>
           Edit
@@ -163,6 +205,7 @@ export default function Results() {
       </Typography>
       {error && <Alert severity="error">{error}</Alert>}
       {!error && data === null && <CircularProgress />}
+      {data && <Overview questions={data.questions} />}
       {data?.questions.map((q) => (
         <QuestionResults key={q.id} q={q} />
       ))}

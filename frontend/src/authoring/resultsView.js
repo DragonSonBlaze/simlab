@@ -48,3 +48,29 @@ export function scoreColumns(q) {
     labelled: most > 0 && r.count === most,
   }));
 }
+
+// The class overview at the top of the page: one row per question, the average across the questions
+// that have graded answers, and the question with the lowest average (where the class struggled most).
+export function overview(questions = []) {
+  const rows = questions.map((q) => ({
+    id: q.id,
+    number: q.number,
+    type: q.answer_type || "–",
+    answers: q.attempts ?? 0,
+    correct: q.attempts ? percent(q.correct, q.attempts) : "–",
+    average: outOf10(q.average_score),
+    needsReview: q.needs_review ?? 0,
+  }));
+  const scored = questions.filter((q) => isNumber(q.average_score));
+  const mean = scored.length ? scored.reduce((sum, q) => sum + q.average_score, 0) / scored.length : null;
+  const lowest = scored.length ? scored.reduce((low, q) => (q.average_score < low.average_score ? q : low)) : null;
+  return {
+    rows,
+    tiles: [
+      { label: "Answers", value: String(rows.reduce((sum, r) => sum + r.answers, 0)) },
+      { label: "Average across questions", value: outOf10(mean) },
+      { label: "Lowest average", value: lowest ? `Question ${lowest.number} (${outOf10(lowest.average_score)})` : "–" },
+      { label: "Need review", value: String(rows.reduce((sum, r) => sum + r.needsReview, 0)) },
+    ],
+  };
+}
