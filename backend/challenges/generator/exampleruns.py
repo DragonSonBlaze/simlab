@@ -6,7 +6,7 @@ example would be rejected as a near-copy of itself (G12). Here each slot is gate
 left out of the novelty references, as harness.gate_example does.
 """
 
-from . import gate
+from . import gate, schema
 from .bank import load_bank
 from .brief import Card
 from .convert import example_as_reply
@@ -37,7 +37,11 @@ def gate_reply(simulation, example, reply, slots, *, bank=None):
     title = example["simulation"]["title"]
     terms = {}
     plan_context = gate.make_context(simulation, slots[0], reply, bank=bank, term_cache=terms)
-    gated = {"plan": gate.check_plan(reply, slots, plan_context), "slots": []}
+    plan = gate.check_plan(reply, slots, plan_context)
+    if any(len(entry["candidates"]) != schema.CANDIDATES_PER_SLOT for entry in reply["slots"]):
+        # an example run with fewer candidates than the generator asks for (the command sends one per question)
+        plan = [r for r in plan if not (r.check == "G1" and r.reason.startswith("each slot needs"))]
+    gated = {"plan": plan, "slots": []}
     for index, (slot, entry) in enumerate(zip(slots, reply["slots"])):
         context = gate.make_context(simulation, slot, reply, bank=bank, skip=(title, index), term_cache=terms)
         gated["slots"].append([gate.check_candidate(candidate, context) for candidate in entry["candidates"]])
