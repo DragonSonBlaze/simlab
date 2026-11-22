@@ -237,6 +237,33 @@ class G4G5G6Tests(GateBase):
         plan, candidate = self.run_gate(FARADAY, 0, mutate)
         self.assertEqual(sorted(r.where for r in candidate if r.check == "G4"), ["controls_used.3", "sim_setup.spin"])
 
+    def test_g4_a_question_must_use_at_least_one_control(self):
+        plan, candidate = self.run_gate(FARADAY, 0, lambda reply, c: c.update(controls_used=[]))
+        self.assertIn("controls_used", [r.where for r in candidate if r.check == "G4" and r.level == "reject"])
+
+    def test_g4_a_value_set_on_a_control_the_question_doesnt_list(self):
+        def mutate(reply, candidate):
+            candidate["controls_used"].remove("loops")
+
+        plan, candidate = self.run_gate(FARADAY, 0, mutate)
+        found = [r for r in candidate if r.check == "G4"]
+        self.assertEqual([(r.level, r.where) for r in found], [("reject", "sim_setup.loops")])
+        self.assertIn("sets loops but doesn't list it", found[0].reason)
+
+    def test_g4_a_null_in_sim_setup_is_not_a_value(self):
+        def mutate(reply, candidate):
+            self.assertIsNone(candidate["sim_setup"]["loop_area"])  # the strict schema lists every control, null when unset
+            self.assertNotIn("loop_area", candidate["controls_used"])
+
+        self.assertNotIn("G4", self.rejects(FARADAY, 0, mutate))
+
+    def test_g4_every_example_names_two_controls_and_sets_only_controls_it_uses(self):
+        for example, index, question in bank_questions(load_bank()):
+            with self.subTest(f"{example['simulation']['title']} {index + 1}"):
+                used = question["meta"]["controls_used"]
+                self.assertGreaterEqual(len(used), 2)
+                self.assertTrue(set(question["sim_setup"]) <= set(used))
+
     def test_g5_a_value_outside_the_range_is_rejected_inside_it_passes(self):
         def mutate(reply, candidate):
             candidate["sim_setup"]["magnet_strength"] = 101
@@ -314,6 +341,15 @@ class G8G9Tests(GateBase):
         for name, mutate in (("observes", observes), ("measured_with", measured)):
             with self.subTest(name):
                 self.assertIn("G8", self.rejects(FARADAY, 0, mutate))
+
+    def test_g8_a_question_must_observe_something(self):
+        plan, candidate = self.run_gate(FARADAY, 0, lambda reply, c: c.update(observes=[]))
+        self.assertEqual([(r.level, r.where) for r in candidate if r.check == "G8"], [("reject", "observes")])
+
+    def test_g8_every_example_observes_something(self):
+        for example, index, question in bank_questions(load_bank()):
+            with self.subTest(f"{example['simulation']['title']} {index + 1}"):
+                self.assertTrue(question["meta"]["observes"])
 
     def test_g9_a_measurement_needs_something_that_gives_a_number(self):
         def mutate(reply, candidate):

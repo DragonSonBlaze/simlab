@@ -56,7 +56,10 @@ def out_of_range(reply, c, q, card):
 
 
 def unlisted_option(reply, c, q, card):
-    c["sim_setup"][text_control(card)["name"]] = "Mercury"
+    name = text_control(card)["name"]
+    c["sim_setup"][name] = "Mercury"
+    if name not in c["controls_used"]:
+        c["controls_used"] = c["controls_used"] + [name]  # G4 would otherwise fire too: it sets a control it doesn't list
 
 
 def missing_observable(reply, c, q, card):

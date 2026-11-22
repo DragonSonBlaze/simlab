@@ -418,10 +418,17 @@ def g3_algebra(candidate, ctx):
 
 
 def g4_names(candidate, ctx):
+    """Every name is a control of the card; and the question has a scenario: it uses at least one control, and
+    every control it sets is one it lists (a question that sets loops without listing it as used is a gap in
+    what the model says it does)."""
     found = []
+    if not candidate["controls_used"]:
+        found.append(reject("G4", "the question uses no control, so it has no scenario to set up", "controls_used"))
     for key in setup_of(candidate):
         if key not in ctx.card.control:
             found.append(reject("G4", f"{key} isn't a control on this sim", f"sim_setup.{key}"))
+        elif key not in candidate["controls_used"]:
+            found.append(reject("G4", f"it sets {key} but doesn't list it as a control it uses", f"sim_setup.{key}"))
     for i, name in enumerate(candidate["controls_used"]):
         if name not in ctx.card.control:
             found.append(reject("G4", f"{name} isn't a control on this sim", f"controls_used.{i}"))
@@ -475,6 +482,8 @@ def g7_steps(candidate, ctx):
 
 def g8_observables(candidate, ctx):
     found = []
+    if not candidate["observes"]:
+        found.append(reject("G8", "the question observes no readout or tool, so there is nothing for the student to look at", "observes"))
     for i, name in enumerate(candidate["observes"]):
         if name not in ctx.card.observable:
             found.append(reject("G8", f"{name} isn't a readout or tool on this sim", f"observes.{i}"))
