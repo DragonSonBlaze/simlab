@@ -39,10 +39,10 @@ FIELDS = {
     "facts.*.id": checked("f + number, unique", "G1"),
     "facts.*.quote": checked("found on the card word for word", "G14"),
     "facts.*.fact": checked("author text policy", "G10"),
-    "learning_goals.*": checked("1-4 goals; student text policy, no hidden value, a word from another sim is a warning; each served by a chosen question", "G13", "G10", "G11", "G17"),
+    "learning_goals.*": checked("1-4 goals; student text policy, no hidden value (a possibly hidden one warns), a word from another sim is a warning; each served by a chosen question", "G13", "G10", "G11", "G17"),
     "storyline": checked("author text policy", "G10"),
-    "title": checked("present; student text policy, no hidden value, a word from another sim is a warning", "G13", "G10", "G11"),
-    "statement": checked("present; student text policy, no hidden value, a word from another sim is a warning", "G13", "G10", "G11"),
+    "title": checked("present; student text policy, no hidden value (a possibly hidden one warns), a word from another sim is a warning", "G13", "G10", "G11"),
+    "statement": checked("present; student text policy, no hidden value (a possibly hidden one warns), a word from another sim is a warning", "G13", "G10", "G11"),
     "slots.*.slot": checked("every requested slot, in order", "G13"),
     # each candidate: the why
     C + "goal": checked("an existing learning goal; together the chosen questions serve every goal", "G15", "G17"),
@@ -51,15 +51,15 @@ FIELDS = {
     # the sim
     C + "controls_used.*": checked("a control on the card", "G1", "G4"),
     C + "observes.*": checked("a readout or tool on the card; a number when one is needed", "G1", "G8", "G9"),
-    C + "sim_setup.*": checked("a control on the card, in range, or one of its options; a number or text of level (a)'s shape", "G2", "G4", "G5", "G6"),
+    C + "sim_setup.*": checked("a control on the card, in range, or one of its options; a number or text of level (a)'s shape; not a value the card keeps hidden (sent to students), a possibly hidden one warns", "G2", "G4", "G5", "G6", "G11"),
     C + "setup_instructions": checked("states every sim_setup value (a value the steps leave out is a reject); student text policy (a word from another sim is a reject), no hidden value, no key", "G2", "G7", "G10", "G11"),
     C + "measured_with": checked("a readout or tool on the card", "G1", "G2", "G8"),
     C + "kind": checked("one of predict, experiment, measure, explain", "G1", "G2"),
     C + "prompt": checked("level (a)'s format; student text policy (a word from another sim is a reject), no hidden value, no key; not a near-copy, nor of another chosen question", "G2", "G10", "G11", "G12", "G18"),
     # a choice question
     C + "choice.options.*.misconception": checked("author text policy; empty only on the keyed option", "G10", "G15"),
-    C + "choice.options.*.text": checked("3-5 different options; student text policy (a word from another sim is a warning)", "G2", "G3", "G10"),
-    C + "choice.options.*.feedback": checked("every option has one; verdict and no leaked key; a word from another sim is a warning", "G2", "G3", "G10", "G11"),
+    C + "choice.options.*.text": checked("3-5 different options; student text policy (a word from another sim is a warning, a possibly hidden number warns)", "G2", "G3", "G10", "G11"),
+    C + "choice.options.*.feedback": checked("every option has one; verdict and no leaked key; a word from another sim is a warning, a possibly hidden number warns", "G2", "G3", "G10", "G11"),
     C + "choice.why_right": checked("names a fact of the plan; author text policy", "G15", "G10"),
     C + "choice.answer": checked("in range; the one option with no misconception", "G2", "G3", "G15"),
     # a written question

@@ -19,9 +19,10 @@ check_leaked_answers (G11), read / symbol_name (G3), steps_hold (G16), check_out
 
 import re
 from dataclasses import dataclass, field
+from decimal import Decimal
 
 from ..author_serializers import ChallengeWriteSerializer
-from ..checks import check_leaked_answers, check_setup, is_number, number_tokens
+from ..checks import check_leaked_answers, check_setup, fmt, is_number, number_tokens
 from ..grading.algebra.derivation import steps_hold
 from ..grading.algebra.parse import Unreadable, read, read_relation, symbol_name
 from ..guardrails.output import STOP_TERMS, card_terms, check_outputs, context_for
@@ -575,6 +576,13 @@ def guard_plan(reply, ctx):
     return found + run_guard(author, guard_context(question, ctx, []))
 
 
+def plan_texts(reply):
+    """(where, text) of the plan's student texts: title, statement, goals."""
+    return [("title", reply["title"]), ("statement", reply["statement"])] + [
+        (f"learning_goals.{i}", goal) for i, goal in enumerate(reply["learning_goals"])
+    ]
+
+
 def g10_text_policy(candidate, ctx, guard=None):
     guard = guard_candidate(candidate, ctx) if guard is None else guard
     return [r for r in guard if r.check == "G10"]
@@ -609,10 +617,50 @@ def g11_leaks(candidate, ctx, guard=None):
         for where in ("prompt", "setup_instructions"):
             if key and key in compact(candidate[where]):
                 found.append(reject("G11", f"the key is written in the {where}", where))
-    for where, text in (("prompt", candidate["prompt"]), ("setup_instructions", candidate["setup_instructions"])):
-        maybe = number_tokens(text) & ctx.possible_hidden
+    found += g11_setup_values(candidate, ctx)
+    student, _ = policies.items_for_candidate(candidate, ctx.answer_type)
+    found += maybe_hidden([(item.key, item.text) for item in student], ctx, setup_of(candidate))
+    return found
+
+
+def hidden_forms(values):
+    """The hidden values as the guard writes them (level (a)'s context_for): fmt of a number's size, else its text."""
+    return {fmt(abs(h)) if is_number(h) else str(h) for h in values}
+
+
+def g11_setup_values(candidate, ctx):
+    """sim_setup is sent to students (level (a)'s student question includes it), so a value in it is student text:
+    a number equal to a value the card keeps hidden would give it away, and "gravity": 14.2 would give away
+    Planet X's gravity. Reads the numbers as fmt() writes them, so 14.20 is 14.2."""
+    hidden, found = hidden_forms(ctx.hidden), []
+    for key, value in setup_of(candidate).items():
+        if is_number(value) and fmt(abs(value)) in hidden:
+            label = ctx.card.control.get(key, {}).get("label", key)
+            found.append(reject("G11", f"{label} {fmt(value)} is a value the card keeps hidden, and sim_setup is sent to students", f"sim_setup.{key}"))
+    return found
+
+
+def possible_forms(ctx):
+    """ctx.possible_hidden written the way number_tokens() writes a number ("0.50" and "0.5" are the same)."""
+    return {fmt(Decimal(token)) for token in ctx.possible_hidden}
+
+
+def maybe_hidden(texts, ctx, setup=None):
+    """A warning for each text (where, text) with a number that might be a value the card keeps hidden: a sim with
+    no example file has no list of them, so any number only the physics model has is suspect (ASSUMPTIONS)."""
+    possible = possible_forms(ctx)
+    if not possible:
+        return []
+    found = []
+    for where, text in texts:
+        maybe = number_tokens(text if isinstance(text, str) else "") & possible
         if maybe:
             found.append(warn("G11", f"{', '.join(sorted(maybe))} may be a value the card keeps hidden", where))
+    for key, value in (setup or {}).items():
+        shown = fmt(abs(value)) if is_number(value) else None
+        maybe = {shown} & possible if shown else number_tokens(value if isinstance(value, str) else "") & possible
+        if maybe:
+            found.append(warn("G11", f"{', '.join(sorted(maybe))} may be a value the card keeps hidden, and sim_setup is sent to students", f"sim_setup.{key}"))
     return found
 
 
@@ -821,6 +869,7 @@ def check_plan(reply, slots, ctx):
         results += g13_plan(reply, slots)
         results += g14_facts(reply, ctx)
         results += guard_plan(reply, ctx)
+        results += maybe_hidden(plan_texts(reply), ctx)
         return results
     except Exception as exc:
         if not safety.net_on():

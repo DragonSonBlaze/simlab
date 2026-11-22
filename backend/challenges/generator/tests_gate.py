@@ -500,6 +500,96 @@ class G10G11Tests(GateBase):
         self.assertIn("37.5", found[0].reason)
 
 
+class HiddenValueInSetupTests(GateBase):
+    """sim_setup reaches students (level (a)'s student serializer includes it), so it is student text."""
+
+    def mystery_sim(self):
+        return Simulation.objects.create(
+            title="Mystery Spring",
+            description="A spring with a mass hung from it.",
+            physics_model="F = -k x. The spring constant is 37.5 N/m and is not shown.",
+            parameters=[
+                {"name": "mass", "label": "Mass", "unit": "kg", "min": 1, "max": 100, "default": 1},
+                {"name": "mode", "label": "Mode", "control": "menu: Normal, Slow", "default": "Normal"},
+            ],
+            readouts=[{"name": "stretch", "label": "Stretch", "unit": "cm"}],
+        )
+
+    def mystery(self, mutate=None):
+        sim = self.mystery_sim()
+        example = self.example(FARADAY)
+        candidate = example_candidate(example, 0, gate.Card(sim))
+        candidate["sim_setup"] = {"mass": 2, "mode": None}
+        candidate["setup_instructions"] = "Set the Mass to 2 kg and hang it from the spring. Wait until it stops bouncing, then read the Stretch."
+        candidate["observes"], candidate["controls_used"] = ["stretch"], ["mass", "mode"]
+        reply = self.reply(example)
+        if mutate:
+            mutate(reply, candidate)
+        context = gate.make_context(sim, self.slot(example, 0), reply, bank=load_bank())
+        return reply, gate.check_plan(reply, self.slots(example), context), gate.check_candidate(candidate, context)
+
+    def test_a_known_hidden_value_in_sim_setup_is_a_reject(self):
+        def mutate(reply, candidate):
+            candidate["sim_setup"]["gravity"] = 14.2
+            candidate["setup_instructions"] += " Set the Gravity to 14.2."
+
+        plan, candidate = self.run_gate(PENDULUM, 0, mutate)
+        found = [r for r in candidate if r.check == "G11" and r.where == "sim_setup.gravity"]
+        self.assertEqual([(r.level, r.reason) for r in found], [("reject", "Gravity 14.2 is a value the card keeps hidden, and sim_setup is sent to students")])
+
+    def test_it_reads_the_number_the_way_the_guard_does(self):
+        def mutate(reply, candidate):
+            candidate["sim_setup"]["gravity"] = 14.20
+            candidate["setup_instructions"] += " Set the Gravity to 14.2."
+
+        self.assertIn("G11", self.rejects(PENDULUM, 0, mutate))
+
+    def test_a_name_that_is_not_a_hidden_value_passes(self):
+        def mutate(reply, candidate):
+            candidate["sim_setup"]["gravity"] = "Planet X"
+
+        plan, candidate = self.run_gate(PENDULUM, 0, mutate)
+        self.assertEqual([r for r in candidate if r.where == "sim_setup.gravity"], [])
+
+    def test_a_possible_hidden_number_in_sim_setup_and_in_an_options_feedback_each_warn(self):
+        def mutate(reply, candidate):
+            candidate["sim_setup"] = {"mass": 37.5, "mode": None}
+            candidate["setup_instructions"] = "Set the Mass to 37.5 kg and hang it from the spring. Wait until it stops bouncing, then read the Stretch."
+            candidate["choice"]["options"][0]["feedback"] += " Think of a spring of 37.5 N/m."
+
+        _, plan, candidate = self.mystery(mutate)
+        found = {(r.level, r.where) for r in candidate if r.check == "G11"}
+        self.assertEqual(found, {("warn", "sim_setup.mass"), ("warn", "setup_instructions"), ("warn", "choice.options.0.feedback")})
+
+    def test_a_possible_hidden_number_in_an_option_text_warns(self):
+        def mutate(reply, candidate):
+            candidate["choice"]["options"][1]["text"] += " (37.5)"
+
+        _, plan, candidate = self.mystery(mutate)
+        self.assertIn(("warn", "choice.options.1.text"), {(r.level, r.where) for r in candidate if r.check == "G11"})
+
+    def test_a_possible_hidden_number_in_the_plan_warns(self):
+        def mutate(reply, candidate):
+            reply["title"] = "A spring of 37.5 N per metre"
+            reply["statement"] += " The spring constant is 37.5 N/m."
+            reply["learning_goals"][0] += " Use 37.5."
+
+        _, plan, candidate = self.mystery(mutate)
+        found = {(r.level, r.where) for r in plan if r.check == "G11"}
+        self.assertEqual(found, {("warn", "title"), ("warn", "statement"), ("warn", "learning_goals.0")})
+
+    def test_the_numbers_are_compared_in_the_same_form(self):
+        def mutate(reply, candidate):
+            candidate["prompt"] += " Use 37.50 N/m."
+
+        _, plan, candidate = self.mystery(mutate)
+        self.assertIn(("warn", "prompt"), {(r.level, r.where) for r in candidate if r.check == "G11"})
+
+    def test_a_sim_with_an_example_file_has_no_possible_hidden_warnings(self):
+        plan, candidate = self.run_gate(PENDULUM, 0, lambda reply, c: c["choice"]["options"][0].update(feedback=c["choice"]["options"][0]["feedback"] + " 37.5"))
+        self.assertEqual([r for r in plan + candidate if "may be a value" in r.reason], [])
+
+
 class G12Tests(GateBase):
     def test_the_threshold_is_above_every_pair_of_examples(self):
         prompts = [q["prompt"] for _, _, q in bank_questions(load_bank())]
