@@ -236,11 +236,19 @@ class TheAnswerCapsTests(VerdictBase):
         self.assertEqual((result["overall"], result["display"], result["set_by"]), (2, "Dropped", ["answer", "question"]))
         self.assertEqual(result["parts"]["sim_can_show_it"]["grade"], 9)
 
-    def test_couldnt_compare_is_at_most_5_whatever_the_resolution(self):
-        for resolution in ("key_right", "blind_right", "both_defensible", "neither_right"):
+    def test_couldnt_compare_is_at_most_5_and_the_resolution_still_caps(self):
+        for resolution, answer, question in (("key_right", 5, 9), ("blind_right", 2, 9), ("neither_right", 2, 9), ("both_defensible", 2, 2)):
             result = self.resolved(self.algebra, "couldnt_compare", resolution)
-            self.assertEqual((result["parts"]["answer"]["grade"], result["overall"], result["display"]), (5, 5, "Review"), resolution)
-            self.assertEqual(result["parts"]["question"]["grade"], 9)
+            self.assertEqual((result["parts"]["answer"]["grade"], result["parts"]["question"]["grade"]), (answer, question), resolution)
+            self.assertEqual(result["overall"], min(answer, question), resolution)
+        agreed = self.resolved(self.algebra, "couldnt_compare", "agreed")  # the validator never lets this through; the cap alone still holds
+        self.assertEqual((agreed["parts"]["answer"]["grade"], agreed["display"]), (5, "Review"))
+
+    def test_couldnt_compare_with_both_defensible_caps_the_answer_and_the_question_at_2(self):
+        result = self.resolved(self.algebra, "couldnt_compare", "both_defensible")
+        self.assertLessEqual(result["parts"]["answer"]["grade"], 2)
+        self.assertLessEqual(result["parts"]["question"]["grade"], 2)
+        self.assertEqual((result["display"], result["set_by"]), ("Dropped", ["answer", "question"]))
 
     def test_a_cap_never_raises_a_lower_grade(self):
         item = self.question(self.choice)
@@ -261,7 +269,7 @@ class TheAnswerCapsTests(VerdictBase):
     def test_the_caps_come_from_the_settings(self):
         with override_settings(GENERATOR_EVALUATOR={**verdict.thresholds(), "disagreed_key_right_cap": 4, "couldnt_compare_cap": 3}):
             self.assertEqual(self.resolved(self.choice, "disagreed", "key_right")["overall"], 4)
-            self.assertEqual(self.resolved(self.algebra, "couldnt_compare", "neither_right")["overall"], 3)
+            self.assertEqual(self.resolved(self.algebra, "couldnt_compare", "key_right")["overall"], 3)
 
 
 class TheOverallTests(VerdictBase):

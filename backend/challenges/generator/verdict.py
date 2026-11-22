@@ -99,17 +99,21 @@ def core_low(part):
 
 def answer_caps(comparison, resolution, written, cfg):
     """[(ceiling, reason, applies_to_question_too)] for the answer part. For choice and algebra the comparison is
-    code's; a written question's comparison is in_substance, so its resolution alone decides."""
+    code's; a written question's comparison is in_substance, so its resolution alone decides. A comparison that
+    couldn't be made adds its own cap; the resolution's caps apply as well."""
+    found = []
     if comparison == "couldnt_compare":
-        return [(cfg["couldnt_compare_cap"], "the blind answer couldn't be compared with the key", False)]
+        found.append((cfg["couldnt_compare_cap"], "the blind answer couldn't be compared with the key", False))  # and the resolution still counts
     if resolution == "agreed":
-        return []
+        return found
     if resolution == "key_right":
         note = "the blind answer didn't agree in substance; check the references" if written else "the blind solve disagreed; check the key"
-        return [(cfg["disagreed_key_right_cap"], note, False)]
-    if resolution == "both_defensible":
-        return [(cfg["sided_with_blind_cap"], "the key and the blind answer are both defensible, so the question has no one answer", True)]
-    return [(cfg["sided_with_blind_cap"], f"the audit says {resolution}: the blind answer was right or neither was", False)]
+        found.append((cfg["disagreed_key_right_cap"], note, False))
+    elif resolution == "both_defensible":
+        found.append((cfg["sided_with_blind_cap"], "the key and the blind answer are both defensible, so the question has no one answer", True))
+    else:
+        found.append((cfg["sided_with_blind_cap"], f"the audit says {resolution}: the blind answer was right or neither was", False))
+    return found
 
 
 # --- One question (§6.2) ----------------------------------------------------------------------------------------
