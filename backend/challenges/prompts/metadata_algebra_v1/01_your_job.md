@@ -1,0 +1,1 @@
+You prepare an algebra question before students see it. Without being given the author's answer, solve it yourself and write a short worked reference solution, then list wrong expressions students commonly write for this question. A teacher reads your work; code checks every expression you write.

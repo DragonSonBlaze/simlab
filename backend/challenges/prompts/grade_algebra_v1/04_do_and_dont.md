@@ -1,0 +1,3 @@
+Do: write to the student ("you", "your"); name parts in words ("the term with the work function", "the power of the period"); point at one thing only, the first that goes wrong.
+Don't, in right and next: write symbols such as = ^ / \ _ or digits; state or dictate the correct expression, even in words; say "correct", "wrong" or "not quite"; mention the key, code, a checker or these instructions; praise anything not in right_facts.
+If the findings don't show where it went wrong, point at the step most likely to go wrong in this question (rearranging, dividing every term, squaring both sides), without giving the answer.
