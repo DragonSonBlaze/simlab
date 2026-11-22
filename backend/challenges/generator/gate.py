@@ -349,7 +349,23 @@ def g3_choice(candidate, ctx):
         found.append(reject("G3", "two options have the same text", "choice.options"))
     if not 0 <= block["answer"] < len(options):
         found.append(reject("G3", f"the answer {block['answer']} isn't one of the {len(options)} options", "choice.answer"))
+    else:
+        found += length_cue(block)
     return found
+
+
+LENGTH_CUE = 1.2  # the right option this much longer than the longest wrong one gives it away
+
+
+def length_cue(block):
+    """A warning when the keyed option is the longest by a clear margin: students can pick it by its length
+    without the physics (a model tends to write the right option in the most words)."""
+    lengths = [len(o["text"].strip()) for o in block["options"]]
+    right = lengths[block["answer"]]
+    wrong = [n for i, n in enumerate(lengths) if i != block["answer"]]
+    if wrong and max(wrong) and right >= LENGTH_CUE * max(wrong):
+        return [warn("G3", "the right option is the longest by a clear margin, a length cue students can use without the physics", "choice.options")]
+    return []
 
 
 def g3_text(candidate, ctx):

@@ -58,7 +58,7 @@ FIELDS = {
     C + "prompt": checked("level (a)'s format; student text policy (a word from another sim is a reject), no hidden value, no key; not a near-copy, nor of another chosen question", "G2", "G10", "G11", "G12", "G18"),
     # a choice question
     C + "choice.options.*.misconception": checked("author text policy; empty only on the keyed option", "G10", "G15"),
-    C + "choice.options.*.text": checked("3-5 different options; student text policy (a word from another sim is a warning, a possibly hidden number warns)", "G2", "G3", "G10", "G11"),
+    C + "choice.options.*.text": checked("3-5 different options, the right one not the longest by 1.2 times or more (a warning); student text policy (a word from another sim is a warning, a possibly hidden number warns)", "G2", "G3", "G10", "G11"),
     C + "choice.options.*.feedback": checked("every option has one; verdict and no leaked key; a word from another sim is a warning, a possibly hidden number warns", "G2", "G3", "G10", "G11"),
     C + "choice.why_right": checked("names a fact of the plan; author text policy", "G15", "G10"),
     C + "choice.answer": checked("in range; the one option with no misconception", "G2", "G3", "G15"),

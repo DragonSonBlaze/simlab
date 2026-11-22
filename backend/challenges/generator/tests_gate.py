@@ -180,6 +180,46 @@ class G3Tests(GateBase):
             with self.subTest(name):
                 self.assertIn("G3", self.rejects(FARADAY, 0, mutate))
 
+    def test_a_right_option_much_longer_than_every_wrong_one_is_a_warning(self):
+        def mutate(reply, candidate):
+            options = candidate["choice"]["options"]
+            longest = max(len(o["text"]) for i, o in enumerate(options) if i != 2)
+            options[2]["text"] = ("It stays dark " + "because the magnet is still " * 20)[: int(longest * 1.3)]
+
+        plan, candidate = self.run_gate(FARADAY, 0, mutate)
+        found = [r for r in candidate if r.check == "G3"]
+        self.assertEqual([(r.level, r.where) for r in found], [("warn", "choice.options")])
+        self.assertIn("length cue", found[0].reason)
+        self.assertNotIn("G3", gate.fired(candidate))
+
+    def test_the_length_margin_is_one_point_two(self):
+        block = {"options": [{"text": "a" * 10}, {"text": "b" * 12}, {"text": "c" * 10}], "answer": 1}
+        self.assertEqual(len(gate.length_cue(block)), 1)  # exactly 1.2 times the longest wrong one
+        block["options"][1]["text"] = "b" * 11
+        self.assertEqual(gate.length_cue(block), [])
+        block["answer"] = 0  # the longest option isn't the keyed one
+        self.assertEqual(gate.length_cue(block), [])
+
+    def test_faradays_ratio_of_one_point_oh_seven_is_fine(self):
+        options = self.example(FARADAY)["challenge"]["questions"][0]["choices"]
+        self.assertAlmostEqual(len(options[2]) / len(options[3]), 1.07, places=2)
+        plan, candidate = self.run_gate(FARADAY, 0)
+        self.assertEqual([r for r in candidate if r.check == "G3"], [])
+
+    def test_no_example_has_a_length_cue(self):
+        for example, index, question in bank_questions(load_bank()):
+            if question["answer_type"] == "choice":
+                with self.subTest(example["simulation"]["title"]):
+                    plan, candidate = self.gate_example(example, index)
+                    self.assertEqual([r for r in plan + candidate if r.check == "G3"], [])
+
+    def test_the_wave_examples_right_option_was_shortened(self):
+        question = self.example(WAVE)["challenge"]["questions"][0]
+        self.assertEqual(question["choices"][question["answer"]], "More nodal lines, because a higher frequency gives a shorter wavelength.")
+        self.assertTrue(question["choice_feedback"][question["answer"]].startswith("Right."))
+        plan, candidate = self.run_gate(WAVE, 0)
+        self.assertEqual(gate.rejected(plan + candidate), [])
+
     def test_text_needs_two_to_five_points_and_a_reference(self):
         def one_point(reply, candidate):
             candidate["text"]["points"] = candidate["text"]["points"][:1]
