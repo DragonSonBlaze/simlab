@@ -4,8 +4,8 @@ Three levels of tests cover everything I built: the author pages and API, gradin
 
 | Level | Where | Count | Needs the apps running? | Leaves data behind? |
 |---|---|---|---|---|
-| Backend unit tests | `backend/challenges/tests*.py` | 304 | the `api` container | no (Django uses a throwaway test database) |
-| Frontend unit tests | `frontend/tests/*.test.js` | 136 | the `web` container, or Node on the host | no (pure functions only) |
+| Backend unit tests | `backend/challenges/tests*.py` | 313 | the `api` container | no (Django uses a throwaway test database) |
+| Frontend unit tests | `frontend/tests/*.test.js` | 148 | the `web` container, or Node on the host | no (pure functions only) |
 | End-to-end test | `frontend/tests/e2e/author-flow.e2e.js` | 8 steps | the backend (and makes two real metadata calls, choice and written-answer, each with a free moderation call) | no (deletes its own challenge, even when a step fails) |
 
 ## Backend unit tests
@@ -25,7 +25,7 @@ docker compose exec api python manage.py test challenges
 | `tests_metadata.py` | question metadata on Save, with a fake OpenAI client: one call per new or changed choice or written-answer question, none when nothing that matters changed, none for numeric; the written-answer call gets the marking scheme and the learning goals; the call never gets the key, option feedback or rubric; a failed or twice-malformed call still saves with a warning and the next Save retries; a disagreement with the key warns; `clean()` drops unknown sim links, flags unusable suggestions and caps concepts and issues; off means no call; the author GET returns metadata, the student view never does, and a client can't write it |
 | `tests_text_llm.py` | the text grader with the LLM and moderation faked: rubric points, the payload, the quote check and its one retry, the diagnosis, the score, the feedback order, the cache, and the guardrails (injection marked for review, flagged or unchecked model text never shown, word-run leaks dropped) |
 | `tests_eval.py` | the eval: case files, reference cases, the per-point pass rule, agreement numbers, a run with the grader faked, the judge, the eval API (no reference answers in responses), the injection and review numbers, the command |
-| `tests_algebra.py` | algebra grading with SymPy: safe reading and hostile input, equivalent forms, each mistake module and its class, swapped before inverted, feedback that never shows the key, ungraded answers (`X = …` with a given symbol, typed maths, no value), symbols shown as students write them, and the author API for algebra keys and symbols |
+| `tests_algebra.py` | algebra grading with SymPy: safe reading and hostile input, cut-off answers sent back, pasted text and Unicode read, `\varphi` as `\phi`, a worked solution and words or units each named, a lone `\boxed{}` unwrapped, the 500-character limit, a number put in for a symbol named, equivalent forms, each mistake module and its class, swapped before inverted, feedback that never shows the key, ungraded answers (`X = …` with a given symbol, typed maths, no value), symbols shown as students write them, and the author API for algebra keys and symbols |
 | `tests_stats.py` | the teacher's per-question results: option counts (an invalid pick counted apart), score distribution out of 10, average, the feedback given, latest answers with review flags, no answers, unknown challenge |
 | `tests_output_guard.py` | the output guard: every check with a text that trips it and one that mustn't ("point the ruler", "and/or", "class", "a simple model"), author text skipping the student-only checks, the correct option's text as a leak only in a wrong option, cleaning, one moderation request (clean, flagged, couldn't run), the vocabulary from every sim card, and every message template in `grading/messages.py` (all pass) |
 | `tests_guardrails.py` | the injection screen (injections caught, honest answers passed), the word-run leak check, moderation failing closed |
@@ -47,6 +47,7 @@ docker compose exec web npm test     # or on the host: npm test
 | `tests/results.test.js` | the Results page's helpers: percentages, scores out of 10, option bar lengths, score columns |
 | `tests/review.test.js` | the Review page's helpers |
 | `tests/evalHelpers.test.js` | the Evaluation page's logic: number formatting, headline numbers and their differences between two runs, pass rate by case type, merging two runs' cases, the "failures only" and "only where the runs differ" filters, and every field showing "–" when a run lacks it |
+| `tests/latexCheck.test.js` | the algebra answer box: KaTeX's error named instead of drawn, pasted answers rendered as the server reads them, the warnings for working, words or units and length, the note, and the count past 400 characters |
 | `tests/validate.test.js` | every pre-Save check in `validate.js`, including the cases that must not raise an error |
 
 Node's built-in test runner is used, so no test packages are installed.

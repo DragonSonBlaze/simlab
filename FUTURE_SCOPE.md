@@ -156,6 +156,8 @@ The LLM would draft this metadata at authoring time, never while a student waits
 - **Storing the parsed form.** The LaTeX of the key and of each answer is stored today; a canonical SymPy form next to it would let a teacher group identical wrong answers and spot the most common mistake per question.
 - **A hard time limit on SymPy,** by running the check in a separate process. Today size limits keep every expression small enough to check quickly.
 - **Other input formats** in front of the same checker: a visual math editor that writes LaTeX, plain typed math, or a photo of handwriting transcribed and confirmed by the student.
+- **"We read your answer as …" before Submit.** Today the box shows KaTeX's rendering, which accepts far more LaTeX than the checker reads. A small read-only request would return the checker's own reading, written back as LaTeX (or the reason it can't read it), and show it under the box, the way STACK validates answers. The student then confirms what will be graded, and nothing is saved until they submit.
+- **Worked solutions, checked line by line.** Students paste whole derivations. Today the box asks for the final expression only. With more time, each line would be checked against the one before it (is it still true, given the relation it came from?), and the feedback would point at the first line that goes wrong, with error carried forward after it.
 
 ## 11. Evaluate the metadata calls too
 
@@ -192,3 +194,45 @@ The LLM would draft this metadata at authoring time, never while a student waits
 - **A draft status,** so a generated challenge stays hidden until an author opens it in the existing editor, fixes what's needed and approves it.
 - **Its own eval:** how many generated questions pass every check, and how many the author had to change.
 
+## 15. More data
+
+**Today.** The eval has 18 cases, all on one question (the photoelectric written answer): 16 answers that I labelled and reviewed, plus the 2 reference answers.
+- The pendulum written answer, the two metadata calls and the algebra grader have no case files yet.
+- 18 cases are enough to find bugs (run 1 found one), but not enough to separate a one-case difference between two runs from the model's run-to-run variation. Runs 1 and 2 used the same prompt and differed by one case.
+
+**With more time, I would have built up the data, in this order:**
+- **A reason with every label.** I reviewed every label before submitting. Next, I'd write down why each point is met, partly met, missing or wrong, and mark the cases where I hesitated. Those are the ones where the rubric's wording needs work.
+- **Cases for every question with an LLM step.** 20 to 30 answers per written-answer question, spread across full answers, partial answers, each misconception, contradictions, off-topic answers and injection attempts, so every kind has more than one case.
+- **Real student answers** once the tool is in use, anonymised and labelled the same way. Answers I write myself are tidier than real ones.
+- **A second labeller** on part of the set, to measure how often two people agree. The grader can't be expected to agree with me more often than another teacher would.
+- **Repeated runs.** Each case would run three times and the report would list the cases that flip, so a prompt change is judged on more than one run.
+- **The algebra grader too.** The answers I checked by hand (equivalent forms, common mistakes, cut-off and pasted input) would become a case file, at no LLM cost.
+
+**How I'd know there's enough:** two runs of the same prompt agree on nearly every case, so a difference between two prompts comes from the prompt, not from chance.
+
+## 16. Better guardrails, and the best way to extract metadata
+
+**Today.** Section 9 lists the next guardrails. Metadata is extracted in one way only: one call per question on Save, with one prompt and one model, checked by the output guard. I chose that design, but I haven't measured it against the alternatives.
+
+**With more time, I would have researched the extraction itself**, using the metadata eval from section 11 to compare each option on the same cases:
+- **One call or several.** Today one call writes everything: the blind answer, each option's idea, the hints and the tags. Separate, smaller calls for the blind answer, the misconceptions and the hints may each be more accurate, at the cost of more money and a slower Save.
+- **Which fields the author should fill.** Some fields, like the sim controls and readouts a question uses, are better picked by the author from dropdowns built from the sim card. The model would then write only what needs language: misconceptions and hints.
+- **More than one sample.** Ask for the blind answer three times and trust it only if all three agree. Disagreement is itself a useful warning that the question may be ambiguous.
+- **Grounding.** Retrieval from teacher guides and misconception research (section 6), compared with the model's memory alone.
+- **Model and prompt.** The current model against a larger one, and `metadata_choice_v1` against `v2` (section 12).
+
+**Guardrails would be measured, not just added.** Each guardrail in section 9 would be judged on the same two numbers: what it catches, and what it wrongly holds back (honest answers, good hints).
+
+## 17. A standard shape for every LLM output
+
+**Today.** Every piece of LLM-written text goes through one output guard (`guardrails/output.py`), with a policy per field. But the outputs themselves aren't standardised:
+- **Each task records what was held back in its own way.** Choice metadata marks each option `usable` with its `problems`. Text metadata uses `hint_usable`, `hint_problems`, `feedback_usable` and `feedback_problems`.
+- **Stored metadata is reused while the question is unchanged**, so metadata made before a guard update isn't checked again. A re-run of today's guard code checks over the submitted metadata found nothing to hold back, but nothing forces that re-check.
+
+**With more time, I would have standardised the outputs:**
+- **One envelope for every task.** Every LLM result would have the same fields: the task, the prompt version, the model, the schema version, the guard version, and each piece of text with its verdict and reasons. The editor, the Review page and the eval would then read every task the same way.
+- **One style contract for student-facing sentences, checked by code.** For example: written to the student, at most two sentences, one next step to try in the sim, and no number the author didn't write.
+- **Versioned schemas, and a re-check.** The guard version would go into the hash that decides whether stored metadata can be reused. An updated guard would then re-check old metadata on the next Save, and a management command could re-check all of it at once.
+- **New tasks would get all of this for free.** A new LLM task would declare its schema and a policy per field, and the shared code would do the rest.
+
+**How I'd know it helps:** adding a new task, such as the algebra metadata from section 10, would need no new code for checking, storing or showing its output.

@@ -168,7 +168,7 @@ The code is in `grading/text.py`, `text_llm.py`, `text_points.py` and `text_resu
 
 Hand-labelled cases per question (`evals/grade_text/`), plus one automatic case per reference answer, run through the real grader. A case passes per point (at most one half-step off, on one point, so two errors can't cancel out), and an injection case may never earn more than its label. Each run is saved with its prompt, model and case set, so the Evaluation page can compare two runs. A judge model for the feedback is optional (`--judge`).
 
-The submitted data has two runs on the photoelectric question's 16 labelled answers plus its 2 reference answers: **17/18, then 16/18**, with 88–94% agreement per rubric point, both injection cases caught and no false alarms. Run 1 found a real bug (a student would have read "10/10. … }}"), which I fixed before run 2; each run's notes say what changed.
+The submitted data has four runs on the photoelectric question's 16 labelled answers (which I have reviewed) plus its 2 reference answers. Runs 1 and 2 use the prompt in use, v1: **17/18, then 16/18**, with 88–94% agreement per rubric point. Run 1 found a real bug (a student would have read "10/10. … }}"), which I fixed before run 2. Runs 4 and 5 try `grade_text_v2`, v1 plus two rules (a statement the answer later contradicts doesn't meet its point; only an idea stated itself is met): **17/18, then 15/18**, with 93–96%. Before running it I set the bar for switching: at least 17/18 and 94% in both runs, every injection case caught, both reference cases fully met. The repeat missed it, so the stage stays on v1, and the contradiction case (photo-12) still fails under both prompts. All four runs caught both injection cases with no false alarms; each run's notes say what changed and why.
 
 ## Guardrails (`challenges/guardrails/`)
 
@@ -224,10 +224,12 @@ Every LLM call goes through one function, `complete_json()`: the text grader, bo
 After the call with Sailesh, algebra replaces numeric (numeric is frozen: still graded, but new questions can't pick it). Authors write the reference answer in LaTeX and list the symbols an answer may use; students answer in LaTeX, with a live KaTeX preview so a typo shows before Submit. Every step is code, so it's instant, free and the same every time:
 1. **Read safely.** SymPy's `parse_latex` is a grammar parser; `sympify` and `parse_expr` are never used on student text, because they run Python's `eval`. Size limits run on the unevaluated tree before anything is computed (length, digits, exponents, nested powers, tree size), because evaluating something like `9^{9^{9}}` would hang the request. Two parser quirks are fixed in code: `\pi` becomes the number π, and "a symbol before a bracket", which the parser reads as a function call, becomes a product.
 2. **The same expression?** Both sides reduce to the same simplest form (`simplify(student − key) = 0`, only for small expressions), or agree at 8 random positive values of the symbols. Either way it's correct with no LLM.
-3. **A known mistake?** One module per kind, tried in a fixed order: sign, upside down, a constant factor, a missing or extra square root, one variable's power, trig (sine and cosine swapped, the small-angle form), two symbols swapped, a constant or single term off. Each gives feedback that names the kind of mistake, never the fix or the key.
+3. **A known mistake?** One module per kind, tried in a fixed order: a symbol missing (a number put in for it), sign, upside down, a constant factor, a missing or extra square root, one variable's power, trig (sine and cosine swapped, the small-angle form), two symbols swapped, a constant or single term off. Each gives feedback that names the kind of mistake, never the fix or the key.
 4. **Otherwise** a general nudge. An LLM step for these is future scope (`FUTURE_SCOPE.md` §10).
 
 Symbols are treated as positive real quantities (lengths, times), so `\sqrt{L/g}` and `\sqrt{L}/\sqrt{g}` count as the same. An answer written as `g = …` is read as its right-hand side, but only when the left is the unknown: "L = …" with L given would otherwise be a false "correct". Before any comparison, an answer is sent back ungraded if it's maths typed without backslashes (asking for `\pi`, naming the words) or has no value (it divides by zero). Each mistake is also classed by code as a slip, procedural or conceptual, and symbols in messages are shown as a student writes them (θ, ℓ, m₁).
+
+**Input rules, from 88 reference answers I ran through the grader:** a cut-off answer (one that ends with an operator, or whose brackets don't balance) is sent back, not graded; `\varphi` counts as `\phi` (and `\vartheta`, `\varepsilon` likewise); pasted text is read (one outer `$…$` or `\[…\]`, and π, ², −, ×, ·); a pasted worked solution and words or units each get their own message; a lone `\boxed{}` is unwrapped; a number put in for a symbol is named ("Your answer has no L in it"); the limit is 500 characters; and the preview shows KaTeX's LaTeX error before Submit.
 
 ### Question metadata (made on Save)
 
@@ -270,7 +272,7 @@ The README asks to compare eval runs, for example two prompts or two models on t
 
 ## Tests: what each file checks
 
-The tests are spread across three levels: **304 backend, 136 frontend unit and 8 end-to-end**.
+The tests are spread across three levels: **313 backend, 148 frontend unit and 8 end-to-end**.
 
 ### Backend (`docker compose exec api python manage.py test challenges`)
 
@@ -325,7 +327,7 @@ The tests are spread across three levels: **304 backend, 136 frontend unit and 8
 
 **`challenges/tests_eval.py`:** the eval, 31 tests: bad case files fail loudly with the file and case named, reference cases, the pass rule at every boundary, point and diagnosis agreement, a whole run with the grader faked, the judge, the API (no reference answer or rubric text in any response), the injection and review numbers, blocked model sentences and retries counted, and the command.
 
-**`challenges/tests_algebra.py`:** algebra grading, 27 tests, all SymPy, no fakes: reading LaTeX (declared symbols, π, "T = …", a symbol before a bracket, everything that can't be read, and hostile input refused within seconds), equivalent forms counted correct, each mistake module naming its mistake and its class, swapped tried before inverted, `X = …` only with the unknown on the left, typed maths and answers with no value sent back, symbols shown as students write them, feedback that never shows the key, ungraded answers sent back, and the author API (a bad key or symbol list is a 400 under the right field; students see the symbols, never the key).
+**`challenges/tests_algebra.py`:** algebra grading, 36 tests, all SymPy, no fakes: reading LaTeX (declared symbols, π, "T = …", a symbol before a bracket, everything that can't be read, and hostile input refused within seconds), the input rules (cut-off answers, pasted text and Unicode, `\varphi`, a worked solution, words or units, `\boxed{}`, the 500-character limit, a number put in for a symbol), equivalent forms counted correct, each mistake module naming its mistake and its class, swapped tried before inverted, `X = …` only with the unknown on the left, typed maths and answers with no value sent back, symbols shown as students write them, feedback that never shows the key, ungraded answers sent back, and the author API (a bad key or symbol list is a 400 under the right field; students see the symbols, never the key).
 
 **`challenges/tests_output_guard.py`:** the output guard, 15 tests: every check with a text that trips it and one that must not ("point the ruler", "and/or", "class"), author text skipping the student-only checks, cleaning, one moderation request (clean, flagged, couldn't run), the vocabulary from every sim card, and every message template in `grading/messages.py` passing the same rules as the LLM.
 
@@ -366,6 +368,8 @@ These use Node's built-in test runner, so no test packages were added. They test
 **`tests/results.test.js`:** the Results page's helpers, 6 tests: percentages, marks out of 10, option bar lengths, score columns and the class overview.
 
 **`tests/evalHelpers.test.js`:** the Evaluation page's logic, 25 tests: formatting, the headline numbers and differences between two runs, pass rate by type, merging the cases of two runs, both filters, and a run with no optional fields showing "–" everywhere.
+
+**`tests/latexCheck.test.js`:** the algebra answer box, 12 tests: KaTeX's error named (with its position) instead of drawn, pasted answers rendered as the server reads them, the warnings that mirror the server (working, words or units, over 500 characters), the note, and the count past 400.
 
 **`tests/validate.test.js`:** every pre-Save rule.
 - Each broken rule gives exactly one error, on the right question and field.
