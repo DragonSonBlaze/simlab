@@ -25,6 +25,8 @@ from django.conf import settings
 from django.core.cache import cache
 
 from ...guardrails.output import (
+    ALGEBRA_FIRST_WRONG,
+    ALGEBRA_LATEX,
     ALGEBRA_NEXT,
     ALGEBRA_RIGHT,
     CLAIMS_CORRECT,
@@ -203,9 +205,11 @@ def explain(question, student, key, symbols, names, *, use_cache=True, model=Non
     context = (
         context_for(question, challenge.simulation, extra_sources=sources) if challenge else OutputContext(leak_sources=sources)
     )
-    items = [OutputItem("right", raw["right"], ALGEBRA_RIGHT), OutputItem("next", raw["next"], ALGEBRA_NEXT)]
-    verdicts = by_key(check_outputs(items, context, challenge=challenge, eval_run=eval_run))
+    verdicts = by_key(check_outputs(output_items(raw), context, challenge=challenge, eval_run=eval_run))
     right, nxt = verdicts["right"], verdicts["next"]
+    first_wrong, wrong_line = verdicts["first_wrong"], verdicts["wrong_line"]
+    # A wrong line that isn't clean LaTeX isn't solved; it's kept (hidden if flagged) for the teacher.
+    line = wrong_line.text if wrong_line.ok else ""
     right_problems = list(right.problems) if right.text else []
     if right.text:
         right_problems += praise_problems(right.text, found["right_facts"], question.symbols or [])
@@ -216,13 +220,13 @@ def explain(question, student, key, symbols, names, *, use_cache=True, model=Non
         next_problems.append("verdict_word")
 
     details.update(
-        first_wrong=raw["first_wrong"],
+        first_wrong=teacher_text(first_wrong),
         step=raw["step"],
-        wrong_line=raw["wrong_line"],
+        wrong_line=teacher_text(wrong_line),
         right=right.text,
         next=nxt.text,
         output_problems={"right": right_problems, "next": next_problems},
-        diagnosis_verified=solves_to(raw["wrong_line"].strip(), unknown, student, names) if raw["wrong_line"].strip() else None,
+        diagnosis_verified=solves_to(line, unknown, student, names) if line else None,
     )
     down = unavailable(verdicts.values())
     if down or next_problems:
@@ -234,6 +238,23 @@ def explain(question, student, key, symbols, names, *, use_cache=True, model=Non
     if use_cache:
         cache.set(cache_key, {"feedback": feedback, "details": details}, CACHE_SECONDS)
     return feedback, details
+
+
+def output_items(raw):
+    """Every text the model returns, each with its output-guard policy (one moderation request for all)."""
+    return [
+        OutputItem("right", raw["right"], ALGEBRA_RIGHT),
+        OutputItem("next", raw["next"], ALGEBRA_NEXT),
+        OutputItem("first_wrong", raw["first_wrong"], ALGEBRA_FIRST_WRONG),
+        OutputItem("wrong_line", raw["wrong_line"], ALGEBRA_LATEX),
+    ]
+
+
+def teacher_text(verdict):
+    """A teacher-facing field: the text if it passed, else a marker saying why it's not shown."""
+    if not verdict.text or verdict.ok:
+        return verdict.text
+    return "[hidden by the moderation check]" if verdict.moderation else "[held back by the output checks]"
 
 
 def praise_problems(text, right_facts, question_symbols):

@@ -28,6 +28,7 @@ from ..grading.algebra.wording import formula_in_words
 from ..guardrails.output import (
     ALGEBRA_HINT,
     ALGEBRA_IDEA,
+    ALGEBRA_LATEX,
     ALGEBRA_WHY_CORRECT,
     CHOICE_CONCEPT,
     OutputItem,
@@ -107,10 +108,16 @@ def validator(question):
 
 
 def output_items(result, question):
-    """Every text the model wrote, with its policy. The LaTeX fields are checked by SymPy, not here."""
-    items = [OutputItem("why_correct", result.get("why_correct", ""), ALGEBRA_WHY_CORRECT)]
+    """Every text the model wrote, with its policy. The LaTeX fields also go through the guard
+    (ALGEBRA_LATEX: is it LaTeX at all, and clean?); SymPy then checks their maths in clean()."""
+    items = [
+        OutputItem("model_answer", result.get("model_answer", ""), ALGEBRA_LATEX),
+        OutputItem("why_correct", result.get("why_correct", ""), ALGEBRA_WHY_CORRECT),
+    ]
+    items += [OutputItem(f"steps.{i}", str(line), ALGEBRA_LATEX) for i, line in enumerate(result.get("steps") or [])]
     for i, form in enumerate((result.get("wrong_forms") or [])[:MAX_WRONG_FORMS]):
         items += [
+            OutputItem(f"wrong_forms.{i}.latex", form.get("latex", ""), ALGEBRA_LATEX),
             OutputItem(f"wrong_forms.{i}.idea", form.get("idea", ""), ALGEBRA_IDEA),
             OutputItem(f"wrong_forms.{i}.hint", form.get("hint", ""), ALGEBRA_HINT),
         ]
@@ -127,6 +134,8 @@ def clean(result, question, simulation=None, verdicts=None, signals=()):
     found = by_key(verdicts)
     names = names_of(question)
     symbols = {positive(name) for name in names}
+    if not found["model_answer"].ok:  # e.g. markup, or flagged by moderation: nothing else can be checked
+        raise MetadataFailed("model_answer_held_back", detail=found["model_answer"].problems)
     try:
         answer = read(result["model_answer"], set(names))
     except Unreadable:
@@ -160,6 +169,9 @@ def clean(result, question, simulation=None, verdicts=None, signals=()):
             expr = read(latex, set(names))
         except Unreadable as error:
             expr, reason = None, "unknown_symbols" if error.code == "unknown_symbols" else "unreadable"
+        if not found[f"wrong_forms.{i}.latex"].ok:
+            expr, reason = None, "held_back"
+            latex = HIDDEN if found[f"wrong_forms.{i}.latex"].moderation else latex
         if expr is not None and equivalent(expr, reference, symbols):
             reason = "equivalent_to_key"
         elif expr is not None and any(equivalent(expr, other, symbols) for other in kept_exprs):
@@ -183,14 +195,17 @@ def clean(result, question, simulation=None, verdicts=None, signals=()):
         })
 
     why, why_problems = student_text("why_correct")
+    step_verdicts = [found[f"steps.{i}"] for i in range(len(result.get("steps") or []))]
+    steps_problems = sorted({p for v in step_verdicts for p in v.problems})
     concepts = [found[f"concepts.{j}"].text for j in range(len((result.get("concepts") or [])[:MAX_CONCEPTS]))
                 if found[f"concepts.{j}"].ok]
     data = {
         "model_answer": str(result["model_answer"]).strip(),
         "unknown": unknown,
         "agrees": agrees,
-        "steps": [str(line) for line in result.get("steps") or []],
+        "steps": [HIDDEN if v.moderation else v.text for v in step_verdicts],
         "steps_valid": steps_hold(result.get("steps"), unknown, answer, names),
+        "steps_problems": steps_problems,  # the guard's: a chain with any is never used
         "why_correct": why,
         "why_correct_problems": why_problems,
         "wrong_forms": forms,
@@ -208,8 +223,58 @@ def with_usability(data):
     data["why_correct_usable"] = agrees and not data["why_correct_problems"]
     for form in data["wrong_forms"]:
         form["hint_usable"] = agrees and not form["hint_problems"]
-    data["steps_usable"] = agrees and data["steps_valid"] and not data["injection_signals"]
+    data["steps_usable"] = (
+        agrees and data["steps_valid"] and not data.get("steps_problems") and not data["injection_signals"]
+    )
     return data
+
+
+def recheck(data, question, simulation=None):
+    """Today's code guard (no LLM, no moderation) over stored metadata; every usable flag recomputed.
+
+    Text the moderation check hid stays hidden (it's stored as HIDDEN and skipped). A form whose LaTeX
+    now fails is dropped; a step that now fails makes the chain unusable."""
+    from .common import check_stored
+
+    data = json_copy(data)
+    signals = ["injection_in_question"] if data.get("injection_signals") else []
+    entries = [("why_correct", data.get("why_correct", ""), ALGEBRA_WHY_CORRECT)]
+    entries += [(f"steps.{i}", line, ALGEBRA_LATEX) for i, line in enumerate(data.get("steps") or [])]
+    for i, form in enumerate(data.get("wrong_forms") or []):
+        entries += [(f"wrong_forms.{i}.latex", form.get("latex", ""), ALGEBRA_LATEX),
+                    (f"wrong_forms.{i}.hint", form.get("hint", ""), ALGEBRA_HINT)]
+    found = check_stored(entries, question, simulation, HIDDEN)
+
+    def problems_of(key, text):
+        verdict = found.get(key)
+        if verdict is None:  # hidden by moderation, or empty: what was stored stands
+            return None
+        problems = list(verdict.problems)
+        if formula_in_words(text, question.get("symbols")):
+            problems.append("formula_in_words")
+        return problems + signals
+
+    why = problems_of("why_correct", data.get("why_correct", ""))
+    if why is not None:
+        data["why_correct_problems"] = why
+    data["steps_problems"] = sorted({p for i in range(len(data.get("steps") or [])) for p in (found[f"steps.{i}"].problems if f"steps.{i}" in found else [])})
+    kept = []
+    for i, form in enumerate(data.get("wrong_forms") or []):
+        if f"wrong_forms.{i}.latex" in found and not found[f"wrong_forms.{i}.latex"].ok:
+            data.setdefault("dropped_wrong_forms", []).append({"latex": form.get("latex", ""), "reason": "held_back"})
+            continue
+        hint = problems_of(f"wrong_forms.{i}.hint", form.get("hint", ""))
+        if hint is not None:
+            form["hint_problems"] = hint
+        kept.append(form)
+    data["wrong_forms"] = kept
+    return with_usability(data)
+
+
+def json_copy(data):
+    import json
+
+    return json.loads(json.dumps(data))
 
 
 def generate(make, question):

@@ -37,6 +37,7 @@ class Policy:
     allow_math: bool = False  # = ^ \ _ and a slash between symbols
     allow_option_numbers: bool = False
     verdict: str | None = None  # "positive" (confirms) | "negative" (corrects) | None
+    latex: bool = False  # LaTeX the AI wrote: only cleaning, length, markup, swear words (and moderation)
 
 
 AUTHOR = dict(audience="author", allow_digits=True, allow_math=True, allow_option_numbers=True)
@@ -60,9 +61,15 @@ GRADE_NEXT_ALL_MET = Policy("student", 300, verdict="positive")
 ALGEBRA_HINT = Policy("student", 160)
 ALGEBRA_WHY_CORRECT = Policy("student", 160, verdict="positive")
 ALGEBRA_IDEA = Policy(max_chars=300, **AUTHOR)  # a wrong form's idea, for the author
+# LaTeX the AI writes (model_answer, each step, each wrong form, a wrong_line). SymPy checks the maths;
+# this checks it's LaTeX at all: no HTML, links or code, no swear words. Braces and digits are fine.
+ALGEBRA_LATEX = Policy(max_chars=500, min_words=0, latex=True, **AUTHOR)
 # Algebra feedback when code can't name the mistake (grading/algebra/explain.py)
 ALGEBRA_RIGHT = Policy("student", 200, verdict="positive")
 ALGEBRA_NEXT = Policy("student", 200)
+ALGEBRA_FIRST_WRONG = Policy(max_chars=300, **AUTHOR)  # the model's diagnosis, for the teacher and the eval
+# The optional eval judge's comment (evaluation.py, --judge), read by the author on the Evaluation page.
+JUDGE_COMMENT = Policy(max_chars=600, **AUTHOR)
 # The student's own answer: moderated in the same request, so a teacher can be told; never checked or shown.
 STUDENT_INPUT = Policy("input", 100_000, min_words=0)
 
@@ -229,10 +236,27 @@ def leaks(text, item_sources, context_sources):
     return copies_from(text, list(context_sources) + list(item_sources))
 
 
+LATEX_MARKUP = re.compile(r"`|</?[a-zA-Z][^>]*>|https?://|www\.|[\w.+-]+@[\w-]+\.[\w.]+")
+
+
+def latex_problems(text, policy):
+    """The checks that make sense on LaTeX: empty, too long, markup that isn't LaTeX, swear words."""
+    if not text:
+        return ["empty"]
+    found = ["too_long"] if len(text) > policy.max_chars else []
+    if LATEX_MARKUP.search(text):
+        found.append("markup")
+    if is_profane(re.sub(r"\\[a-zA-Z]+", " ", text)):
+        found.append("profanity")
+    return found
+
+
 def code_problems(text, policy, context, item_sources=()):
     """C1–C14 for one cleaned text. A list of codes, in check order."""
     if policy.audience == "input":
         return []
+    if policy.latex:
+        return latex_problems(text, policy)
     student = policy.audience == "student"
     if not text:
         return ["empty"]

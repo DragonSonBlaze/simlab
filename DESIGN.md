@@ -200,6 +200,30 @@ The model has no tools and no write access, but what it writes is the product: f
 
 Every piece of LLM-written text, for a student or an author, goes through one function, `check_outputs()`, before anyone sees it: code checks with a policy per kind of field (who reads it, how long it may be, whether digits or maths are allowed, whether it must confirm or correct), then one moderation request. It replaced three similar functions in three pipelines, so there's one place to read, test and explain. A held-back text keeps its reasons: the editor shows them in words, and eval runs count blocked model sentences by reason.
 
+**Every LLM output field and its policy.** A test (`tests_guard_coverage.py`) walks every LLM schema and fails if a free-text field has no policy and no named reason:
+
+| Task | Field | Read by | Policy |
+|---|---|---|---|
+| metadata_choice | `options[].suggested_feedback` (wrong / right option) | student | `CHOICE_WRONG_FEEDBACK` / `CHOICE_RIGHT_FEEDBACK` |
+| metadata_choice | `pick_reason`, `options[].idea`, `issues[]`, `concepts[]` | author | `CHOICE_PICK_REASON`, `CHOICE_IDEA`, `CHOICE_ISSUE`, `CHOICE_CONCEPT` |
+| metadata_choice | `sim_links` | author | not text: kept only if a name is on the sim card |
+| metadata_text | `points[].hint`, `misconceptions[].feedback` | student | `TEXT_HINT`, `TEXT_MISCONCEPTION_FEEDBACK` |
+| metadata_text | `points[].partial_if`, `points[].not_enough`, `misconceptions[].statement` | the grader, author | `GRADER_NOTE` |
+| metadata_algebra | `why_correct`, `wrong_forms[].hint` | student | `ALGEBRA_WHY_CORRECT`, `ALGEBRA_HINT` (+ the formula-in-words check) |
+| metadata_algebra | `wrong_forms[].idea`, `concepts[]` | author | `ALGEBRA_IDEA`, `CHOICE_CONCEPT` |
+| metadata_algebra | `model_answer`, `steps[]`, `wrong_forms[].latex` | author, code | `ALGEBRA_LATEX`, then SymPy |
+| metadata_algebra | `unknown` | code | not text: kept only if it reads as one symbol |
+| grade_text | `feedback.right`, `feedback.next` | student | `GRADE_RIGHT`, `GRADE_NEXT` (`GRADE_NEXT_ALL_MET` when every point is met) |
+| grade_text | `points[].evidence`, `diagnosis.step_from`, `diagnosis.step_to` | code | not text: must be found word for word in the answer |
+| grade_algebra | `right`, `next` | student | `ALGEBRA_RIGHT`, `ALGEBRA_NEXT` (+ only verified praise, no verdict words, no formula in words) |
+| grade_algebra | `first_wrong` | teacher, eval | `ALGEBRA_FIRST_WRONG` |
+| grade_algebra | `wrong_line` | teacher, code | `ALGEBRA_LATEX`, then SymPy solves it |
+| judge_feedback (eval only) | `comment` | author | `JUDGE_COMMENT` |
+
+`ALGEBRA_LATEX` is the author policy for LaTeX the AI writes: cleaning, length, markup (HTML, links, code; LaTeX's own braces are fine), swear words and moderation, with digits and maths allowed. SymPy checks the maths.
+
+**Stored metadata is checked again, not trusted.** Save reuses a question's metadata while its hash is unchanged, so metadata made before a guard change would never be checked again. So on every reuse, each generator's `recheck()` runs today's code checks over the stored texts (no LLM call, no moderation request) and recomputes every usable flag and problems list; what moderation hid stays hidden. `manage.py recheck_metadata` does the same for every question at once and prints what changed.
+
 Every hallucination check in the system, in one table:
 
 | Kind of hallucination | Caught by | Where |

@@ -205,3 +205,43 @@ def clean(result, question, simulation, verdicts=None, signals=()):
 def question_texts(question):
     """The author's text the model read: screened for injection."""
     return [question["prompt"], question["setup_instructions"], *points_of(question), *references_of(question)]
+
+
+def recheck(data, question, simulation=None):
+    """Today's code guard (no LLM, no moderation) over stored metadata; every usable flag recomputed.
+
+    What moderation hid stays hidden; a grader note that now fails is emptied, a misconception whose
+    statement now fails is dropped, and a hint or feedback that now fails is kept but not usable."""
+    from .algebra import json_copy
+    from .common import check_stored
+
+    data = json_copy(data)
+    entries = []
+    for i, point in enumerate(data.get("points") or []):
+        entries += [(f"points.{i}.partial_if", point.get("partial_if", ""), GRADER_NOTE),
+                    (f"points.{i}.not_enough", point.get("not_enough", ""), GRADER_NOTE),
+                    (f"points.{i}.hint", point.get("hint", ""), TEXT_HINT)]
+    for j, item in enumerate(data.get("misconceptions") or []):
+        entries += [(f"misconceptions.{j}.statement", item.get("statement", ""), GRADER_NOTE),
+                    (f"misconceptions.{j}.feedback", item.get("feedback", ""), TEXT_MISCONCEPTION_FEEDBACK)]
+    found = check_stored(entries, question, simulation, HIDDEN)
+    signals = ["injection_in_question"] if data.get("injection_signals") else []
+
+    for i, point in enumerate(data.get("points") or []):
+        for note in ("partial_if", "not_enough"):
+            if f"points.{i}.{note}" in found and not found[f"points.{i}.{note}"].ok:
+                point[note] = ""
+        verdict = found.get(f"points.{i}.hint")
+        if verdict is not None:
+            point["hint_usable"], point["hint_problems"] = verdict.ok and not signals, verdict.problems + signals
+    kept = []
+    for j, item in enumerate(data.get("misconceptions") or []):
+        if f"misconceptions.{j}.statement" in found and not found[f"misconceptions.{j}.statement"].ok:
+            data["dropped_misconceptions"] = data.get("dropped_misconceptions", 0) + 1
+            continue
+        verdict = found.get(f"misconceptions.{j}.feedback")
+        if verdict is not None:
+            item["feedback_usable"], item["feedback_problems"] = verdict.ok and not signals, verdict.problems + signals
+        kept.append(item)
+    data["misconceptions"] = kept
+    return data

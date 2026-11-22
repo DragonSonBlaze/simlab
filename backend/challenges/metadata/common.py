@@ -62,3 +62,15 @@ def stored(status, schema, digest, prompt, model, error="", data=None):
         "error": error,
         "data": data,
     }
+
+
+def check_stored(entries, question, simulation, *markers):
+    """Today's code checks (no moderation, no LLM call) on stored texts: {key: verdict}.
+
+    entries: [(key, text, policy)] or [(key, text, policy, leak_sources)]. A text that is empty or one of
+    the markers (what moderation hid, what was held back) is skipped, so it stays as it was stored.
+    """
+    from ..guardrails.output import OutputItem, by_key, check_outputs, context_for
+
+    items = [OutputItem(*entry) for entry in entries if entry[1] and entry[1] not in markers]
+    return by_key(check_outputs(items, context_for(question, simulation), moderate=False)) if items else {}

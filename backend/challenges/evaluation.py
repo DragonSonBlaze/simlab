@@ -200,6 +200,11 @@ def judge_feedback(case, grade, run):
         verdict = complete_json("judge_feedback", load_prompt(JUDGE_PROMPT), payload, JUDGE_SCHEMA, eval_run=run)
     except LLMError:
         return None  # a judge failure never fails the case
+    # The judge's comment is LLM text the author reads on the Evaluation page: it passes the guard too.
+    from .guardrails.output import JUDGE_COMMENT, OutputContext, OutputItem, check_outputs
+
+    (checked,) = check_outputs([OutputItem("comment", verdict["comment"], JUDGE_COMMENT)], OutputContext(), eval_run=run)
+    verdict["comment"] = checked.text if checked.ok else "[held back by the output checks]"
     return {**verdict, "feedback_ok": verdict["accurate"] and verdict["targets_the_gap"] and not verdict["gives_away_answer"]}
 
 

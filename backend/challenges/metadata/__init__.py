@@ -55,9 +55,12 @@ def build_metadata(questions, simulation, existing_by_id, challenge=None, topics
         if not settings.LLM_METADATA_ON_SAVE:
             # Off: no call. Stored metadata is kept while it still describes the question (same hash);
             # turning the switch off must not wipe it. A changed question can't keep metadata about the old one.
-            result = previous if previous.get("status") and previous.get("source_hash") == digest else {"status": "off"}
+            if previous.get("status") and previous.get("source_hash") == digest:
+                result = reused(generator, previous, question, simulation)
+            else:
+                result = {"status": "off"}
         elif previous.get("status") == "ok" and previous.get("source_hash") == digest:
-            result = previous  # nothing that matters changed: no call
+            result = reused(generator, previous, question, simulation)  # nothing that matters changed: no call
         else:
             result = generate(generator, stage, digest, question, simulation, challenge, topics)
         if generator is algebra:
@@ -84,6 +87,17 @@ def generate(generator, stage, digest, question, simulation, challenge, topics=(
         # A missing key, a bug in clean(): logged, and Save still goes through.
         logger.exception("Metadata for a %s question failed", generator.SCHEMA_NAME)
         return stored("failed", *args, error="unexpected")
+
+
+def reused(generator, previous, question, simulation):
+    """Stored metadata, re-checked by today's code guard before it's used again (no LLM call).
+
+    The hash says the question hasn't changed, but the guard may have: metadata made before a guard
+    change would otherwise never be checked again. Every usable flag and problems list is recomputed;
+    what moderation hid stays hidden."""
+    if previous.get("status") != "ok" or not previous.get("data"):
+        return previous
+    return {**previous, "data": generator.recheck(previous["data"], question, simulation)}
 
 
 def one_call(generator, stage, question, simulation, challenge, topics=(), eval_run=None):

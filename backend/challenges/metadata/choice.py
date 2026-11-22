@@ -219,3 +219,39 @@ def clean_links(links, names):
 def question_texts(question):
     """The author's text the model read: screened for injection."""
     return [question["prompt"], question["setup_instructions"], *question["choices"]]
+
+
+def recheck(data, question, simulation=None):
+    """Today's code guard (no LLM, no moderation) over stored metadata; every usable flag recomputed.
+
+    What moderation hid stays hidden; author text that now fails is held back, a concept or issue
+    that now fails is dropped, and a suggestion that now fails is kept for the author but not usable."""
+    from .algebra import json_copy
+    from .common import check_stored
+
+    data = json_copy(data)
+    correct = question["choices"][question["answer"]] if 0 <= question["answer"] < len(question["choices"]) else ""
+    entries = [("pick_reason", data.get("pick_reason", ""), CHOICE_PICK_REASON)]
+    for i, option in enumerate(data.get("options") or []):
+        entries.append((f"options.{i}.idea", option.get("idea", ""), CHOICE_IDEA))
+        if i == question["answer"]:
+            entries.append((f"options.{i}.suggested_feedback", option.get("suggested_feedback", ""), CHOICE_RIGHT_FEEDBACK))
+        else:
+            entries.append((f"options.{i}.suggested_feedback", option.get("suggested_feedback", ""), CHOICE_WRONG_FEEDBACK, (correct,)))
+    entries += [(f"concepts.{i}", c, CHOICE_CONCEPT) for i, c in enumerate(data.get("concepts") or [])]
+    entries += [(f"issues.{i}", t, CHOICE_ISSUE) for i, t in enumerate(data.get("issues") or [])]
+    found = check_stored(entries, question, simulation, HIDDEN, HELD_BACK)
+    signals = ["injection_in_question"] if data.get("injection_signals") else []
+
+    if "pick_reason" in found and not found["pick_reason"].ok:
+        data["pick_reason"] = HELD_BACK
+    for i, option in enumerate(data.get("options") or []):
+        if f"options.{i}.idea" in found and not found[f"options.{i}.idea"].ok:
+            option["idea"] = HELD_BACK
+        verdict = found.get(f"options.{i}.suggested_feedback")
+        if verdict is not None:  # None: hidden by moderation, or empty; what was stored stands
+            option["usable"] = verdict.ok and not signals
+            option["problems"] = verdict.problems + signals
+    data["concepts"] = [c for i, c in enumerate(data.get("concepts") or []) if found.get(f"concepts.{i}") is None or found[f"concepts.{i}"].ok]
+    data["issues"] = [t for i, t in enumerate(data.get("issues") or []) if found.get(f"issues.{i}") is None or found[f"issues.{i}"].ok]
+    return data
