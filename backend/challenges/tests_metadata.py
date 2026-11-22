@@ -204,6 +204,19 @@ class MetadataOnSaveTests(MetadataSaveBase):
         self.assertEqual(self.create_call.call_count, 0)
         self.assertEqual([w["message"] for w in response.data["warnings"]], messages)
 
+    def test_off_keeps_stored_metadata_while_it_still_fits(self):
+        challenge_id = self.save(answer(model_result())).data["id"]
+        stored = self.stored(challenge_id)
+        with override_settings(LLM_METADATA_ON_SAVE=False):
+            response = self.save(payload=self.edit_payload(challenge_id), challenge_id=challenge_id)
+            self.assertEqual(self.create_call.call_count, 0)
+            self.assertEqual(self.stored(challenge_id), stored)  # not overwritten with {"status": "off"}
+            self.assertEqual(response.data["metadata"][0], stored)
+            changed = self.edit_payload(challenge_id)
+            changed["questions"][0]["prompt"] = "You halve the mass. What happens to the period?"
+            self.save(payload=changed, challenge_id=challenge_id)
+        self.assertEqual(self.stored(challenge_id), {"status": "off"})  # it described the old question
+
     @override_settings(LLM_METADATA_ON_SAVE=False)
     def test_off_makes_no_call(self):
         response = self.save()

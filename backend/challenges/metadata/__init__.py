@@ -42,15 +42,19 @@ def build_metadata(questions, simulation, existing_by_id, challenge=None, topics
         if generator is None:
             metadata.append({})
             continue
-        if not settings.LLM_METADATA_ON_SAVE:
-            metadata.append({"status": "off"})
-            continue
         stage = settings.LLM_STAGES[generator.STAGE]
         digest = source_hash(
             generator.SCHEMA_NAME, stage["prompt"], stage["model"], simulation, question,
             generator.HASHED_FIELDS, topics if generator.USES_TOPICS else None,
         )
         previous = existing_by_id.get(question.get("id")) or {}
+        if not settings.LLM_METADATA_ON_SAVE:
+            # Off: no call. Stored metadata is kept while it still describes the question (same hash);
+            # turning the switch off must not wipe it. A changed question can't keep metadata about the old one.
+            result = previous if previous.get("status") and previous.get("source_hash") == digest else {"status": "off"}
+            metadata.append(result)
+            warnings += warnings_for(index, question, result)
+            continue
         if previous.get("status") == "ok" and previous.get("source_hash") == digest:
             result = previous  # nothing that matters changed: no call
         else:
