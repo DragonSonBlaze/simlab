@@ -30,6 +30,10 @@ DERIVATION = re.compile(r"\\\\|\\begin\{|&|\\\[")
 # Words and units: \text{m/s}^2 would otherwise be read as the symbols t, e, x...
 WORDS_OR_UNITS = re.compile(r"\\(?:text|mathrm|textrm)\{")
 BOXED = re.compile(r"\\boxed\s*\{")
+# Two ways to write one letter. Both show as the same glyph, so a student who writes \varphi for a declared
+# \phi was told "your answer uses φ ... use only: φ". Either counts as the one the question declares.
+TWINS = {"phi": "varphi", "theta": "vartheta", "epsilon": "varepsilon"}
+TWINS.update({b: a for a, b in TWINS.items()})
 
 
 class Unreadable(Exception):
@@ -197,6 +201,10 @@ def read(latex, allowed):
     check_size(expr)  # before as_products(): replace() can evaluate, so sizes are checked on the raw tree
     expr = as_products(expr)
     expr = expr.xreplace({PI: sympy.pi})  # xreplace never evaluates, unlike subs
+    expr = expr.xreplace({
+        s: Symbol(TWINS[s.name]) for s in expr.free_symbols
+        if s.name not in allowed and TWINS.get(s.name) in allowed
+    })
     unknown = sorted(s.name for s in expr.free_symbols if s.name not in allowed)
     if unknown:
         raise Unreadable("unknown_symbols", unknown=unknown)

@@ -83,6 +83,17 @@ class ReadTests(SimpleTestCase):
                     read(latex, {"L", "T"})
                 self.assertEqual(caught.exception.code, code)
 
+    def test_a_letter_written_either_way_is_the_declared_one(self):
+        photo = {"answer": r"\frac{hf-\phi}{e}", "symbols": ("h", "f", r"\phi", "e")}
+        self.assertTrue(graded(r"\frac{hf-\varphi}{e}", **photo).is_correct)
+        declared_var = {"answer": r"\frac{hf-\varphi}{e}", "symbols": ("h", "f", r"\varphi", "e")}
+        self.assertTrue(graded(r"\frac{hf-\phi}{e}", **declared_var).is_correct)
+        trig = {"answer": r"m g \sin\theta", "symbols": ("m", "g", r"\theta")}
+        self.assertTrue(graded(r"m g \sin\vartheta", **trig).is_correct)
+        self.assertTrue(graded(r"\varepsilon L", answer=r"\epsilon L", symbols=(r"\epsilon", "L")).is_correct)
+        # Only when the question declares the other one: an undeclared letter is still named.
+        self.assertEqual(graded(r"\frac{4\pi^2 L}{T^2} \varphi").detail["code"], "unknown_symbols")
+
     def test_a_cut_off_answer_is_sent_back_not_graded(self):
         # parse_latex drops what it can't read at the end, so these used to be graded as the part before it.
         photo = {"answer": r"\frac{hf-\phi}{e}", "symbols": ("h", "f", r"\phi", "e")}
