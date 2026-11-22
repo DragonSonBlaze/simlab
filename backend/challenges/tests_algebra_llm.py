@@ -64,7 +64,10 @@ class AlgebraMetadataTests(MetadataSaveBase):
         response = self.save(answer(algebra_result()), payload=algebra_payload())
         self.assertEqual(response.status_code, 201, response.data)
         sent = json.loads(self.create_call.call_args.kwargs["input"])
-        self.assertEqual(sent, {"question": "Write g in terms of L and T.", "setup": "No new set-up.", "symbols": ["L", "T"]})
+        self.assertEqual(sent, {
+            "question": "Write g in terms of L and T.", "setup": "No new set-up.",
+            "symbols": [{"latex": "L", "shown": "L"}, {"latex": "T", "shown": "T"}],  # the stage's prompt is v2
+        })
         self.assertNotIn("4\\pi", json.dumps(sent))
 
     def test_an_agreeing_answer_is_stored_and_used(self):

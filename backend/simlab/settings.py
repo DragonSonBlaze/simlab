@@ -129,7 +129,7 @@ LLM_STAGES["metadata_text"] = {
 # "model_settings", merged over LLM_MODEL_SETTINGS for that stage only (llm.model_settings_for).
 LLM_STAGES["metadata_algebra"] = {
     "model": "gpt-5.4-mini",
-    "prompt": "prompts/metadata_algebra_v1",
+    "prompt": "prompts/metadata_algebra_v2",  # run 18: 10/10, both calls right 10/10 (v1 on mini: 10/10, 9/10)
     "max_output_tokens": 3000,
     "deadline_s": 25,
 }
