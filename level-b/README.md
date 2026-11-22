@@ -45,7 +45,7 @@ Two requests per challenge, one to generate and one to evaluate what was generat
 | [`ASSUMPTIONS.md`](ASSUMPTIONS.md) | Where the task left a choice open, what I assumed, and the known limits |
 | [`FUTURE_SCOPE.md`](FUTURE_SCOPE.md) | What I would build after this version, and how |
 | [`RESEARCH.md`](RESEARCH.md) | What I studied, what I took from it, the temperature check and what checking the examples taught me |
-| [`examples/`](examples/) | One basic activity of three questions per simulation (15 questions), with metadata. [`examples/README.md`](examples/README.md) explains the format and how they were checked |
+| [`examples/`](examples/) (the JSON files are in [`backend/challenges/generator/examples/`](../backend/challenges/generator/examples/)) | One basic activity of three questions per simulation (15 questions), with metadata. [`examples/README.md`](examples/README.md) explains the format and how they were checked |
 
 ## Planned code layout (not created yet)
 
@@ -62,6 +62,6 @@ frontend/src/components/author/GenerationReport.jsx  "what was checked", shown i
 ## Reading order
 
 1. This file.
-2. [`examples/README.md`](examples/README.md), then one example file, e.g. [`examples/faradays-pickup-coil.json`](examples/faradays-pickup-coil.json).
+2. [`examples/README.md`](examples/README.md), then one example file, e.g. [`faradays-pickup-coil.json`](../backend/challenges/generator/examples/faradays-pickup-coil.json).
 3. [`DESIGN.md`](DESIGN.md), then [`GENERATE_CALL.md`](GENERATE_CALL.md).
 4. [`ASSUMPTIONS.md`](ASSUMPTIONS.md), [`RESEARCH.md`](RESEARCH.md), [`FUTURE_SCOPE.md`](FUTURE_SCOPE.md).

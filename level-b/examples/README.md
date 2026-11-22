@@ -6,11 +6,11 @@ One basic activity per simulation: a short challenge with three questions (a pre
 
 | File | Simulation | Source | Checked by level (a)'s code | Tried in the live sim |
 |---|---|---|---|---|
-| `pendulum-lab-energy.json` | Pendulum Lab: Energy | my level (a) challenge 27, "Gravity on Planet X", unchanged | yes | yes (level (a)) |
-| `photoelectric-effect.json` | Photoelectric Effect: Experiment | my level (a) challenge 24, "What Frees an Electron?", unchanged | yes | yes (level (a)) |
-| `faradays-pickup-coil.json` | Faraday's Electromagnetic Lab: Pickup Coil | new, drafted with Claude | yes | **not yet** |
-| `wave-interference.json` | Wave Interference: Interference | new, drafted with Claude | yes | **not yet** |
-| `charges-and-fields.json` | Charges and Fields | new, drafted with Claude | yes | **not yet** |
+| [`pendulum-lab-energy.json`](../../backend/challenges/generator/examples/pendulum-lab-energy.json) | Pendulum Lab: Energy | my level (a) challenge 27, "Gravity on Planet X", unchanged | yes | yes (level (a)) |
+| [`photoelectric-effect.json`](../../backend/challenges/generator/examples/photoelectric-effect.json) | Photoelectric Effect: Experiment | my level (a) challenge 24, "What Frees an Electron?", unchanged | yes | yes (level (a)) |
+| [`faradays-pickup-coil.json`](../../backend/challenges/generator/examples/faradays-pickup-coil.json) | Faraday's Electromagnetic Lab: Pickup Coil | new, drafted with Claude | yes | **not yet** |
+| [`wave-interference.json`](../../backend/challenges/generator/examples/wave-interference.json) | Wave Interference: Interference | new, drafted with Claude | yes | **not yet** |
+| [`charges-and-fields.json`](../../backend/challenges/generator/examples/charges-and-fields.json) | Charges and Fields | new, drafted with Claude | yes | **not yet** |
 
 **"Checked by level (a)'s code"** means each challenge passes `ChallengeWriteSerializer` with no errors and `check_challenge()` with no warnings, and each algebra key is graded correct against itself by level (a)'s grader. It was run on 2026-11-22 against the live database's sim cards, with nothing saved and every LLM call blocked. The six problems it found in the new drafts, and their fixes, are in `../RESEARCH.md` §4.
 
@@ -86,4 +86,4 @@ Each file is one example activity:
 
 ## Adding a simulation
 
-Write one activity in this format, run it through the same checks, try it in the sim, and drop the file here. No code changes: the generator also works for a sim with no file, using other sims' examples.
+Write one activity in this format, run it through the same checks, try it in the sim, and drop the file in [`backend/challenges/generator/examples/`](../../backend/challenges/generator/examples/). No code changes: the generator also works for a sim with no file, using other sims' examples.

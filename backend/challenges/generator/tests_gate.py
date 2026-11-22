@@ -1,0 +1,609 @@
+"""The gate G1-G16, one check at a time, on the example bank broken in small ways. No LLM, no moderation.
+
+tests_seeded_defects.py breaks all 15 examples and asserts which check rejects each; this file tests the
+checks themselves: the edge cases, the warn level, and the plan-level checks.
+"""
+
+import copy
+import itertools
+
+from ..models import Simulation
+from . import gate, novelty
+from .bank import bank_questions, example_for, load_bank
+from .convert import example_candidate
+from .harness import GateTestCase
+
+FARADAY = "Faraday's Electromagnetic Lab: Pickup Coil"
+PENDULUM = "Pendulum Lab: Energy"
+PHOTO = "Photoelectric Effect: Experiment"
+WAVE = "Wave Interference: Interference"
+CHARGES = "Charges and Fields"
+
+
+class GateBase(GateTestCase):
+    def example(self, title):
+        return example_for(load_bank(), title)
+
+    def run_gate(self, title, index, mutate=None, **kwargs):
+        """(plan results, candidate results) for one example question after `mutate(reply, candidate)`."""
+        return self.gate_example(self.example(title), index, mutate, **kwargs)
+
+    def rejects(self, title, index, mutate):
+        plan, candidate = self.run_gate(title, index, mutate)
+        return gate.fired(plan + candidate)
+
+    def warns(self, title, index, mutate):
+        plan, candidate = self.run_gate(title, index, mutate)
+        return gate.fired(plan + candidate, gate.WARN)
+
+
+class OriginalsTests(GateBase):
+    def test_every_example_passes_every_reject_level_check(self):
+        for example, index, question in bank_questions(load_bank()):
+            with self.subTest(f"{example['simulation']['title']} {index + 1}"):
+                plan, candidate = self.gate_example(example, index)
+                self.assertEqual([str(r) for r in gate.rejected(plan + candidate)], [])
+
+    def test_the_only_warnings_are_for_controls_with_no_range(self):
+        for example, index, question in bank_questions(load_bank()):
+            plan, candidate = self.gate_example(example, index)
+            with self.subTest(f"{example['simulation']['title']} {index + 1}"):
+                self.assertTrue(all(r.check == "G5" and "no range" in r.reason for r in gate.warnings(plan + candidate)))
+
+    def test_no_check_reaches_an_llm_or_moderation(self):
+        from challenges import llm
+
+        self.assertTrue(llm.complete_json.side_effect or llm.moderate.side_effect)  # patched by the harness: any call fails
+        self.test_the_whole_reply_of_an_example_passes_through_check_reply()
+
+    def test_the_whole_reply_of_an_example_passes_through_check_reply(self):
+        example = self.example(FARADAY)
+        reply = self.reply(example)
+        result = gate.check_reply(self.simulation(example), reply, self.slots(example), bank=load_bank())
+        self.assertEqual(gate.rejected(result["plan"]), [])
+        self.assertEqual(len(result["slots"]), 3)
+        # the questions are in the bank, so their near-copies (the same question twice) are rejected by G12
+        self.assertTrue(all("G12" in gate.fired(results) for slot in result["slots"] for results in slot))
+
+
+class G1Tests(GateBase):
+    def test_a_name_that_isnt_on_the_card_is_an_enum_error(self):
+        def mutate(reply, candidate):
+            candidate["observes"] = ["geiger_counter"]
+
+        plan, candidate = self.run_gate(FARADAY, 0, mutate)
+        self.assertTrue([r for r in candidate if r.check == "G1" and r.where == "observes.0"])
+
+    def test_a_missing_field_stops_the_other_checks(self):
+        def mutate(reply, candidate):
+            del candidate["prompt"]
+
+        plan, candidate = self.run_gate(FARADAY, 0, mutate)
+        self.assertEqual({r.check for r in candidate}, {"G1"})
+
+    def test_the_slots_block_must_be_filled_and_the_others_null(self):
+        def mutate(reply, candidate):
+            candidate["text"] = {"points": [], "references": []}
+
+        self.assertEqual(self.rejects(FARADAY, 0, mutate) & {"G1"}, {"G1"})
+
+        def mutate(reply, candidate):
+            candidate["choice"] = None
+
+        self.assertIn("G1", self.rejects(FARADAY, 0, mutate))
+
+    def test_counts_inside_a_candidate(self):
+        def mutate(reply, candidate):
+            candidate["algebra"]["derivation"] = ["\\varepsilon = \\frac{N\\Phi}{t}"]
+
+        self.assertIn("G1", self.rejects(FARADAY, 2, mutate))
+
+        def mutate(reply, candidate):
+            candidate["meta"]["concepts"] = []
+
+        self.assertIn("G1", self.rejects(FARADAY, 0, mutate))
+
+    def test_plan_two_candidates_per_slot_facts_and_ids(self):
+        def mutate(reply, candidate):
+            reply["slots"][0]["candidates"].pop()
+            reply["facts"][0]["id"] = "fact one"
+            reply["facts"][1]["id"] = reply["facts"][2]["id"]
+
+        plan, _ = self.run_gate(FARADAY, 0, mutate)
+        reasons = " ".join(r.reason for r in plan if r.check == "G1")
+        self.assertIn("slot 1 has 1", reasons)
+        self.assertIn("isn't an id like f1", reasons)
+        self.assertIn("same id", reasons)
+
+    def test_one_fact_isnt_enough(self):
+        def mutate(reply, candidate):
+            reply["facts"] = reply["facts"][:1]
+
+        plan, _ = self.run_gate(FARADAY, 0, mutate)
+        self.assertTrue([r for r in plan if r.check == "G1" and "facts are needed" in r.reason])
+
+    def test_a_reply_that_isnt_an_object_stops_at_g1(self):
+        example = self.example(FARADAY)
+        context = gate.make_context(self.simulation(example), self.slot(example, 0), {})
+        results = gate.check_plan("not json", self.slots(example), context)
+        self.assertEqual({r.check for r in results}, {"G1"})
+
+
+class G2Tests(GateBase):
+    def test_level_as_serializer_refuses_what_it_refuses_for_an_author(self):
+        def mutate(reply, candidate):
+            candidate["setup_instructions"] = ""
+
+        plan, candidate = self.run_gate(FARADAY, 0, mutate)
+        g2 = [r for r in candidate if r.check == "G2"]
+        self.assertEqual([r.where for r in g2], ["setup_instructions"])
+        self.assertIn("set-up steps", g2[0].reason)
+
+    def test_nothing_is_saved(self):
+        from ..models import Challenge
+
+        before = Challenge.objects.count()
+        self.run_gate(FARADAY, 0)
+        self.assertEqual(Challenge.objects.count(), before)
+
+
+class G3Tests(GateBase):
+    def test_choice_needs_three_to_five_options_each_with_feedback_one_key_in_range(self):
+        def two_options(reply, candidate):
+            block = candidate["choice"]
+            block["options"] = block["options"][:2]
+            block["answer"] = 1
+
+        def no_feedback(reply, candidate):
+            candidate["choice"]["options"][0]["feedback"] = ""
+
+        def key_out_of_range(reply, candidate):
+            candidate["choice"]["answer"] = 9
+
+        def same_text(reply, candidate):
+            options = candidate["choice"]["options"]
+            options[0]["text"] = options[1]["text"].upper()
+
+        for name, mutate in (("two", two_options), ("feedback", no_feedback), ("range", key_out_of_range), ("same", same_text)):
+            with self.subTest(name):
+                self.assertIn("G3", self.rejects(FARADAY, 0, mutate))
+
+    def test_text_needs_two_to_five_points_and_a_reference(self):
+        def one_point(reply, candidate):
+            candidate["text"]["points"] = candidate["text"]["points"][:1]
+
+        def no_reference(reply, candidate):
+            candidate["text"]["references"] = [""]
+
+        self.assertIn("G3", self.rejects(FARADAY, 1, one_point))
+        self.assertIn("G3", self.rejects(FARADAY, 1, no_reference))
+
+    def test_algebra_key_must_use_only_declared_symbols(self):
+        def mutate(reply, candidate):
+            candidate["algebra"]["answer"] = "\\frac{N\\Phi}{t} + z"
+
+        plan, candidate = self.run_gate(FARADAY, 2, mutate)
+        self.assertEqual([r.reason for r in candidate if r.check == "G3"], ["the key uses z, which isn't a declared symbol"])
+
+    def test_algebra_symbols_must_each_appear_in_the_prompt(self):
+        def mutate(reply, candidate):
+            candidate["algebra"]["symbols"].append("A")
+
+        plan, candidate = self.run_gate(FARADAY, 2, mutate)
+        self.assertEqual([r.reason for r in candidate if r.check == "G3"], ["the symbol A is declared but the prompt never mentions it"])
+
+    def test_a_greek_symbol_counts_as_mentioned_when_the_prompt_has_the_letter(self):
+        for symbol, text in (("\\Phi", "from Φ to zero"), ("\\phi", "the work function φ"), ("\\theta", "an angle θ"),
+                             ("m_1", "the mass m1 and"), ("m_1", "the mass m_1 and"), ("L", "length L,")):
+            with self.subTest(symbol):
+                self.assertTrue(gate.symbol_in_text(symbol, text))
+        self.assertFalse(gate.symbol_in_text("L", "the long pendulum"))  # a letter inside a word isn't the symbol
+        self.assertFalse(gate.symbol_in_text("\\Phi", "from zero"))
+
+    def test_no_symbol_named_d(self):
+        def mutate(reply, candidate):
+            candidate["algebra"]["symbols"].append("d")
+            candidate["prompt"] += " Use d for the distance."
+
+        plan, candidate = self.run_gate(FARADAY, 2, mutate)
+        self.assertIn("no symbol may be named d", " ".join(r.reason for r in candidate if r.check == "G3"))
+
+    def test_an_unreadable_key(self):
+        def mutate(reply, candidate):
+            candidate["algebra"]["answer"] = "\\frac{N\\Phi"
+
+        plan, candidate = self.run_gate(FARADAY, 2, mutate)
+        self.assertIn("can't be read", " ".join(r.reason for r in candidate if r.check == "G3"))
+
+
+class G4G5G6Tests(GateBase):
+    def test_g4_a_control_that_isnt_on_the_card(self):
+        def mutate(reply, candidate):
+            candidate["sim_setup"]["spin"] = 3
+            candidate["controls_used"].append("spin")
+
+        plan, candidate = self.run_gate(FARADAY, 0, mutate)
+        self.assertEqual(sorted(r.where for r in candidate if r.check == "G4"), ["controls_used.3", "sim_setup.spin"])
+
+    def test_g5_a_value_outside_the_range_is_rejected_inside_it_passes(self):
+        def mutate(reply, candidate):
+            candidate["sim_setup"]["magnet_strength"] = 101
+
+        plan, candidate = self.run_gate(FARADAY, 0, mutate)
+        self.assertEqual([r.level for r in candidate if r.check == "G5" and "outside" in r.reason], ["reject"])
+        for edge in (0, 100):
+            with self.subTest(edge):
+                self.assertNotIn("G5", self.rejects(FARADAY, 0, lambda reply, c: c["sim_setup"].update(magnet_strength=edge)))
+
+    def test_g5_a_control_with_no_range_is_a_warning_not_a_pass(self):
+        warns = self.warns(FARADAY, 0, None)
+        self.assertEqual(warns, {"G5"})
+        plan, candidate = self.run_gate(FARADAY, 0)
+        self.assertIn("Loops has no range", " ".join(r.reason for r in candidate))
+
+    def test_g6_a_text_value_must_be_one_of_the_controls_options(self):
+        def mutate(reply, candidate):
+            candidate["sim_setup"]["gravity"] = "Mars"
+
+        plan, candidate = self.run_gate(PENDULUM, 0, mutate)
+        self.assertEqual([r.where for r in candidate if r.check == "G6"], ["sim_setup.gravity"])
+        self.assertNotIn("G6", self.rejects(PENDULUM, 0, lambda reply, c: c["sim_setup"].update(gravity="planet x")))  # case is ignored
+
+    def test_g6_a_no_numbers_control_gets_no_number(self):
+        def mutate(reply, candidate):
+            candidate["sim_setup"]["friction"] = 5
+
+        plan, candidate = self.run_gate(PENDULUM, 0, mutate)
+        self.assertEqual([r.where for r in candidate if r.check == "G6"], ["sim_setup.friction"])
+
+
+class G7Tests(GateBase):
+    def test_a_value_the_steps_dont_mention_is_a_warning(self):
+        def mutate(reply, candidate):
+            candidate["setup_instructions"] = "Drag the magnet into the middle of the coil and let go of it. Watch the bulb."
+
+        plan, candidate = self.run_gate(FARADAY, 0, mutate)
+        g7 = [r for r in candidate if r.check == "G7"]
+        self.assertEqual(len(g7), 3)
+        self.assertEqual({r.level for r in g7}, {"warn"})
+        self.assertNotIn("G7", gate.fired(candidate))  # not a reject
+
+    def test_the_steps_that_state_every_value_pass(self):
+        self.assertNotIn("G7", self.warns(FARADAY, 0, None))
+
+
+class G8G9Tests(GateBase):
+    def test_g8_a_tool_or_readout_the_sim_doesnt_have(self):
+        def observes(reply, candidate):
+            candidate["observes"] = ["geiger_counter"]
+
+        def measured(reply, candidate):
+            candidate["measured_with"] = "stopwatch"  # a tool of other sims, not of Faraday's
+
+        for name, mutate in (("observes", observes), ("measured_with", measured)):
+            with self.subTest(name):
+                self.assertIn("G8", self.rejects(FARADAY, 0, mutate))
+
+    def test_g9_a_measurement_needs_something_that_gives_a_number(self):
+        def mutate(reply, candidate):
+            candidate["kind"] = "measure"
+            candidate["observes"] = ["bulb_brightness"]
+
+        self.assertIn("G9", self.rejects(FARADAY, 2, mutate))
+
+    def test_g9_a_derive_then_measure_slot_needs_a_number_whatever_the_kind(self):
+        def mutate(reply, candidate):
+            candidate["observes"] = ["energy_graph"]
+            candidate["measured_with"] = ""
+
+        self.assertIn("G9", self.rejects(PENDULUM, 2, mutate))
+
+    def test_g9_a_tool_named_in_measured_with_counts(self):
+        def mutate(reply, candidate):
+            candidate["observes"] = ["energy_graph"]
+            candidate["measured_with"] = "stopwatch"
+
+        self.assertNotIn("G9", self.rejects(PENDULUM, 2, mutate))
+
+    def test_g9_a_question_that_needs_no_number_may_observe_anything(self):
+        self.assertNotIn("G9", self.rejects(FARADAY, 0, lambda reply, c: c.update(observes=["bulb_brightness"])))
+
+
+class G10G11Tests(GateBase):
+    def test_g10_a_wrong_options_feedback_may_not_say_right(self):
+        def mutate(reply, candidate):
+            candidate["choice"]["options"][0]["feedback"] = "Right. " + candidate["choice"]["options"][0]["feedback"]
+
+        plan, candidate = self.run_gate(FARADAY, 0, mutate)
+        self.assertEqual([r.where for r in candidate if r.check == "G10"], ["choice.options.0.feedback"])
+
+    def test_g10_the_right_options_feedback_may_not_say_wrong(self):
+        def mutate(reply, candidate):
+            candidate["choice"]["options"][2]["feedback"] = "That is wrong, but read on. " + candidate["choice"]["options"][2]["feedback"]
+
+        self.assertIn("G10", self.rejects(FARADAY, 0, mutate))
+
+    def test_g10_backstage_words_markup_and_length(self):
+        def backstage(reply, candidate):
+            candidate["prompt"] += " Check the rubric."
+
+        def markup(reply, candidate):
+            candidate["prompt"] += " See <b>the sim</b>."
+
+        def long(reply, candidate):
+            candidate["prompt"] = "Why does the bulb stay dark? " * 40
+
+        for name, mutate in (("backstage", backstage), ("markup", markup), ("length", long)):
+            with self.subTest(name):
+                self.assertIn("G10", self.rejects(FARADAY, 0, mutate))
+
+    def test_g10_author_text_is_checked_too(self):
+        self.assertIn("G10", self.rejects(FARADAY, 0, lambda reply, c: c.update(scenario="As an AI I think this works.")))
+        self.assertIn("G10", self.rejects(FARADAY, 2, lambda reply, c: c["algebra"].update(derivation=["<b>x</b> = 1", c["algebra"]["derivation"][-1]])))
+
+    def test_g10_an_empty_misconception_is_fine_on_the_right_option_only(self):
+        # the right option's misconception is empty and isn't sent to the guard; a wrong option's empty one is G15's
+        self.assertNotIn("G10", self.rejects(FARADAY, 0, None))
+
+    def test_g10_the_plans_title_statement_and_goals(self):
+        def mutate(reply, candidate):
+            reply["title"] = "See https://example.com now"
+
+        plan, _ = self.run_gate(FARADAY, 0, mutate)
+        self.assertEqual([r.where for r in plan if r.check == "G10"], ["title"])
+
+    def test_g10_the_guard_is_called_without_moderation(self):
+        from unittest import mock
+
+        with mock.patch("challenges.generator.gate.check_outputs", wraps=gate.check_outputs) as spy:
+            self.run_gate(FARADAY, 0)
+        self.assertTrue(spy.call_args_list)
+        self.assertTrue(all(call.kwargs.get("moderate") is False for call in spy.call_args_list))
+
+    def test_g11_a_hidden_value_in_any_student_text(self):
+        for where in ("prompt", "setup_instructions"):
+            with self.subTest(where):
+                plan, candidate = self.run_gate(PENDULUM, 0, lambda reply, c: c.update({where: c[where] + " (g = 14.2)"}))
+                self.assertIn("G11", gate.fired(candidate))
+        plan, _ = self.run_gate(PENDULUM, 0, lambda reply, c: reply.update(statement=reply["statement"] + " Take g = 14.2."))
+        self.assertEqual([r.check for r in plan if r.check == "G11"], ["G11"])
+
+    def test_g11_but_the_author_may_see_it_in_the_scenario(self):
+        self.assertNotIn("G11", self.rejects(PENDULUM, 2, lambda reply, c: c.update(scenario="Planet X has g = 14.2, so the period is short.")))
+
+    def test_g11_the_key_in_the_prompt(self):
+        key = self.example(FARADAY)["challenge"]["questions"][2]["answer"]
+        plan, candidate = self.run_gate(FARADAY, 2, lambda reply, c: c.update(prompt=c["prompt"] + f" (The answer is {key}.)"))
+        self.assertIn("the key is written in the prompt", " ".join(r.reason for r in candidate))
+        plan, candidate = self.run_gate(FARADAY, 2, lambda reply, c: c.update(prompt=c["prompt"] + " (The answer is \\frac{N \\Phi}{ t }.)"))
+        self.assertIn("G11", gate.fired(candidate))  # spacing doesn't hide it
+
+    def test_g11_the_right_option_in_the_prompt_or_a_wrong_options_feedback(self):
+        right = self.example(FARADAY)["challenge"]["questions"][0]["choices"][2]
+        plan, candidate = self.run_gate(FARADAY, 0, lambda reply, c: c.update(prompt=c["prompt"] + f" Hint: {right}"))
+        self.assertIn("G11", gate.fired(candidate))
+
+        def mutate(reply, candidate):
+            options = candidate["choice"]["options"]
+            options[0]["feedback"] += f" The answer is: {right}"
+
+        plan, candidate = self.run_gate(FARADAY, 0, mutate)
+        self.assertEqual([r.where for r in candidate if r.check == "G11"], ["choice.options.0.feedback"])
+
+    def test_g11_a_reference_answer_pasted_into_the_prompt(self):
+        reference = self.example(FARADAY)["challenge"]["questions"][1]["answer"][0]
+        plan, candidate = self.run_gate(FARADAY, 1, lambda reply, c: c.update(prompt=c["prompt"] + " " + reference))
+        self.assertIn("G11", gate.fired(candidate))
+
+    def test_g11_a_rubric_point_that_echoes_the_prompt_is_not_a_leak(self):
+        # the Pendulum written question's first point repeats the prompt's wording on purpose
+        self.assertEqual(self.rejects(PENDULUM, 1, None), set())
+
+    def test_g11_a_possibly_hidden_number_on_a_sim_with_no_example_file_is_a_warning(self):
+        sim = Simulation.objects.create(
+            title="Mystery Spring",
+            description="A spring with a mass hung from it.",
+            physics_model="F = -k x. The spring constant is 37.5 N/m and is not shown.",
+            parameters=[{"name": "mass", "label": "Mass", "unit": "kg", "min": 1, "max": 2, "default": 1}],
+            readouts=[{"name": "stretch", "label": "Stretch", "unit": "cm"}],
+        )
+        example = self.example(FARADAY)
+        candidate = example_candidate(example, 0, gate.Card(sim))
+        candidate["prompt"] = "What is the spring constant if it is 37.5 N/m when you hang the mass on it?"
+        candidate["sim_setup"] = {"mass": 1}
+        candidate["observes"], candidate["controls_used"] = ["stretch"], ["mass"]
+        plan = self.reply(example)
+        context = gate.make_context(sim, self.slot(example, 0), plan, bank=load_bank())
+        results = gate.check_candidate(candidate, context)
+        found = [r for r in results if r.check == "G11"]
+        self.assertEqual([(r.level, r.where) for r in found], [("warn", "prompt")])
+        self.assertIn("37.5", found[0].reason)
+
+
+class G12Tests(GateBase):
+    def test_the_threshold_is_above_every_pair_of_examples(self):
+        prompts = [q["prompt"] for _, _, q in bank_questions(load_bank())]
+        closest = max(novelty.similarity(a, b) for a, b in itertools.combinations(prompts, 2))
+        self.assertLess(closest, novelty.THRESHOLD - 0.2, "the threshold must leave room above the closest pair")
+        self.assertEqual(len(prompts), 15)
+
+    def test_a_prompt_with_a_word_changed_is_a_near_copy(self):
+        original = self.example(FARADAY)["challenge"]["questions"][0]["prompt"]
+        changed = original.replace("sits still", "stays still")
+        self.assertGreaterEqual(novelty.similarity(original, changed), novelty.THRESHOLD)
+
+    def test_a_different_question_on_the_same_idea_passes(self):
+        self.assertLess(novelty.similarity("The magnet sits still in the middle of the coil at full strength. What does the bulb do, and why?",
+                                           "You leave a strong magnet resting inside a coil. Will a current flow?"), novelty.THRESHOLD)
+
+    def test_a_near_copy_of_a_question_already_on_the_sim_is_rejected(self):
+        existing = ["Slowly pull the magnet away from the loop, then pull it away fast. Which gives the larger needle swing?"]
+
+        def mutate(reply, candidate):
+            candidate["prompt"] = "Slowly pull the magnet away from the loop, then pull it away fast. Which gives the larger needle swing, and why?"
+
+        plan, candidate = self.run_gate(FARADAY, 1, mutate, existing=existing)
+        near = [r for r in candidate if r.check == "G12"]
+        self.assertEqual(len(near), 1)
+        self.assertIn("already on this sim", near[0].reason)
+
+    def test_an_example_is_not_compared_with_itself_unless_asked(self):
+        self.assertNotIn("G12", self.rejects(FARADAY, 0, None))
+        plan, candidate = self.run_gate(FARADAY, 0, None, leave_out_itself=False)
+        self.assertIn("G12", gate.fired(candidate))
+
+
+class G13Tests(GateBase):
+    def test_a_slot_the_model_says_is_not_possible_is_out_with_its_reason(self):
+        def mutate(reply, candidate):
+            candidate["scenario"] = "Not possible: the sim has no way to change the temperature."
+
+        plan, candidate = self.run_gate(FARADAY, 0, mutate)
+        g13 = [r for r in candidate if r.check == "G13"]
+        self.assertEqual(len(g13), 1)
+        self.assertIn("no way to change the temperature", g13[0].reason)
+
+    def test_the_plan_needs_title_statement_and_one_to_four_goals(self):
+        for name, mutate in (
+            ("title", lambda reply, c: reply.update(title=" ")),
+            ("statement", lambda reply, c: reply.update(statement="")),
+            ("no goals", lambda reply, c: reply.update(learning_goals=[])),
+            ("five goals", lambda reply, c: reply.update(learning_goals=["Find out something new."] * 5)),
+            ("blank goal", lambda reply, c: reply.update(learning_goals=["Find out something new.", ""])),
+        ):
+            with self.subTest(name):
+                plan, _ = self.run_gate(FARADAY, 0, mutate)
+                self.assertIn("G13", gate.fired(plan))
+
+    def test_every_requested_slot_in_order(self):
+        example = self.example(FARADAY)
+        slots = self.slots(example)
+        reply = self.reply(example)
+        self.assertEqual(gate.g13_plan(reply, slots), [])
+        missing = copy.deepcopy(reply)
+        missing["slots"].pop()
+        self.assertEqual(len(gate.g13_plan(missing, slots)), 1)
+        swapped = copy.deepcopy(reply)
+        swapped["slots"][0], swapped["slots"][1] = swapped["slots"][1], swapped["slots"][0]
+        self.assertEqual(len(gate.g13_plan(swapped, slots)), 1)
+        empty = copy.deepcopy(reply)
+        empty["slots"][1]["candidates"] = []
+        self.assertIn("slot 2 has no candidate", " ".join(r.reason for r in gate.g13_plan(empty, slots)))
+
+
+class G14Tests(GateBase):
+    def test_a_quote_is_found_ignoring_case_and_spacing(self):
+        def mutate(reply, candidate):
+            reply["facts"][0]["quote"] = "a  STATIONARY magnet\ngives no emf, however strong it is."
+
+        plan, _ = self.run_gate(FARADAY, 0, mutate)
+        self.assertEqual([r for r in plan if r.check == "G14"], [])
+
+    def test_a_quote_that_isnt_on_the_card_is_rejected_and_so_is_a_candidate_using_it(self):
+        def mutate(reply, candidate):
+            reply["facts"][0]["quote"] = "A stationary magnet gives no emf, however weak it is."
+
+        plan, candidate = self.run_gate(FARADAY, 0, mutate)
+        self.assertEqual([r.where for r in plan if r.check == "G14"], ["facts.0.quote"])
+        self.assertEqual([r.where for r in candidate if r.check == "G14"], ["facts_used"])
+
+    def test_a_candidate_that_doesnt_use_the_bad_fact_is_not_affected(self):
+        def mutate(reply, candidate):
+            reply["facts"][3]["quote"] = "invented words that are nowhere on the card"
+
+        plan, candidate = self.run_gate(FARADAY, 0, mutate)  # question 1 uses f1 only
+        self.assertEqual(gate.fired(plan), {"G14"})
+        self.assertNotIn("G14", gate.fired(candidate))
+
+    def test_a_quote_may_come_from_any_text_on_the_card(self):
+        def mutate(reply, candidate):
+            reply["facts"][0]["quote"] = "B magnitude, components and angle at a point"  # the Field Meter's own text
+
+        plan, _ = self.run_gate(FARADAY, 0, mutate)
+        self.assertNotIn("G14", gate.fired(plan))
+
+    def test_a_quote_too_short_to_prove_anything_is_rejected(self):
+        def mutate(reply, candidate):
+            reply["facts"][0]["quote"] = "emf"
+
+        plan, _ = self.run_gate(FARADAY, 0, mutate)
+        self.assertIn("too short", " ".join(r.reason for r in plan if r.check == "G14"))
+
+
+class G15Tests(GateBase):
+    def test_the_goal_must_exist(self):
+        for goal in (0, 4, -1):
+            with self.subTest(goal):
+                self.assertIn("G15", self.rejects(FARADAY, 0, lambda reply, c: c.update(goal=goal)))
+
+    def test_the_facts_used_must_exist_and_there_must_be_one(self):
+        self.assertIn("G15", self.rejects(FARADAY, 0, lambda reply, c: c.update(facts_used=["f1", "f9"])))
+        self.assertIn("G15", self.rejects(FARADAY, 0, lambda reply, c: c.update(facts_used=[])))
+
+    def test_the_keyed_option_must_be_the_one_with_no_misconception(self):
+        plan, candidate = self.run_gate(FARADAY, 0, lambda reply, c: c["choice"].update(answer=0))
+        reasons = [r.reason for r in candidate if r.check == "G15"]
+        self.assertEqual(reasons, ["the key is option 1 but the option with no misconception is option 3"])
+
+    def test_a_misconception_on_the_keyed_option(self):
+        def mutate(reply, candidate):
+            candidate["choice"]["options"][2]["misconception"] = "a still magnet still induces"
+
+        self.assertIn("G15", self.rejects(FARADAY, 0, mutate))
+
+    def test_a_wrong_option_with_no_misconception(self):
+        def mutate(reply, candidate):
+            candidate["choice"]["options"][0]["misconception"] = ""
+
+        self.assertIn("G15", self.rejects(FARADAY, 0, mutate))
+
+    def test_why_right_must_name_a_real_fact(self):
+        self.assertIn("G15", self.rejects(FARADAY, 0, lambda reply, c: c["choice"].update(why_right="Because a still magnet gives no emf.")))
+        self.assertIn("G15", self.rejects(FARADAY, 0, lambda reply, c: c["choice"].update(why_right="f7: a still magnet gives no emf.")))
+
+    def test_each_rubric_point_names_a_fact_or_seen(self):
+        self.assertIn("G15", self.rejects(FARADAY, 1, lambda reply, c: c["text"]["points"][1].update(fact="f9")))
+        self.assertNotIn("G15", self.rejects(FARADAY, 1, lambda reply, c: c["text"]["points"][1].update(fact="seen")))
+
+
+class G16Tests(GateBase):
+    def test_a_key_that_is_not_the_end_of_the_derivation(self):
+        plan, candidate = self.run_gate(FARADAY, 2, lambda reply, c: c["algebra"].update(answer="\\frac{2N\\Phi}{t}"))
+        self.assertEqual(gate.fired(candidate), {"G16"})
+
+    def test_a_derivation_whose_step_does_not_follow(self):
+        def mutate(reply, candidate):
+            candidate["algebra"]["derivation"][1] = "\\varepsilon = N\\varepsilon_1 + t"
+
+        self.assertEqual(self.rejects(FARADAY, 2, mutate) & {"G16"}, {"G16"})
+
+    def test_a_derivation_with_an_intermediate_quantity_holds(self):
+        self.assertEqual(self.rejects(FARADAY, 2, None), set())
+
+    def test_the_last_line_must_be_one_equation_for_one_unknown(self):
+        self.assertIn("G16", self.rejects(FARADAY, 2, lambda reply, c: c["algebra"].update(derivation=["\\varepsilon_1 = \\frac{\\Phi}{t}", "N\\Phi"])))
+        self.assertIn("G16", self.rejects(FARADAY, 2, lambda reply, c: c["algebra"].update(derivation=["\\varepsilon_1 = \\frac{\\Phi}{t}", "N = \\frac{\\Phi}{t}"])))
+
+    def test_it_is_not_run_on_a_choice_question(self):
+        self.assertEqual(gate.g16_derivation(example_candidate(self.example(FARADAY), 0), gate.make_context(
+            self.simulation(self.example(FARADAY)), self.slot(self.example(FARADAY), 0), {})), [])
+
+
+class ResultsTests(GateBase):
+    def test_a_result_carries_the_g_number_the_level_the_reason_and_where(self):
+        plan, candidate = self.run_gate(FARADAY, 0, lambda reply, c: c["sim_setup"].update(magnet_strength=500))
+        result = next(r for r in candidate if r.check == "G5" and r.level == "reject")
+        self.assertEqual((result.check, result.level, result.where), ("G5", "reject", "sim_setup.magnet_strength"))
+        self.assertIn("500", result.reason)
+        self.assertTrue(str(result).startswith("G5 reject:"))
+
+    def test_every_gate_number_has_its_functions(self):
+        self.assertEqual(list(gate.CHECKS), [f"G{n}" for n in range(1, 17)])
+        for number, functions in gate.CHECKS.items():
+            with self.subTest(number):
+                self.assertTrue(functions and all(callable(f) for f in functions))
+
+    def test_the_two_levels_are_reject_and_warn(self):
+        results = [gate.reject("G1", "x"), gate.warn("G5", "y")]
+        self.assertEqual((gate.fired(results), gate.fired(results, gate.WARN)), ({"G1"}, {"G5"}))
+        self.assertEqual((len(gate.rejected(results)), len(gate.warnings(results))), (1, 1))
