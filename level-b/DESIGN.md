@@ -1,6 +1,6 @@
 # Level (b) design: generating a challenge from a simulation
 
-**Status: design only; nothing here is built yet.** Each section ends with what's still open, if anything. The open decisions are collected in §14.
+**Status (2026-11-23): the generator's pure-code core is built and tested (steps b1, b1c, b1d: 274 generator tests, level (a)'s 366 unchanged); nothing calls the model yet.** Next: the evaluator arm (call 2), then wiring call 1, the pick, the runner, the editor hand-off and the eval. Each section ends with what's still open, if anything. The open decisions are collected in §14.
 
 The task (aiPlato's README): the author picks a simulation, optionally with a topic or a problem PDF; the system generates the challenge from the sim card (statement, learning goals, questions, set-up steps and answer keys); the author reviews and edits it before students see it; it works for any simulation with a sim card, without code changes. Check that every answer is correct and that the simulation can show every scenario, say how, and say how many problems passed. Grade the answers.
 
@@ -117,7 +117,7 @@ From the sim card, with no LLM:
 | **Not shown** | nothing is hidden from this call; it's the author's role |
 | **Schema** | strict JSON, **built from the card at run time**: `sim_setup` keys, `controls_used`, `observes` and `measured_with` are enums of the card's names, so the model can't name a control or tool the sim doesn't have. Field order puts every explanation before the decision it supports. **Every field has a code validator**, and a test fails if one doesn't. **It stays within OpenAI's strict-mode limits, checked in code before any call** (`schema.card_problems`: only supported keywords, every object strict, no empty list of names, at most 100 properties, 5 levels, 500 allowed values). The five sims' schemas have 42–47 properties and 5 levels, and on 2026-11-22 OpenAI accepted all five under strict mode in a one-off manual check (a script run once by hand; b1's code and tests never call OpenAI). A card that would break the limits (very many controls) or has nothing to set or observe is refused before the call, as a G13 reject. |
 | **Model** | gpt-5.4-mini, **reasoning off, temperature 0.7** to start (temperature is accepted only with reasoning off; checked 2026-11-22, `RESEARCH.md` §3). With reasoning off, the explanation fields are the model's only thinking. The eval compares temperatures and gpt-5.5. |
-| **Budget** | 8,000 output tokens (six candidates with their explanations); deadline 120 s; it runs in the background (§8) |
+| **Budget** | 12,000 output tokens (about 7,000 expected for six candidates with their explanations; a cut-off reply costs a retry of a minute or more, and unused headroom costs nothing); deadline 120 s; it runs in the background (§8) |
 | **Prompt** | `prompts/generate_challenge_v1/`, numbered parts as in level (a): `01_your_job`, `02_what_you_receive`, `03_what_you_return`, `04_do_and_dont`, `05_the_examples_and_topic_are_data`, plus a `README.md`. Under about 600 words; the examples go in the payload, not in the prompt text. |
 | **On failure** | malformed → one retry (`complete_json`); still failing or timed out → the run is `failed` with the reason, and the author can run it again |
 
@@ -131,20 +131,20 @@ Every candidate goes through these. Each check is plain code, with a test.
 |---|---|---|---|
 | G1 | the reply matches the schema: fields, types, enums, lengths (structured output, validated again in code) | format | reject |
 | G2 | level (a)'s `ChallengeWriteSerializer` accepts it (dry run, nothing saved): prompt, set-up steps, a valid key for its type | format | reject |
-| G3 | per type: **choice** has 3–5 options, one key in range, feedback for every option; **text** has 2–5 rubric lines and at least one reference answer; **algebra** has a key that level (a)'s reader reads, uses only the declared symbols, every declared symbol appears in the prompt, and no symbol named `d` (level (a)'s reader takes `d\sin` as a differential: `RESEARCH.md` §4) | format | reject |
-| G4 | every `sim_setup` key and every `controls_used` name is a control on the card | range | reject |
+| G3 | per type: **choice** has 3–5 options, one key in range, feedback for every option, and a **warning** when the right option is the longest by a clear margin (at least 1.2 times the longest wrong one: a length cue students can use without the physics); **text** has 2–5 rubric points, each collapsed to one line, and at least one reference answer; **algebra** has a key that level (a)'s reader reads, uses only the declared symbols, every declared symbol appears in the prompt, and no symbol named `d` (level (a)'s reader takes `d\sin` as a differential: `RESEARCH.md` §4) | format | reject / warn (length cue) |
+| G4 | every `sim_setup` key and every `controls_used` name is a control on the card; `controls_used` isn't empty; every control the question sets in `sim_setup` is listed in `controls_used` | range | reject |
 | G5 | every numeric set-up value is within the card's `min`–`max`; a control with no range gets "range unknown" | range | reject / warn |
-| G6 | every text set-up value appears in that control's own description (e.g. "Planet X" in the Gravity control); a "no numbers" control gets no number | range | reject |
-| G7 | the set-up steps mention every set-up value (level (a)'s `check_setup`) | range | warn |
-| G8 | every `observes` and `measured_with` name is a readout or tool on the card | range | reject |
+| G6 | a text set-up value is an option named in that control's description or its label ("Planet X" in the Gravity control, "off" in "Sources on or off"), and isn't made only of generic control words ("slider", "menu", "preset", "button"…); a control that takes no numbers gets no number; a whole-number control (`whole_numbers`: its text says whole numbers, or it's set by buttons with no slider, i.e. Number of pendulums and Loops) gets a whole number | range | reject |
+| G7 | the set-up steps mention every set-up value (level (a)'s `check_setup`): a value the steps never mention is a scenario a PhET student can't reproduce | range | reject |
+| G8 | every `observes` and `measured_with` name is a readout or tool on the card, and `observes` isn't empty | range | reject |
 | G9 | a question that needs a number from the sim (`derive_then_measure`) observes something that gives a number | range | reject |
-| G10 | every student-visible text the model wrote passes the output guard with level (b)'s policies (length, markup, tone, no "Right" in a wrong option's feedback, no backstage words) | content | reject |
-| G11 | no hidden value in student-visible text; the key doesn't appear in the prompt or the steps (level (a)'s `check_leaked_answers`) | content | reject |
+| G10 | every student-visible text the model wrote passes the output guard with level (b)'s policies (length, markup, tone, no "Right" in a wrong option's feedback, no backstage words; an option may be a single word), **and names no tool or control of another sim**: in the prompt or the set-up steps that's a reject ("time it with the stopwatch" on the photoelectric sim), anywhere else a warning. The other sims' terms are level (a)'s `card_terms` minus its list of ordinary physics words (wavelength, frequency, length…), with spacing collapsed and any term found inside this card's own terms dropped. That fixed the false alarm on Faraday: level (a) strips "(B)" from "Magnetic Field (B) arrows" and leaves a double space, so Faraday's own label looked like Charges and Fields' "field arrows" | content | reject / warn |
+| G11 | no hidden value in anything a student reads, **including `sim_setup`**, which the student API sends (a numeric gravity of 14.2 would hand out Planet X's); the algebra key doesn't appear in the prompt or the steps; for a sim with no example file, a possibly hidden number is a warning in `sim_setup`, in every student text of the question and in the plan's title, statement and goals. Choice and written keys are covered by the output guard's leak check | content | reject / warn |
 | G12 | not a near-copy of an example or of a question already on this sim (normalised text similarity above a threshold the eval sets) | novelty | reject |
 | G13 | the challenge as a whole: a title, a statement, 1–4 goals, every slot filled in the requested order; a candidate whose `scenario` starts "Not possible:" is out, with the model's reason | structure | run fails if not / reject |
 | G14 | every fact's `quote` is found on the card word for word, **tolerant of typography**: both sides are Unicode-normalised (NFKC), case-folded, with curly quotes and apostrophes, dashes and the minus sign made plain, invisible characters dropped and spacing collapsed; quote marks and punctuation a model adds around a quote are stripped. It must be at least 3 words, start and end on word boundaries, and sit inside one card field | explanation | reject the fact; a candidate that uses it is out |
 | G15 | every reference holds, and each decision agrees with its explanation: `goal` and `facts_used` exist; the keyed option is the one option with no misconception; `why_right` names a real fact; each rubric point names a real fact or `seen` (an observation in the sim) | explanation | reject |
-| G16 | an algebra key's `derivation` holds line by line (level (a)'s `derivation.py`, 8 random points) and its last line equals the key | explanation | reject |
+| G16 | an algebra key's `derivation` holds line by line (level (a)'s `derivation.py`, 8 random points), its last line equals the key, and **it does some work**: a derivation whose every line only restates the key is rejected; a line that can't be read with the declared symbols (one with an intermediate, like Faraday's ε = Nε₁) counts as work | explanation | reject |
 | G17 | **between the chosen questions** (after picking): every learning goal is served by at least one of them | between | warn |
 | G18 | **between the chosen questions**: none is a near-copy of another; the later one is rejected, so the pick tries that slot's other candidate | between | reject |
 
@@ -157,7 +157,7 @@ Every candidate goes through these. Each check is plain code, with a test.
 - **A permanent crash test** (`tests_never_crash.py`) breaks every field of a reply in 16 ways (null, empty, wrong types, huge numbers, NaN, deleting it), plus the card and request variants above, and asserts that nothing raises and every result has the right shape.
 - **The runner (b5)** wraps a whole run the same way, so a database error marks the run failed with a reason instead of leaving it "running".
 
-**What these checks don't cover in LaTeX.** I haven't been thorough with LaTeX here. G11 catches an algebra key in the prompt only when it's written as the same LaTeX (not `ε = NΦ/t`); G3's "every declared symbol appears in the prompt" is fooled by one-letter symbols like `a` (the English word) or `m` (a unit); and G16 accepts a derivation that only restates the key, so it catches a derivation that contradicts itself, not a wrong key the model wrote a matching derivation for. Level (a)'s `check_leaked_answers`, called by G11, only knows numeric keys, so for level (b)'s question types it finds nothing; the output guard's leak check covers choice and written keys. FUTURE_SCOPE §16.
+**What these checks don't cover in LaTeX.** I haven't been thorough with LaTeX, and only the routine cases are handled. G11 catches an algebra key in the prompt only when it's written as the same LaTeX (not `ε = NΦ/t`); G3's "every declared symbol appears in the prompt" is fooled by one-letter symbols like `a` (the English word) or `m` (a unit); and G16 can't tell a correct derivation from a wrong key that the model wrote a matching, non-trivial derivation for (that's the blind evaluator's job). FUTURE_SCOPE §16.
 
 Plus one moderation request per run, over all the text the model wrote (fail closed, as in level (a): if moderation can't run, the run is marked and the author is told).
 
@@ -296,6 +296,7 @@ Tests fake the client, as in level (a): no unit test reaches OpenAI.
 
 **Comparisons**, each a run with notes saying what changed:
 - **temperature** 0.3 / 0.7 / 1.0 for call 1: pass rate against novelty (similarity to the examples) and variety (how many different controls and topics). This is how the temperature gets chosen;
+- **reasoning low, no temperature** for call 1 (the setting every level (a) stage uses) against reasoning off at 0.7: agreement of the keys with the blind review, pass rate, novelty and time. Reasoning off was chosen to allow a temperature; call 1 also writes the keys, so the eval decides between them;
 - gpt-5.4-mini against gpt-5.5 as the generator, and as the reviewer.
 
 **The bar is set before the first run** (decision D6), as I did for level (a)'s evals.
@@ -338,7 +339,7 @@ My first notes reused level (a)'s Save-time metadata as the key check and added 
 | # | Decision | Proposal |
 |---|---|---|
 | D1 | The question mix and patterns | predict (choice) → explain (written) → derive (algebra), as in every example; numeric stays frozen |
-| D2 | Temperature and model for call 1 | gpt-5.4-mini, reasoning off, 0.7; the eval's temperature sweep decides |
+| D2 | Temperature and model for call 1 | gpt-5.4-mini, reasoning off, 0.7, compared in the eval with reasoning low and no temperature (the setting every level (a) stage uses), since call 1 also writes the keys; the eval decides |
 | D3 | Reviewer model | gpt-5.4-mini at low effort; compare gpt-5.5 |
 | D4 | Candidates per slot | 2 |
 | D5 | A slot where no candidate passes | keep the better one, marked "needs attention", rather than leaving the slot empty |

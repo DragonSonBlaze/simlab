@@ -111,7 +111,7 @@ Generated simulations report their state over `postMessage`, so a headless brows
 
 **With more time, I would have made them thorough:**
 - **An algebra key leaked in any form:** read every expression-like span in the prompt and set-up steps (after `=` or `:`), turn Unicode Greek into LaTeX, and compare each with the key using the grader's equivalence check, instead of matching the key's exact LaTeX.
-- **A derivation that does work:** require at least one line that isn't already the final answer, so G16 can't be satisfied by restating a wrong key.
+- **A derivation that does work: now built** (G16 rejects a derivation whose every line only restates the key).
 - **Symbols mentioned as maths:** a declared symbol counts as mentioned only next to maths (an `=`, a digit, a backslash) or in the key, so `a` the word and `m` the unit don't count.
 - **The `d` limit** (§11).
 

@@ -1,6 +1,6 @@
 # SimLab level (b): generate a challenge from a simulation
 
-**Status: research and design. There is no level (b) code yet.** This folder is the design, the assumptions, the research behind them and the example questions the generator will learn from. The build follows it, one step per commit.
+**Status (2026-11-23): the generator's pure-code core is built and tested; nothing calls the model yet.** b1 built the brief, the reply schema, the converters, the gate G1–G18, the field validator table and the seeded-defect tests; b1c made every known failure exit gracefully; b1d tightened the gate. Next: the evaluator arm (call 2), then wiring call 1, the pick, the runner, the editor hand-off and the eval. This folder is the design, the assumptions, the research behind them and the example questions the generator will learn from. The build follows it, one step per commit.
 
 **Separate from level (a).** My level (a) submission is on the branch `submission-manav` and is unchanged. Level (b) lives on the branch `level-b`, which starts from the same commit. It *reads* level (a)'s code as a library (validation, the save checks, the LaTeX reader, the output guard, the LLM layer, the editor) and changes none of level (a)'s behaviour. The few additive touch points (a route, a button, a settings entry) are listed in [`DESIGN.md`](DESIGN.md) §0. Level (a) can be reviewed without reading anything here, and this folder can be read without knowing level (a) in detail.
 

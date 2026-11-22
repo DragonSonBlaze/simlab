@@ -39,9 +39,9 @@ What can't be checked by code goes to the evaluate call and to the author.
 | Stage | `generate_challenge` in `LLM_STAGES` |
 | Model | gpt-5.4-mini; gpt-5.5 compared in the eval |
 | Reasoning | `none` |
-| Temperature | 0.7 to start; the eval compares 0.3, 0.7 and 1.0 |
+| Temperature | 0.7 to start; the eval compares 0.3, 0.7 and 1.0, and also reasoning low with no temperature (the level (a) setting), since this call writes the keys |
 | Output | strict JSON schema, built per sim (§4); within OpenAI's strict-mode limits, checked in code before the call and accepted by OpenAI for all five sims in a one-off manual check on 2026-11-22 (a script run once by hand, not part of the code or the tests) |
-| `max_output_tokens` | 8,000 (three slots × two candidates, with their explanations) |
+| `max_output_tokens` | 12,000 (about 7,000 expected for three slots × two candidates with their explanations; a cut-off reply costs a retry of a minute or more, and unused headroom costs nothing) |
 | Deadline | 120 s; it runs in the background, so the author isn't held on one request |
 | Retry | once, only on a malformed reply (`complete_json`, as level (a)) |
 | Logged | one `LLMCall` row per request, linked to the generation run |
@@ -86,7 +86,7 @@ One JSON object, sent as data (the prompt is the instructions; this is the input
 }
 ```
 
-- **`controls` and `observables` are built by code** from the card (`DESIGN.md` §3 step 1). `takes_numbers` is false for a text control or one described as having no numbers; `gives_number` follows the readout's unit and note, or the tool's `reads`.
+- **`controls` and `observables` are built by code** from the card (`DESIGN.md` §3 step 1). `takes_numbers` is false for a text control or one described as having no numbers; `whole_numbers` is true for a numeric control whose text says whole numbers or that is set by buttons with no slider (Number of pendulums, Loops); `gives_number` follows the readout's unit and note, or the tool's `reads`.
 - **`physics_model` is sent whole**, hidden values included, because the model needs them to write correct keys; `hidden_values` names them so it knows to keep them out of student text (code checks that anyway, G11).
 - **`examples`** are the example bank's activities in the author API's shape, with their `meta` (`examples/README.md`). They show the format, the tone and the level, not content to copy.
 - **`topic`** is the author's text, screened for injection before it's sent.

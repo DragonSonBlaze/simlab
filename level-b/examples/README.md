@@ -36,7 +36,7 @@ One basic activity per simulation: a short challenge with three questions (a pre
 | | 2 | observe_explain | text | field between opposite charges | (steps only) | field_arrows, sensor | 4 rubric points, 2 references |
 | | 3 | derive_then_measure | algebra | a charge from a field reading | charges=1 | sensor, tape_measure | `\frac{Er^2}{k}` |
 
-The correct option sits in a different position in each sim (2, 3, 3, 1, 4), so the examples don't teach the model that the answer is always in the same place.
+The correct option sits in a different position in each sim (2, 3, 3, 1, 4), so the examples don't teach the model that the answer is always in the same place. The right option is never the longest by a clear margin (G3's length cue): Wave Interference's was shortened on 2026-11-23 to "More nodal lines, because a higher frequency gives a shorter wavelength.", with the rest of the reason left in its feedback. Wave Interference's first two goals were merged, so every goal of every example is served by a question (G17).
 
 ## The format
 

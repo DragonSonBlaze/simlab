@@ -5,7 +5,7 @@ Where the task left a choice open, what I assumed, and the limits I know of. Lev
 ## Scope
 
 - **Level (b) is separate from level (a).** Level (a) is frozen on `submission-manav`. Level (b) builds on the same code on its own branch, reads level (a)'s code as a library, and changes none of its behaviour; the few additive touch points are in `DESIGN.md` §0.
-- **This is a research and design stage.** No level (b) code exists yet. The examples are the first real artefact, because the design depends on them.
+- **Built so far: the generator's pure-code core** (the brief, the reply schema, the converters, the gate G1–G18, the crash-proofing and the example bank), all tested with no model call. The model calls, the pick, the editor hand-off and the eval are next. **Level (c) isn't attempted:** aiPlato's README calls it a stretch, and a solid level (a) and (b) come first.
 - **No problem PDFs in this version.** The author can give a topic. The three sample PDFs (a block on an incline, a block sliding down an incline, vector addition) match none of the five PhET sims, so there is nothing to test PDF-guided generation on until level (c) adds sims for them.
 - **Question types: multiple choice, written and algebra.** Numeric stays frozen, as in level (a). A question that uses a measurement is written the level (a) way: the student derives the formula, then uses it with their own measurement (like "Gravity on Planet X").
 - **Basic level.** Every example is an introductory activity (late high school or first-year college), so generated challenges are too. A level picker waits until there are examples at other levels.
@@ -43,7 +43,7 @@ Where the task left a choice open, what I assumed, and the limits I know of. Lev
 
 - **Small scale.** I don't expect many questions per sim, so I've left scalability alone on purpose: every existing title and question on a sim goes to the model, and the repeat check compares with all of them (FUTURE_SCOPE §14).
 - **English only.** Questions, topics and answers are in English. The repeat check (G12, G18) compares English words; text in other scripts isn't supported.
-- **LaTeX isn't covered thoroughly.** The algebra checks catch the common cases, not every way LaTeX can be written: an algebra key written into a prompt in another form (`ε = NΦ/t` rather than the key's LaTeX), one-letter symbols that are also English words or units, and a derivation that only restates the key all pass. Details in `DESIGN.md` §3 step 3; future scope §16.
+- **LaTeX isn't covered thoroughly.** The algebra checks catch the common cases, not every way LaTeX can be written: an algebra key written into a prompt in another form (`ε = NΦ/t` rather than the key's LaTeX), one-letter symbols that are also English words or units, and a wrong key with a matching derivation all pass the code checks. Details in `DESIGN.md` §3 step 3; future scope §16.
 
 ## Known limits
 
@@ -55,11 +55,8 @@ Where the task left a choice open, what I assumed, and the limits I know of. Lev
 - **Smaller gaps the b1 review found, left as they are** (none is a crash; every crash exits gracefully, `DESIGN.md` §3 step 3):
   - the copy check (G12) compares whole prompts, so an example's first sentence plus a new one, or the same sentences reordered, can pass;
   - a slot's two versions aren't compared with each other, and challenge titles aren't compared with existing ones (only sent to the model to avoid);
-  - G10 doesn't use level (a)'s "a term from another sim" check (it fired wrongly on two good examples), and an option must be at least 3 words, so a one-word option like "Doubles" is rejected;
-  - the "possibly hidden number" warning, for a sim with no example file, only looks at the prompt and set-up steps;
   - a control with only a minimum or only a maximum on its card is treated as having no range (a warning, not a reject);
-  - G6 accepts any word from the control's description ("Planet" for "Planet X"), as the design words it;
-  - a rubric point with a line break in it becomes two rubric lines;
-  - a question that lists no controls or nothing observed passes;
-  - the Wave Interference example has no question serving its first learning goal, so G17 warns on it.
-
+  - G6 accepts any word of the control's description or label ("Planet" for "Planet X"), as long as it isn't a generic control word;
+  - the right option standing out by its length is a warning only; preferring a slot's other version without it waits for the pick step (b4).
+- **One expected warning on the examples:** the Pendulum statement's "its gravity sensor is broken" names "sensor", another sim's tool, so G10 warns. It's honest story text in my level (a) challenge, and a warning (not a reject) is the right outcome.
+- **A level (a) limit level (b) works around:** level (a)'s output guard reads every sim card in the database, so one badly typed card saved by an admin could make it fail for other sims. Level (a) is frozen; in level (b) the safety net turns that into a clean `INTERNAL` reject.

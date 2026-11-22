@@ -66,7 +66,7 @@ Level (a) measured gpt-5.5 against gpt-5.4-mini on its algebra evals: no more ac
 
 | Step | Start with | Compare | Why |
 |---|---|---|---|
-| Call 1, generate | gpt-5.4-mini, reasoning off, temperature 0.7 | temperatures 0.3 / 1.0; gpt-5.5 at reasoning off | the one step where a larger model might write better questions; it runs in the background, so time matters less |
+| Call 1, generate | gpt-5.4-mini, reasoning off, temperature 0.7 | temperatures 0.3 / 1.0; gpt-5.5 at reasoning off; and reasoning low with no temperature (the level (a) setting), because this call also writes the keys | the one step where a larger model might write better questions; it runs in the background, so time matters less |
 | Call 2, review | gpt-5.4-mini, reasoning low | gpt-5.5, reasoning low | a reviewer on a different model shares fewer blind spots with the generator |
 | Moderation | omni-moderation-latest | – | free, as in level (a) |
 | Eval judge (later) | gpt-5.5, fixed | – | a judge must stay the same across runs |
