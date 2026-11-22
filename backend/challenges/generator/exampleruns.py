@@ -24,11 +24,16 @@ def example_slots(example):
 def gate_example(simulation, example, *, per_slot=2, bank=None):
     """(reply, slots, gated) for an example activity: its questions as a reply with `per_slot` copies of each, and
     the gate's results in check_reply's shape ({"plan": [...], "slots": [[results per candidate] per slot]})."""
-    bank = load_bank() if bank is None else bank
     card = Card(simulation)
     slots = example_slots(example)
     reply = example_as_reply(example, card, candidates_per_slot=per_slot)
     reply["storyline"] = STORYLINE
+    return reply, slots, gate_reply(simulation, example, reply, slots, bank=bank)
+
+
+def gate_reply(simulation, example, reply, slots, *, bank=None):
+    """The gate's results for a reply made from an example (possibly changed since): see gate_example."""
+    bank = load_bank() if bank is None else bank
     title = example["simulation"]["title"]
     terms = {}
     plan_context = gate.make_context(simulation, slots[0], reply, bank=bank, term_cache=terms)
@@ -36,4 +41,4 @@ def gate_example(simulation, example, *, per_slot=2, bank=None):
     for index, (slot, entry) in enumerate(zip(slots, reply["slots"])):
         context = gate.make_context(simulation, slot, reply, bank=bank, skip=(title, index), term_cache=terms)
         gated["slots"].append([gate.check_candidate(candidate, context) for candidate in entry["candidates"]])
-    return reply, slots, gated
+    return gated

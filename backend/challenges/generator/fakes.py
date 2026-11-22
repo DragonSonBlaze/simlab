@@ -130,6 +130,10 @@ class FakeLLM:
         }
 
     def audited(self, item, view):
+        """One question audited the way an honest, careful model would: its checks yes, unless the question has a
+        flaw code can't be fooled about: a key that isn't the example's own answer (the blind answer was right), an
+        option that says the right thing too (also_correct), a wrong option's feedback that repeats the right
+        option's words (a giveaway). The grade follows the checks."""
         kind = view["answer_type"]
         q = self.truth(view["slot"])
         agrees = self.key_is_true(item, kind, q)
@@ -137,13 +141,24 @@ class FakeLLM:
         resolution = "agreed" if comparison == "agreed" or (comparison == "in_substance" and agrees) else ("key_right" if agrees else "blind_right")
         options = []
         if kind == "choice":
-            for i, _ in enumerate(item["options"]):
+            right_text = item["options"][item["key"]]["text"]
+            for i, option in enumerate(item["options"]):
                 right = i == item["key"]
+                met_option, met_feedback, option_type = {}, {}, "key" if right else "misconception"
+                if not right and option["text"].lower().startswith(q["choices"][q["answer"]].lower()):
+                    option_type = "also_correct"
+                    met_option["is_what_it_claims"] = ("no", q["choices"][q["answer"]])
+                echoed = None if right else echo(option["feedback"], right_text)
+                if echoed:
+                    met_feedback["no_giveaway"] = ("no", echoed)
                 options.append(
                     {
                         "option": i,
-                        "type": "key" if right else "misconception",
-                        "parts": [self.part("option", kind), self.part("feedback", kind, right=right)],
+                        "type": option_type,
+                        "parts": [
+                            self.part("option", kind, met=met_option, grade=grade_for(met_option)),
+                            self.part("feedback", kind, right=right, met=met_feedback, grade=grade_for(met_feedback)),
+                        ],
                     }
                 )
         return {
@@ -162,3 +177,26 @@ class FakeLLM:
         if kind == "algebra":
             return item["key"] == q["answer"]
         return item["key"]["references"] == q["answer"]
+
+
+ECHO_WORDS = 5  # a run of this many words of the right option, inside a wrong option's feedback, gives it away
+
+
+def echo(feedback, right_text):
+    """The words of `feedback` (as written, so a quote of them is found in it) that repeat a run of ECHO_WORDS words of the
+    right option, or None."""
+    def plain(word):
+        return word.strip(".,;:!?\"'()").lower()
+
+    right = [plain(w) for w in right_text.split()]
+    runs = {tuple(right[i : i + ECHO_WORDS]) for i in range(len(right) - ECHO_WORDS + 1)}
+    words = feedback.split()
+    for i in range(len(words) - ECHO_WORDS + 1):
+        if tuple(plain(w) for w in words[i : i + ECHO_WORDS]) in runs:
+            return " ".join(words[i : i + ECHO_WORDS])
+    return None
+
+
+def grade_for(met):
+    """The grade a model that grades by its checks gives a part: a core no is 2, anything else not yes is 8."""
+    return 2 if any(value == "no" for value, _ in met.values()) else 9
