@@ -87,3 +87,5 @@ class EvaluateExamplesTests(TestCase):
             out = self.run_command("--yes", "--only", "faraday", fake=fake)
         self.assertIn("pass_a_failed", out)
         self.assertIn("not evaluated", out)
+        self.assertIn("challenge: Not evaluated (not graded); pass A failed", out)
+        self.assertNotIn("challenge: Kept", out)

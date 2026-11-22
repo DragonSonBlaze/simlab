@@ -250,7 +250,7 @@ def finish(run, chosen, state):
         "empty_slots": empty,
         "slots": len(results),
         "between": [str(r) for r in gate.check_between(run.plan, [c.candidate for c in final])] if final else [],  # G17, G18: reported, never acted on
-        "display": "Dropped" if dropped else "Kept",
+        "display": "Dropped" if dropped else ("Kept" if judged else "Not evaluated"),
     }
 
 

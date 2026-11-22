@@ -265,10 +265,10 @@ class F7PassBFails(FeatureBase):
             self.assertNotEqual(c["status"], "kept")
         self.assertEqual(made["candidates"][0]["flags"], ["not evaluated: pass B failed (timeout)"])
 
-    @unittest.expectedFailure  # hole 6: an unevaluated challenge shows "Kept"
     def test_an_unevaluated_challenge_does_not_say_kept(self):
         self.fake.script["evaluate_audit"] = [timeout()]
-        self.assertNotEqual(self.report()["challenge"]["display"], "Kept")
+        challenge = self.report()["challenge"]
+        self.assertEqual((challenge["display"], challenge["dropped"]), ("Not evaluated", False))
 
     def test_a_pass_a_timeout_makes_no_pass_b_call(self):
         self.fake.script["evaluate_solve"] = [timeout()]

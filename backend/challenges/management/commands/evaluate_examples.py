@@ -84,7 +84,8 @@ class Command(BaseCommand):
             self.stdout.write(line)
         challenge = made["challenge"]
         grade = "not graded" if challenge["grade"] is None else f"grade {challenge['grade']}"
-        self.stdout.write(f"  challenge: {challenge['display']} ({grade})" + ("; " + "; ".join(challenge["reasons"]) if challenge["reasons"] else ""))
+        note = "; ".join(challenge["reasons"]) or ("" if challenge["evaluated"] else challenge["why_not_evaluated"])
+        self.stdout.write(f"  challenge: {challenge['display']} ({grade})" + ("; " + note if note else ""))
         for pair in challenge["pairs"]:
             self.stdout.write(f"    pair {pair['ids']}: {pair['problem']}, {'flagged' if pair['flagged'] else 'quote not found'}")
         counts = made["counts"]
