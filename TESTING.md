@@ -4,8 +4,8 @@ Three levels of tests cover the author pages and the author API. Run the command
 
 | Level | Where | Count | Needs the apps running? | Leaves data behind? |
 |---|---|---|---|---|
-| Backend unit tests | `backend/challenges/tests*.py` | 276 | the `api` container | no (Django uses a throwaway test database) |
-| Frontend unit tests | `frontend/tests/*.test.js` | 129 | the `web` container, or Node on the host | no (pure functions only) |
+| Backend unit tests | `backend/challenges/tests*.py` | 304 | the `api` container | no (Django uses a throwaway test database) |
+| Frontend unit tests | `frontend/tests/*.test.js` | 136 | the `web` container, or Node on the host | no (pure functions only) |
 | End-to-end test | `frontend/tests/e2e/author-flow.e2e.js` | 8 steps | the backend (and makes two real metadata calls, choice and written-answer, each with a free moderation call) | no (deletes its own challenge, even when a step fails) |
 
 ## Backend unit tests
@@ -25,8 +25,9 @@ docker compose exec api python manage.py test challenges
 | `tests_metadata.py` | question metadata on Save, with a fake OpenAI client: one call per new or changed choice question, none when nothing that matters changed, none for text or numeric; the call never gets the key, option feedback or rubric; a failed or twice-malformed call still saves with a warning and the next Save retries; a disagreement with the key warns; `clean()` drops unknown sim links, flags unusable suggestions and caps concepts and issues; off means no call; the author GET returns metadata, the student view never does, and a client can't write it |
 | `tests_text_llm.py` | the text grader with the LLM and moderation faked: rubric points, the payload, the quote check, the diagnosis, the score, the feedback order, the cache, and the guardrails (injection marked for review, flagged or unchecked model text never shown, word-run leaks dropped) |
 | `tests_eval.py` | the eval: case files, reference cases, the per-point pass rule, agreement numbers, a run with the grader faked, the judge, the eval API (no reference answers in responses), the injection and review numbers, the command |
-| `tests_algebra.py` | algebra grading with SymPy: safe reading and hostile input, equivalent forms, each mistake module, feedback that never shows the key, ungraded answers, and the author API for algebra keys and symbols |
+| `tests_algebra.py` | algebra grading with SymPy: safe reading and hostile input, equivalent forms, each mistake module and its class, swapped before inverted, feedback that never shows the key, ungraded answers (`X = …` with a given symbol, typed maths, no value), symbols shown as students write them, and the author API for algebra keys and symbols |
 | `tests_stats.py` | the teacher's per-question results: option counts (an invalid pick counted apart), score distribution out of 10, average, the feedback given, latest answers with review flags, no answers, unknown challenge |
+| `tests_output_guard.py` | the output guard: every check with a text that trips it and one that mustn't ("point the ruler", "and/or", "class", "a simple model"), author text skipping the student-only checks, the correct option's text as a leak only in a wrong option, cleaning, one moderation request (clean, flagged, couldn't run), the vocabulary from every sim card, and every message template in `grading/messages.py` (the ones still failing are listed for rewording) |
 | `tests_guardrails.py` | the injection screen (injections caught, honest answers passed), the word-run leak check, moderation failing closed |
 | `tests_review.py` | the teacher's review list: listing, marking reviewed and reopening, bad requests, nothing reaching students |
 | `tests_grading.py` | `grade()` without the LLM: text standardising, choice (the author's feedback first, then the stored AI suggestion only when usable and agreeing with the key, then the fallbacks; invalid responses; no LLM client is built), numeric (the tolerance edge, the author's common wrong answers first, half credit within 2× the tolerance, the five generic messages, invalid input, no answer key), text (empty, too long, exact match), feedback never containing the key, unexpected errors becoming "not graded", and the attempts endpoint saving the grade |

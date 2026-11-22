@@ -97,12 +97,15 @@ After the call with Sailesh, LLM-made metadata on each question is the default, 
 - **The metadata is never sent to students,** and any `metadata` a client sends is ignored. Only the author API returns it (read-only).
 - **`LLMCall.challenge` is empty for a create.** The calls run before the challenge exists, so only calls made on an edit are linked to their challenge.
 - **On by default; `LLM_METADATA_ON_SAVE=0` turns it off** (metadata `{"status": "off"}`). It is always off under `manage.py test`, so no unit test can reach OpenAI. The end-to-end test does make a real call.
-- **The prompt and the warning wording are DRAFTs** (`challenges/prompts/metadata_choice_v1/`, `challenges/metadata/messages.py`), to be rewritten in my own words.
+- **The multiple-choice prompt in use is `metadata_choice_v1`** (Claude's DRAFT). My own `metadata_choice_v2` is saved next to it and is the next version; it needs a blind check and a different output shape, so it isn't wired in yet. The warning wording (`challenges/metadata/messages.py`) is a DRAFT too.
+- **With metadata turned off, Save keeps stored metadata** while it still fits the question (same change hash); a question that changed gets `{"status": "off"}`.
 - **The model is gpt-5.4-mini.** gpt-4.1-mini was timed on the same question at about the same speed (about 3.5 s a call for both), and tended to link every control on the sim card, not just the ones the question uses.
 
 ## Guardrails and review
 
-- **The model has no tools and no write access,** so the risk is what it writes. Everything a student or author reads from it passes code checks first: no hidden numbers, no copied reference answer (a run of 6 words counts), and OpenAI's moderation check.
+- **The model has no tools and no write access,** so the risk is what it writes. **Every piece of LLM-written text goes through one output guard** (`guardrails/output.py`) before anyone sees it, with a policy per kind of field: empty or too long or too short, code or markup, garbled text, swear words, praise or blame aimed at the student, the model talking about itself, words students never see (rubric, card names), hidden numbers, digits, maths symbols, option numbers, a verdict that contradicts the grade ("Correct" on a wrong option), a copied answer (whole, or a run of 6 words), and tools or controls from another simulation's card. Then one moderation request. Author-facing text gets the safety checks but not the student-only ones.
+- **Code can't catch a fluent, false physics claim.** A well-written sentence that states wrong physics passes every check. That's left to the eval, the teacher's review and the author reading the metadata panel.
+- **The draft message templates must pass the same rules as the LLM.** A test runs every template in `grading/messages.py` through the guard; the ones that don't pass yet (they contain "=" or LaTeX) are listed in the test for me to reword.
 - **Moderation fails closed.** If it can't run, unchecked model text is never shown: written-answer feedback uses the hint or a fixed message, and metadata is stored as failed and retried on the next Save.
 - **The injection screen never blocks.** It's a phrase list, so it can't prove an injection and an honest student may match it. A hit marks the attempt for review; the student still gets their grade.
 - **What marks an attempt for review:** injection-like phrases in the answer, the moderation check flagging the answer, the moderation check not running, or the answer not being graded (a failed LLM call or a bug). Blocked feedback and quote failures don't, to keep the list short; they're recorded in eval runs.
@@ -120,7 +123,11 @@ Numeric grading (the tolerance, the author's common wrong answers, half credit, 
 - **The author lists the symbols an answer may use** (`Question.symbols`, LaTeX like `L, T, \theta`). Students see this list, never the key. The key must use only these symbols, or Save gives an error. `\pi` is always the number π; `e` is a symbol (in the photoelectric question it's the electron's charge).
 - **Symbols are positive real quantities,** so roots and powers simplify the way physics expects.
 - **"Correct" means equivalent:** the difference simplifies to zero, or both sides agree at 8 random positive values (relative tolerance 1e-8). A fixed random seed keeps the result the same on every submit.
-- **Every recognised mistake scores 0.** Partial credit (for a sign or a constant factor, say) is a decision for later; each mistake module can set its own score.
+- **`X = …` is accepted only with the unknown on the left:** X must be a single symbol that isn't one of the allowed symbols ("g = …" in a question that gives L and T). "L = …" with L given is sent back ungraded, not marked correct.
+- **Not graded (sent back with a reason, score empty):** bad LaTeX, a symbol the question doesn't use, too large to check, maths typed without backslashes ("4*pi^2*L/T^2" asks for `\pi`), an expression with no value (it divides by zero), or a given symbol on the left of "=".
+- **Each recognised mistake has a class**, assigned by code: a slip (sign, a constant factor, a term), procedural (upside down, a square root, two symbols swapped, a trig function) or conceptual (a variable's power).
+- **Symbols in messages are shown as a student writes them** (θ, φ, ℓ, m₁), never as LaTeX or a SymPy name.
+- **Every recognised mistake scores 0, slips included.** Partial credit (for a sign or a constant factor, say) is a decision for later; each mistake module can set its own score.
 - **An answer that can't be read** (bad LaTeX, a symbol the question doesn't use, too large to check) is sent back ungraded with a reason, never marked wrong.
 - **No LLM in algebra grading yet.** Unexplained wrong answers get a general nudge.
 

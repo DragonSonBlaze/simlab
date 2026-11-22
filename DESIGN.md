@@ -176,6 +176,27 @@ The model has no tools and no write access, but what it writes is the product: f
 
 **Measured in the eval.** Each case records its review reasons, injection phrases and moderation result, and each run reports the share flagged for review, the injection cases the screen caught, and its false alarms on honest answers. The screen is a heuristic, so these two numbers are how I'd tune it.
 
+### The output guard (`guardrails/output.py`)
+
+Every piece of LLM-written text, for a student or an author, goes through one function, `check_outputs()`, before anyone sees it: code checks with a policy per kind of field (who reads it, how long it may be, whether digits or maths are allowed, whether it must confirm or correct), then one moderation request. It replaced three similar functions in three pipelines, so there's one place to read, test and explain. A held-back text keeps its reasons: the editor shows them in words, and eval runs count blocked model sentences by reason.
+
+Every hallucination check in the system, in one table:
+
+| Kind of hallucination | Caught by | Where |
+|---|---|---|
+| Wrong physics behind MCQ hints | the blind pick must equal the key, otherwise no AI hint reaches students | `metadata/choice.py` |
+| An invented quote from a student's answer | the quote must be found in the answer, with one retry, else not graded | `grading/text_llm.py` |
+| An invented rubric point or misconception link | ids and `breaks_point` validated | `metadata/text.py`, `grading/text_llm.py` |
+| An invented sim control or tool, in tags | `sim_links` names must be on the card | `metadata/choice.py` |
+| An invented sim control or tool, in prose | off-context term: another sim card's tool or control named | output guard |
+| An invented or leaked number | hidden numbers; no digits in student text | output guard |
+| An invented algebra expression | SymPy: parses, declared symbols only, compared with the key | `grading/algebra/` |
+| A verdict that contradicts the grade | "Correct" in a wrong option's hint, "not quite" in a confirmation | output guard |
+| The answer given away | a copied reference, point or correct option; maths symbols; option numbers | output guard |
+| Off-tone, abusive or unsafe text | swear words, praise or blame, moderation | output guard |
+| Broken output (JSON fragments, gibberish) | markup, garbled text, length | output guard |
+| **Not caught by code:** a fluent, false physics claim | the eval, the teacher's review, and later a verifier call (future scope) | – |
+
 **What it can't do.** No check proves an injection didn't work: a student can rephrase past a phrase list, and a model can paraphrase a reference past a word-run check. That's why the design limits the damage (code computes every number and checks every quote; the worst case is one skewed grade on one answer) and makes it visible (the review list and the eval), rather than claiming prevention.
 
 ### The LLM layer (`challenges/llm.py`)
@@ -196,7 +217,7 @@ After the call with Sailesh, algebra replaces numeric (numeric is frozen: still 
 3. **A known mistake?** One module per kind, tried in a fixed order: sign, upside down, a constant factor, a missing or extra square root, one variable's power, trig (sine and cosine swapped, the small-angle form), two symbols swapped, a constant or single term off. Each gives feedback that names the kind of mistake, never the fix or the key.
 4. **Otherwise** a general nudge. An LLM step for these is future scope (`FUTURE_SCOPE.md` §10).
 
-Symbols are treated as positive real quantities (lengths, times), so `\sqrt{L/g}` and `\sqrt{L}/\sqrt{g}` count as the same. An answer written as `g = …` is read as its right-hand side.
+Symbols are treated as positive real quantities (lengths, times), so `\sqrt{L/g}` and `\sqrt{L}/\sqrt{g}` count as the same. An answer written as `g = …` is read as its right-hand side, but only when the left is the unknown: "L = …" with L given would otherwise be a false "correct". Before any comparison, an answer is sent back ungraded if it's maths typed without backslashes (asking for `\pi`, naming the words) or has no value (it divides by zero). Each mistake is also classed by code as a slip, procedural or conceptual, and symbols in messages are shown as a student writes them (θ, ℓ, m₁).
 
 ### Question metadata (made on Save)
 
@@ -238,7 +259,7 @@ The README asks to compare eval runs, for example two prompts or two models on t
 
 ## Tests: what each file checks
 
-The tests are spread across three levels: **276 backend, 129 frontend unit and 8 end-to-end**.
+The tests are spread across three levels: **304 backend, 136 frontend unit and 8 end-to-end**.
 
 ### Backend (`docker compose exec api python manage.py test challenges`)
 
