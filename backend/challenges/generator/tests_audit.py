@@ -211,18 +211,20 @@ class TheValidatorTests(AuditBase):
     def test_a_repeated_part(self):
         self.assertIn("the parts must be exactly", self.broken(lambda r: r["questions"][0]["parts"].append(r["questions"][0]["parts"][0])))
 
-    def test_a_missing_required_criterion(self):
-        problem = self.broken(lambda r: r["questions"][0]["parts"][0]["checks"].pop(0))
-        self.assertIn("answer must check exactly key_follows_from_card, explanation_supports_key, holds_for_real_setup (missing key_follows_from_card)", problem)
+    def test_a_missing_or_repeated_criterion_is_not_malformed(self):
+        """A criterion left out counts as unsure and one named twice counts once (criteria.band_checks), so neither
+        voids the reply."""
+        self.assertIsNone(self.broken(lambda r: r["questions"][0]["parts"][0]["checks"].pop(0)))
+        self.assertIsNone(self.broken(lambda r: r["questions"][0]["parts"][0]["checks"].append(dict(r["questions"][0]["parts"][0]["checks"][0]))))
 
-    def test_a_criterion_of_another_part_or_a_repeated_one(self):
-        self.assertIn("not allowed", self.broken(lambda r: r["questions"][0]["parts"][0]["checks"].append({"criterion": "one_task", "met": "yes", "quote": ""})))
-        self.assertIn("repeated", self.broken(lambda r: r["questions"][0]["parts"][0]["checks"].append(dict(r["questions"][0]["parts"][0]["checks"][0]))))
+    def test_a_criterion_of_another_part_is_malformed(self):
+        problem = self.broken(lambda r: r["questions"][0]["parts"][0]["checks"].append({"criterion": "one_task", "met": "yes", "quote": ""}))
+        self.assertIn("answer may check only key_follows_from_card, explanation_supports_key, holds_for_real_setup (not allowed: one_task)", problem)
 
     def test_conventions_stated_is_required_for_algebra_only(self):
         algebra = lambda r: next(p for p in r["questions"][2]["parts"] if p["part"] == "question")
         self.assertIn("conventions_stated", [c["criterion"] for c in algebra(self.good)["checks"]])
-        self.assertIn("missing conventions_stated", self.broken(lambda r: algebra(r)["checks"].pop()))
+        self.assertIsNone(self.broken(lambda r: algebra(r)["checks"].pop()), "a missing one counts as unsure")
         choice = lambda r: next(p for p in r["questions"][0]["parts"] if p["part"] == "question")
         self.assertIn("not allowed", self.broken(lambda r: choice(r)["checks"].append({"criterion": "conventions_stated", "met": "yes", "quote": ""})))
 
@@ -278,12 +280,12 @@ class TheValidatorTests(AuditBase):
         wrong, right = self.good["questions"][0]["options"][0], self.good["questions"][0]["options"][2]
         self.assertIn("no_giveaway", [c["criterion"] for c in wrong["parts"][1]["checks"]])
         self.assertNotIn("no_giveaway", [c["criterion"] for c in right["parts"][1]["checks"]])
-        self.assertIn("option 2: feedback must check exactly", self.broken(lambda r: r["questions"][0]["options"][2]["parts"][1]["checks"].append({"criterion": "no_giveaway", "met": "yes", "quote": ""})))
-        self.assertIn("missing no_giveaway", self.broken(lambda r: r["questions"][0]["options"][0]["parts"][1]["checks"].pop(1)))
+        self.assertIn("option 2: feedback may check only", self.broken(lambda r: r["questions"][0]["options"][2]["parts"][1]["checks"].append({"criterion": "no_giveaway", "met": "yes", "quote": ""})))
+        self.assertIsNone(self.broken(lambda r: r["questions"][0]["options"][0]["parts"][1]["checks"].pop(1)), "a missing one counts as unsure")
 
     def test_the_challenge_has_its_three_parts(self):
         self.assertIn("challenge: the parts must be exactly builds, fits_the_sim, goals_covered", self.broken(lambda r: r["challenge"]["parts"].pop()))
-        self.assertIn("challenge: builds must check exactly", self.broken(lambda r: r["challenge"]["parts"][0]["checks"].pop()))
+        self.assertIn("challenge: builds may check only", self.broken(lambda r: r["challenge"]["parts"][0]["checks"].append({"criterion": "one_task", "met": "yes", "quote": ""})))
 
     def test_a_pair_names_two_different_chosen_questions(self):
         pair = {"ids": ["c1", "c3"], "problem": "gives_away_another", "quote": "the bulb", "why": "It gives it away."}

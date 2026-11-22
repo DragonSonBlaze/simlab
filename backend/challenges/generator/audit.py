@@ -173,13 +173,13 @@ def reply_schema(audited_ids, chosen_ids):
 
 
 def part_problem(part, names, answer_type, *, right=False):
-    """Why a part's checks are wrong, "" when each of its criteria is there exactly once and no other is."""
+    """Why a part is wrong, "" when it is fine: a criterion that isn't one of its own, or a grade that isn't a whole
+    number from 1 to 10. A criterion left out or named twice is not a reason to refuse the reply: criteria.band_checks
+    counts a missing one as unsure (and the report says so) and a repeated one once."""
     wanted = [name for name, _ in criteria.criteria_for(names, answer_type, right=right)]
-    found = [check["criterion"] for check in part["checks"]]
-    if sorted(found) != sorted(wanted):
-        missing = [n for n in wanted if n not in found]
-        extra = [n for n in found if n not in wanted or found.count(n) > 1]
-        return f"{names} must check exactly {', '.join(wanted)}" + (f" (missing {', '.join(missing)})" if missing else "") + (f" (not allowed or repeated: {', '.join(sorted(set(extra)))})" if extra else "")
+    extra = sorted({check["criterion"] for check in part["checks"] if check["criterion"] not in wanted})
+    if extra:
+        return f"{names} may check only {', '.join(wanted)} (not allowed: {', '.join(extra)})"
     if part["grade"] not in GRADES:
         return f"{names}'s grade must be a whole number from 1 to 10"
     return ""
@@ -212,7 +212,7 @@ def validator(audited, chosen):
     """validate(result) for complete_json: a ValueError means malformed, which gets one retry.
 
     The reply matches the schema; every audited id appears once; each question has each required part once, each
-    part exactly its own criteria, each grade a whole number 1-10; the resolution agrees with code's comparison;
+    part only its own criteria (one left out counts as unsure), each grade a whole number 1-10; the resolution agrees with code's comparison;
     a choice question has one entry per option, a written or algebra one has none; the challenge has its three
     parts; a pair names two different chosen ids. `audited` is [(Cand, comparison)]."""
     by_id = {cand.id: (cand, comparison) for cand, comparison in audited}

@@ -314,7 +314,6 @@ class Holes(FeatureBase):
         sent = next(a for a in self.fake.calls_of("evaluate_audit")[0]["audit"] if a["id"] == "c3")
         self.assertNotIn("held back", json.dumps(sent["blind"]["answer"]))
 
-    @unittest.expectedFailure  # hole 2: one missing criterion in one part voids all of pass B
     def test_a_missing_criterion_is_unsure_not_malformed(self):
         def edit(payload, honest):
             next(p for p in honest["questions"][0]["parts"] if p["part"] == "value")["checks"].pop()
@@ -325,6 +324,10 @@ class Holes(FeatureBase):
         self.assertEqual(made["status"], "evaluated")
         self.assertEqual(len(self.fake.calls_of("evaluate_audit")), 1)
         self.assertIn("idea_is_new is missing: counts as unsure", made["candidates"][0]["pass_b"]["parts"]["value"]["flags"])
+        self.assertIn("value: idea_is_new is missing: counts as unsure", made["candidates"][0]["flags"])
+        value = made["candidates"][0]["pass_b"]["parts"]["value"]
+        self.assertEqual(value["band"], [7, 8], "one non-core criterion unsure")
+        self.assertTrue([c for c in value["checks"] if c["criterion"] == "idea_is_new"][0]["missing"])
 
     def test_documents_current_behaviour_a_grade_below_its_band_drops_without_evidence(self):
         def edit(payload, honest):

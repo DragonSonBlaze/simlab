@@ -172,7 +172,7 @@ class Banded:
     given: int  # the grade pass B gave
     grade: int  # the grade after the band
     flags: list = field(default_factory=list)
-    checks: list = field(default_factory=list)  # [{criterion, core, met, quote, verified, counts_as}]
+    checks: list = field(default_factory=list)  # [{criterion, core, met, quote, verified, counts_as, missing}]
 
     @property
     def capped(self):
@@ -208,7 +208,7 @@ def band_checks(rows, checks, verify):
         met = met if met in MET else UNSURE
         counts = count_as(met, quote, core, verify)
         verified = verify(quote) if met == NO else None
-        kept.append({"criterion": name, "core": core, "met": met, "quote": quote if isinstance(quote, str) else "", "verified": verified, "counts_as": counts})
+        kept.append({"criterion": name, "core": core, "met": met, "quote": quote if isinstance(quote, str) else "", "verified": verified, "counts_as": counts, "missing": name not in found})
         if core and counts == NO:
             core_no.append(name)
         elif core and counts != YES:
@@ -232,7 +232,7 @@ def grade_part(rows, checks, grade, verify):
     band, rule, kept = band_checks(rows, checks, verify)
     given = grade if isinstance(grade, int) and not isinstance(grade, bool) else 1
     given = max(1, min(10, given))
-    flags = []
+    flags = [f"{check['criterion']} is missing: counts as unsure" for check in kept if check["missing"]]
     final = min(given, band[1])
     if final < given:
         flags.append(f"capped from {given} to {final}: {rule}")

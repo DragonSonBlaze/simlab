@@ -75,7 +75,7 @@ def part_rows(prefix, where):
     """The seven leaves of the one part shape, wherever it is used (`where` names it in the reasons)."""
     return {
         prefix + "part": Checked((audit.parts_problem,), f"an enum; each part {where} requires appears exactly once, no other"),
-        prefix + "checks.*.criterion": Checked((audit.part_problem,), "an enum; each criterion of its part appears exactly once, no other"),
+        prefix + "checks.*.criterion": Checked((audit.part_problem,), "an enum; only the criteria of its part (a criterion not its own is malformed); one left out counts as unsure, one named twice counts once (criteria.band_checks)"),
         prefix + "checks.*.met": Checked((criteria.band_checks,), "an enum (yes, no, unsure); decides the band the grade is kept inside"),
         prefix + "checks.*.quote": Quoted((criteria.Verifier, criteria.count_as), "a core no counts only when the quote is found in the question, the challenge or the card"),
         prefix + "reason": Guarded(policies.AUDIT_REASON, "author text policy; held back if it fails, the grade stands"),

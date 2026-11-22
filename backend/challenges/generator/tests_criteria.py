@@ -171,6 +171,9 @@ class TheBandsTests(SimpleTestCase):
         rows = criteria_for("question", "choice")
         missing = [c for c in checks_for("question") if c["criterion"] != "one_task"]
         self.assertEqual(grade_part(rows, missing, 9, self.verify).band, (3, 4), "a missing core check counts as unsure")
+        banded = grade_part(rows, missing, 9, self.verify)
+        self.assertIn("one_task is missing: counts as unsure", banded.flags)
+        self.assertEqual([c["criterion"] for c in banded.checks if c["missing"]], ["one_task"])
         repeated = checks_for("question") + [{"criterion": "one_task", "met": NO, "quote": FOUND}]
         self.assertEqual(grade_part(rows, repeated, 9, self.verify).band, (9, 10), "the first one counts")
 

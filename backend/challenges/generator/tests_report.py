@@ -37,7 +37,7 @@ class ReportTests(EvaluateBase):
         self.assertEqual(first["pass_b"]["resolution"], "agreed")
         answer = first["pass_b"]["parts"]["answer"]
         self.assertEqual((answer["given"], answer["grade"], answer["confidence"], answer["fix"]), (9, 9, "high", ""))
-        self.assertEqual(answer["checks"][0], {"criterion": "key_follows_from_card", "core": True, "met": "yes", "quote": "", "verified": None, "counts_as": "yes"})
+        self.assertEqual(answer["checks"][0], {"criterion": "key_follows_from_card", "core": True, "met": "yes", "quote": "", "verified": None, "counts_as": "yes", "missing": False})
         self.assertIn("reason", answer)
         self.assertEqual(first["flags"], [])
         twin = next(c for c in made["candidates"] if c["id"] == "c2")

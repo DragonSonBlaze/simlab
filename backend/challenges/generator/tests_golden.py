@@ -337,8 +337,8 @@ class TheBrokenRepliesEndToEndTests(EvaluateBase):
             honest["questions"][0]["parts"].pop(1)
             return honest
 
-        def criterion_missing(p, honest):
-            honest["questions"][0]["parts"][0]["checks"].pop(0)
+        def criterion_foreign(p, honest):  # a criterion that belongs to another part (a missing one is not malformed: it counts as unsure)
+            honest["questions"][0]["parts"][0]["checks"].append({"criterion": "one_task", "met": "yes", "quote": ""})
             return honest
 
         def grade(value):
@@ -352,7 +352,7 @@ class TheBrokenRepliesEndToEndTests(EvaluateBase):
             honest["questions"][0]["resolution"] = "blind_right"
             return honest
 
-        for label, edit in (("a missing part", part_missing), ("a missing criterion", criterion_missing), ("a grade of 0", grade(0)), ("a grade of 11", grade(11)), ("a resolution inconsistent with the comparison", resolution)):
+        for label, edit in (("a missing part", part_missing), ("a criterion of another part", criterion_foreign), ("a grade of 0", grade(0)), ("a grade of 11", grade(11)), ("a resolution inconsistent with the comparison", resolution)):
             with self.subTest(label):
                 self.fake.calls.clear()
                 self.fake.script["evaluate_audit"] = [edit, edit]
