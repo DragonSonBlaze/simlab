@@ -16,7 +16,14 @@ import {
 import AddIcon from "@mui/icons-material/Add";
 import CloseIcon from "@mui/icons-material/Close";
 import { emptyOption, parseNumber } from "../../authoring/form";
-import { aiKeyState, canUseSuggestion, heldBackReason, studentFeedbackFor } from "../../authoring/metadataView";
+import {
+  AI_KEY_CHECKBOX,
+  AI_KEY_HELP,
+  aiKeyState,
+  canUseSuggestion,
+  heldBackReason,
+  studentFeedbackFor,
+} from "../../authoring/metadataView";
 import { parseSymbols } from "../../authoring/form";
 import MathPreview from "../MathPreview";
 import { errorProps, fieldKey } from "./fieldErrors";
@@ -209,9 +216,6 @@ function ChoiceKey({ question, choice, quid, errors, onClearError, onChange }) {
     </Stack>
   );
 }
-
-export const AI_KEY_HELP = "Leave empty and the AI will derive it on Save. You'll be asked to check it.";
-export const AI_KEY_CHECKBOX = "I've checked this AI-written key";
 
 // The reference answer in LaTeX, and the symbols an answer may use. The server checks the LaTeX with
 // SymPy on Save; students answer in LaTeX too, and an equivalent expression is correct with no LLM.

@@ -102,6 +102,9 @@ export const canUseSuggestion = (q) => metadataStatus(q) !== "stale";
 
 // --- Algebra ---
 
+export const AI_KEY_HELP = "Leave empty and the AI will derive it on Save. You'll be asked to check it.";
+export const AI_KEY_CHECKBOX = "I've checked this AI-written key";
+
 // "none" (the key is the author's), "unconfirmed" (the AI wrote it and nobody has checked it yet) or
 // "confirmed". It's the AI's only while the box still holds exactly what the AI wrote.
 export function aiKeyState(q) {
