@@ -28,7 +28,8 @@ Where the task left a choice open, what I assumed, and the limits I know of. Lev
 
 - **"Before students see it" means until the author presses Save.** A generated challenge is stored as a generation run, not a `Challenge`, so no student page can return it. It opens in the level (a) editor, unsaved; Save is level (a)'s Save. An author who leaves without saving can reopen the generated version from the run.
 - **The author is the last check.** The design shows them what was checked and where the weak spots are, but it doesn't replace their judgement, and they can change anything.
-- **The topic is untrusted text:** at most 200 characters, screened for injection, and sent to the model as data, never as instructions.
+- **The topic is untrusted text:** at most 200 characters, screened for injection, and sent to the model as data, never as instructions. The layers of injection protection are in `DESIGN.md` §0c.
+- **Each sim has only a few questions, for now.** So call 1 is sent the prompts of every question already on the sim, to avoid repeating them, and code compares each candidate with all of them (G12). With many questions per sim this wouldn't scale; a backend check before the call is future scope (`FUTURE_SCOPE.md` §14).
 
 ## The model calls
 

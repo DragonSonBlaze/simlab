@@ -89,3 +89,19 @@ An LLM judge with yes/no questions (tests the stated goal; can be done in the si
 ## 13. Check set-ups in the running sim (level (c))
 
 Generated simulations report their state over `postMessage`, so a headless browser could apply each question's set-up and confirm the readouts change as the question claims. This is the real version of "the simulation can show every scenario"; PhET sims can't be checked this way.
+
+## 14. Check for repeats on the backend before calling the model
+
+**First version.** Every question already on the sim goes to call 1 as an `avoid` list, and code compares each candidate with all of them (G12). That's fine while a sim has a handful of questions; with hundreds, the list would fill the request and cost tokens on every call.
+
+**With more time, I would have checked on the backend before the call.**
+- **Same request, already answered:** if a challenge (or an unsaved generation run) already exists for the same sim, the same topic and the same mix of question kinds, the author is shown it first, with "generate a new one anyway". No call is made unless they ask.
+- **A short, relevant `avoid` list:** only the questions on this sim with the same pattern and the closest topic (by the example-style metadata: pattern, controls used, concepts), capped at about ten, instead of all of them.
+- **The repeat check stays in code and sees everything:** G12 compares candidates with every question on the sim, so the model's list can be short without missing a repeat. With many questions, a small embedding index would replace the word-similarity check.
+
+## 15. One call per question, if one call is asked for too much
+
+**First version.** One call writes the whole challenge: facts, goals and two candidates for each of three questions, each with its reasons, about 7,000 output tokens with reasoning off.
+
+**With more time, and if the eval showed quality dropping on the later questions,** I would have split it: one call for the plan (facts, goals, title, statement), then one call per question slot, run in parallel, each given the plan. Each call is shorter and more focused, and a failed slot can be redone alone; the cost is more calls and the risk that the questions fit together less well. The eval would decide, by comparing pass rates per slot position.
+

@@ -6,6 +6,8 @@ Level (b) sends **two requests** to the model per challenge:
 
 Plus one moderation request, which is OpenAI's free safety check, not a generation. Everything between and around the two calls is code.
 
+**What "a slot" means.** One call writes a whole challenge: by default three questions (a prediction, an explanation, a derivation), each in a "slot". For each slot the model writes two versions ("candidates"), and code keeps the better one. So one call returns one challenge with six candidate questions, three of which reach the author.
+
 This file fixes what call 1 receives, what it returns, in what order, and how code validates every field. The prompt's final wording is mine and is written at the build step; §5 is its outline.
 
 ---
@@ -88,6 +90,8 @@ One JSON object, sent as data (the prompt is the instructions; this is the input
 - **`physics_model` is sent whole**, hidden values included, because the model needs them to write correct keys; `hidden_values` names them so it knows to keep them out of student text (code checks that anyway, G11).
 - **`examples`** are the example bank's activities in the author API's shape, with their `meta` (`examples/README.md`). They show the format, the tone and the level, not content to copy.
 - **`topic`** is the author's text, screened for injection before it's sent.
+- **Injection protection:** the topic, the examples and `avoid` are values inside this JSON, never part of the prompt text, and the prompt's last part says they are data. Every field the model writes is then checked by code, so an injected instruction can't make anything pass a check. All seven layers are in `DESIGN.md` §0c.
+- **`avoid` holds the prompts of every question already on this sim.** That's fine while there are few; with many, a backend check before the call would replace it (`FUTURE_SCOPE.md` §14).
 
 ---
 

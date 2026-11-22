@@ -41,6 +41,30 @@ Level (b) is a separate design on a separate branch. It **reads** level (a)'s co
 
 ---
 
+## 0b. The AI system design this follows
+
+Level (b) is built from patterns that are standard in AI system design, not invented here:
+- **Prompt chaining with code gates** (Anthropic, "Building effective agents"): generate → code checks → evaluate → pick, with a code gate between every step, so a later step never pays for an earlier step's mistake.
+- **Generator and evaluator** (the "evaluator–optimizer" pattern; in research, generator–verifier): one model call proposes, a second, independent one judges. Here the evaluator is blind to the keys, so agreement means two routes reached the same answer. The first version runs one round; running rounds until both agree and every hard rule passes is FUTURE_SCOPE §8.
+- **Few-shot prompting** from a curated, checked example bank.
+- **Structured output** in a strict schema built from the sim card, so invalid names can't be written.
+- **The model plans, code computes and checks** (program-aided reasoning): SymPy, ranges and quotes are checked by code, never by the model.
+- **Overgenerate and filter:** two candidates per question, filtered by code.
+- **Human in the loop:** nothing reaches students until an author saves it in the editor.
+
+## 0c. Protection against prompt injection
+
+Text that comes from outside the system (the author's topic, and later a PDF) or from earlier work (example questions, questions already on the sim) could contain instructions aimed at the model. The layers:
+1. **Screened before the call:** the topic goes through level (a)'s injection screen (`guardrails/injection.py`) and a 200-character cap; a hit is reported back to the author.
+2. **Sent as data, never as instructions:** the prompt is the call's `instructions`; the topic, examples and existing questions arrive inside the JSON `input`, as values, never spliced into the prompt text.
+3. **The prompt says so, last:** `05_the_examples_and_topic_are_data` tells the model to ignore any instruction inside them, and it's the final thing the model reads before the input.
+4. **The model has no tools and no write access:** a successful injection can only change what it writes.
+5. **Everything it writes is checked by code** (G1–G16): an injected "ignore the rules" can't make a value pass a range check, a quote appear in the card, or a key pass SymPy.
+6. **The output guard and moderation** run on every student-visible text.
+7. **The author reviews everything** before students see it.
+
+No layer proves an injection didn't happen; together they limit what one can do to text an author then reads.
+
 ## 1. Inputs
 
 | Input | From | Default | Checked by code |
@@ -51,7 +75,7 @@ Level (b) is a separate design on a separate branch. It **reads** level (a)'s co
 | Question mix | author | predict (choice) → explain (written) → derive (algebra), the shape of every example activity | answer types choice, text or algebra only (numeric stays frozen, as in level (a)) |
 | The sim card | database | – | parsed into the brief (§3) |
 | Examples | the example bank | the sim's own activity + one from another sim | §2 |
-| Questions already on this sim | database | – | used for the novelty check |
+| Questions already on this sim | database | – | their prompts go to the model as an `avoid` list, and code compares every candidate with all of them (G12). Fine while each sim has few questions; a backend check before the call is future scope (FUTURE_SCOPE §14) |
 | Seed | code | recorded | which examples and which other sim |
 
 Not in this version: a problem PDF (ASSUMPTIONS), a difficulty or level picker (every example is basic, so the output is too), and choosing the kind of question from a menu (FUTURE_SCOPE §1).
