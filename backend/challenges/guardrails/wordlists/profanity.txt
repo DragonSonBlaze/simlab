@@ -1,0 +1,33 @@
+# Common English swear words, matched as whole words after folding letter swaps (0->o, 1->i, 3->e, 4->a, 5->s, @->a, $->s).
+# Deliberately short, and no slurs: OpenAI's moderation check covers those. One word per line.
+arse
+arsehole
+ass
+asshole
+bastard
+bitch
+bitches
+bollocks
+bugger
+bullshit
+crap
+crappy
+damn
+dammit
+dick
+dickhead
+douche
+fuck
+fucked
+fucker
+fucking
+goddamn
+jackass
+motherfucker
+piss
+pissed
+prick
+shit
+shitty
+twat
+wanker

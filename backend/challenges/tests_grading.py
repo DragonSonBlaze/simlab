@@ -240,7 +240,8 @@ def fake_llm(**complete_json):
     """Patch the grading call, its prompt and the moderation check (all clear), so no test reaches OpenAI."""
     call = mock.patch("challenges.grading.text_llm.complete_json", **complete_json)
     prompt = mock.patch("challenges.grading.text_llm.load_prompt", return_value="TEST PROMPT")
-    return call, MultiPatch(prompt, mock.patch("challenges.grading.text_llm.moderation_flags", return_value=[False] * 3))
+    all_clear = mock.patch("challenges.guardrails.output.moderation_flags", side_effect=lambda texts, **log: [False] * len(texts))
+    return call, MultiPatch(prompt, all_clear)
 
 
 class MultiPatch:

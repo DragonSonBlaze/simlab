@@ -13,7 +13,7 @@ import {
 import AddIcon from "@mui/icons-material/Add";
 import CloseIcon from "@mui/icons-material/Close";
 import { emptyOption, parseNumber } from "../../authoring/form";
-import { studentFeedbackFor } from "../../authoring/metadataView";
+import { heldBackReason, studentFeedbackFor } from "../../authoring/metadataView";
 import { parseSymbols } from "../../authoring/form";
 import MathPreview from "../MathPreview";
 import { errorProps, fieldKey } from "./fieldErrors";
@@ -103,7 +103,12 @@ function StudentSees({ question, index, onUse }) {
   const { source, text } = studentFeedbackFor(question, index);
   if (source === "author") return null;
   if (source === "generic") {
-    return <FormHelperText sx={{ mt: 0 }}>Students will see the generic message.</FormHelperText>;
+    const reason = heldBackReason(question, index);
+    return (
+      <FormHelperText sx={{ mt: 0 }}>
+        Students will see the generic message.{reason ? ` The AI's suggestion was held back: ${reason}.` : ""}
+      </FormHelperText>
+    );
   }
   return (
     <Stack direction="row" spacing={1} alignItems="center">

@@ -1,6 +1,6 @@
 import { Accordion, AccordionDetails, AccordionSummary, Alert, Box, Chip, Stack, Typography } from "@mui/material";
 import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
-import { metadataStatus, textMetadataRows } from "../../authoring/metadataView";
+import { metadataStatus, problemText, textMetadataRows } from "../../authoring/metadataView";
 
 // The AI check of a choice question, made by the server on Save. Read-only: the author's own fields
 // stay the source of truth, and students never see any of this directly.
@@ -23,10 +23,11 @@ function Links({ links }) {
 }
 
 // What students may read gets a plain label; what they never see is said outright.
-function Shown({ shown }) {
+function Shown({ shown, problems }) {
+  const reason = shown ? "" : problemText(problems);
   return (
     <Typography component="span" variant="caption" color={shown ? "success.main" : "text.secondary"} sx={{ ml: 0.5 }}>
-      {shown ? "(students see this)" : "(not shown to students)"}
+      {shown ? "(students see this)" : `(not shown to students${reason ? `: ${reason}` : ""})`}
     </Typography>
   );
 }
@@ -54,7 +55,7 @@ function TextDetails({ question }) {
           {point.hint && (
             <Typography variant="body2" color="text.secondary">
               Hint: {point.hint}
-              <Shown shown={point.hintShown} />
+              <Shown shown={point.hintShown} problems={point.hintProblems} />
             </Typography>
           )}
         </Box>
@@ -68,7 +69,7 @@ function TextDetails({ question }) {
           {m.feedback && (
             <Typography variant="body2" color="text.secondary">
               Feedback: {m.feedback}
-              <Shown shown={m.feedbackShown} />
+              <Shown shown={m.feedbackShown} problems={m.feedbackProblems} />
             </Typography>
           )}
         </Box>

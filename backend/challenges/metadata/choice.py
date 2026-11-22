@@ -5,16 +5,25 @@ Code then compares its pick with the key, and checks every suggested feedback be
 can see it. Options are numbered from 1 for the model; everything stored is 0-based, like the app.
 """
 
-from ..checks import number_tokens
-from ..grading.standardize import standardize
+from ..guardrails.output import (
+    CHOICE_CONCEPT,
+    CHOICE_IDEA,
+    CHOICE_ISSUE,
+    CHOICE_PICK_REASON,
+    CHOICE_RIGHT_FEEDBACK,
+    CHOICE_WRONG_FEEDBACK,
+    OutputItem,
+    by_key,
+    check_outputs,
+    context_for,
+)
 from .common import card_names
 
 SCHEMA_NAME = "choice_v1"
 STAGE = "metadata_choice"
 
 HIDDEN = "[hidden by the moderation check]"
-MAX_FEEDBACK = 300
-MAX_CONCEPT = 80
+HELD_BACK = "[held back by the output checks]"  # author text that failed the code checks
 MAX_CONCEPTS = 3
 MAX_ISSUE = 200
 MAX_ISSUES = 3
@@ -101,47 +110,95 @@ def validator(question):
     return validate
 
 
-def clean(result, question, simulation):
-    """Trim, drop and flag. No retry from here: what's left is stored, and the author sees it."""
-    pick = result["model_pick"] - 1
-    links, dropped = clean_links(result.get("sim_links") or {}, card_names(simulation))
-    hidden = number_tokens(simulation.physics_model or "")
+def output_items(result, question):
+    """Every text the model wrote, each with its policy (guardrails/output.py), in a fixed order."""
+    correct = question["choices"][question["answer"]]
+    items = [OutputItem("pick_reason", result.get("pick_reason", ""), CHOICE_PICK_REASON)]
+    for i, option in enumerate(result.get("options") or []):
+        items.append(OutputItem(f"options.{i}.idea", option.get("idea", ""), CHOICE_IDEA))
+        if i == question["answer"]:
+            items.append(OutputItem(f"options.{i}.suggested_feedback", option.get("suggested_feedback", ""), CHOICE_RIGHT_FEEDBACK))
+        else:
+            # A wrong option's feedback must not contain the right option's text.
+            items.append(
+                OutputItem(
+                    f"options.{i}.suggested_feedback",
+                    option.get("suggested_feedback", ""),
+                    CHOICE_WRONG_FEEDBACK,
+                    leak_sources=(correct,),
+                )
+            )
+    for i, concept in enumerate(result.get("concepts") or []):
+        items.append(OutputItem(f"concepts.{i}", concept, CHOICE_CONCEPT))
+    for i, issue in enumerate(issue_texts(result)):
+        items.append(OutputItem(f"issues.{i}", issue, CHOICE_ISSUE))
+    return items
+
+
+def issue_texts(result):
+    """Issues, cut to MAX_ISSUE characters (an author warning is better cut than lost)."""
+    found = []
+    for issue in result.get("issues") or []:
+        text = str(issue).strip()
+        if text:
+            found.append(text if len(text) <= MAX_ISSUE else text[: MAX_ISSUE - 1].rstrip() + "…")
+    return found
+
+
+def clean(result, question, simulation, verdicts=None, signals=()):
+    """Structure from the model's answer, text from the guard's verdicts. No retry from here.
+
+    verdicts: from check_outputs() with moderation (metadata/__init__.py). Without them (tests), the
+    guard's code checks run here with no moderation. signals: injection phrases found in the question.
+    """
+    if verdicts is None:
+        verdicts = check_outputs(output_items(result, question), context_for(question, simulation), moderate=False)
+    found = by_key(verdicts)
+    counts = {"moderation": 0, "held_back": 0}
+
+    def author_text(key):
+        verdict = found[key]
+        if verdict.ok:
+            return verdict.text
+        if verdict.moderation:
+            counts["moderation"] += 1
+            return HIDDEN
+        counts["held_back"] += 1 if verdict.text else 0
+        return HELD_BACK if verdict.text else ""
+
     options = []
-    for index, option in enumerate(result["options"]):
-        feedback = str(option.get("suggested_feedback", "")).strip()
+    for i, _ in enumerate(result["options"]):
+        verdict = found[f"options.{i}.suggested_feedback"]
+        if verdict.moderation:
+            counts["moderation"] += 1
         options.append(
             {
-                "idea": str(option.get("idea", "")).strip(),
-                "suggested_feedback": feedback,
-                # An unusable suggestion is kept so the author can read it; students never get it.
-                "usable": usable(feedback, index, question, hidden),
+                "idea": author_text(f"options.{i}.idea"),
+                # A suggestion that failed is kept for the author to read (unless moderation flagged it);
+                # students never get it. `problems` says why, in the guard's codes.
+                "suggested_feedback": HIDDEN if verdict.moderation else verdict.text,
+                "usable": verdict.ok and not signals,
+                "problems": verdict.problems + (["injection_in_question"] if signals else []),
             }
         )
+    pick = result["model_pick"] - 1
+    links, dropped = clean_links(result.get("sim_links") or {}, card_names(simulation))
+    concepts = [v.text for k, v in found.items() if k.startswith("concepts.") and v.ok][:MAX_CONCEPTS]
+    issues = [v.text for k, v in found.items() if k.startswith("issues.") and v.ok][:MAX_ISSUES]
+    counts["moderation"] += sum(1 for k, v in found.items() if k.split(".")[0] in ("concepts", "issues") and v.moderation)
     return {
         "model_pick": pick,
         "agrees": pick == question["answer"],
-        "pick_reason": str(result.get("pick_reason", "")).strip(),
+        "pick_reason": author_text("pick_reason"),
         "options": options,
-        "concepts": trimmed(result.get("concepts"), MAX_CONCEPTS, MAX_CONCEPT, cut=False),
+        "concepts": concepts,
         "sim_links": links,
         "dropped_links": dropped,
-        "issues": trimmed(result.get("issues"), MAX_ISSUES, MAX_ISSUE, cut=True),
+        "issues": issues,
+        "injection_signals": list(signals),
+        "moderation_hidden": counts["moderation"],
+        "held_back": counts["held_back"],
     }
-
-
-def trimmed(items, keep, longest, cut):
-    """Non-empty trimmed strings, at most `keep` of them. Too long: cut short (cut=True) or dropped."""
-    found = []
-    for item in items or []:
-        text = str(item).strip()
-        if not text:
-            continue
-        if len(text) > longest:
-            if not cut:
-                continue
-            text = text[: longest - 1].rstrip() + "…"
-        found.append(text)
-    return found[:keep]
 
 
 def clean_links(links, names):
@@ -159,60 +216,6 @@ def clean_links(links, names):
     return kept, dropped
 
 
-def usable(feedback, index, question, hidden_numbers):
-    """May a student see this suggestion? Only if every code check passes."""
-    if not feedback or len(feedback) > MAX_FEEDBACK:
-        return False
-    # A number from the hidden physics model (e.g. Planet X's g) must never reach a student.
-    if number_tokens(feedback) & hidden_numbers:
-        return False
-    # A wrong option's feedback must not name the right option. Only checked for options of at
-    # least 2 words, so a "Yes"/"No" option doesn't misfire on every sentence that says "no".
-    correct = standardize(question["choices"][question["answer"]])
-    if index != question["answer"] and len(correct.split()) >= 2:
-        if f" {correct} " in f" {standardize(feedback)} ":
-            return False
-    return True
-
-
-# --- Guardrails (called by metadata/__init__.py after clean()) ---
-
-
 def question_texts(question):
     """The author's text the model read: screened for injection."""
     return [question["prompt"], question["setup_instructions"], *question["choices"]]
-
-
-def moderated_texts(data):
-    """Everything the model wrote, in a fixed order that apply_guardrails() reads back."""
-    texts = [data["pick_reason"]]
-    for option in data["options"]:
-        texts += [option["idea"], option["suggested_feedback"]]
-    return texts + data["concepts"] + data["issues"]
-
-
-def apply_guardrails(data, flags, signals):
-    """Hide flagged text; flagged or injection-touched suggestions never reach students."""
-    flags = iter(flags)
-    hidden = 0
-
-    def keep(text):
-        nonlocal hidden
-        if next(flags):
-            hidden += 1
-            return HIDDEN
-        return text
-
-    data["pick_reason"] = keep(data["pick_reason"])
-    for option in data["options"]:
-        option["idea"] = keep(option["idea"])
-        if next(flags):
-            hidden += 1
-            option["suggested_feedback"], option["usable"] = HIDDEN, False
-        if signals:
-            option["usable"] = False  # the question may be steering the model: no suggestion reaches a student
-    data["concepts"] = [keep(c) for c in data["concepts"]]
-    data["issues"] = [keep(i) for i in data["issues"]]
-    data["injection_signals"] = signals
-    data["moderation_hidden"] = hidden
-    return data

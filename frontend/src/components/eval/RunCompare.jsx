@@ -20,6 +20,7 @@ import {
   caseRows,
   filterRows,
   fmtDifference,
+  fmtBlocked,
   fmtPoints,
   fmtValue,
   judgeDifference,
@@ -64,6 +65,13 @@ function Headlines({ runs }) {
               </TableRow>
             );
           })}
+          <TableRow>
+            <TableCell sx={{ whiteSpace: "nowrap" }}>Output guard</TableCell>
+            {runs.map((run) => (
+              <TableCell key={run.id}>{fmtBlocked(run)}</TableCell>
+            ))}
+            {b && <TableCell />}
+          </TableRow>
         </TableBody>
       </Table>
     </TableContainer>

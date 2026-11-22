@@ -6,23 +6,34 @@ credits, computes the score (the model never outputs a number), and picks what t
 a stored misconception feedback → the model's sentence if it passes the checks → the point's hint →
 a fixed fallback. Only a wrongly numbered output is retried; everything else is repaired.
 
-Guardrails (challenges/guardrails/): the answer is screened for injection, and one moderation request
-checks the answer and the model's two sentences. Flagged or unchecked model text is never shown (fail
+Guardrails (challenges/guardrails/): the answer is screened for injection, and the model's two sentences
+go through the output guard (guardrails/output.py): code checks per sentence, then one moderation
+request that also carries the student's answer. Flagged or unchecked model text is never shown (fail
 closed). An injection hit, a flagged answer, an unchecked answer or a failed call marks the attempt for
 the teacher's review; the student still gets the grade.
 """
 
 import hashlib
 import json
-import re
 
 from django.conf import settings
 from django.core.cache import cache
 
-from ..checks import fmt, number_tokens
-from ..guardrails import GRADING_FAILED, INJECTION_SUSPECTED, INPUT_FLAGGED, MODERATION_UNAVAILABLE, moderation_flags
+from ..checks import fmt
+from ..guardrails import GRADING_FAILED, INJECTION_SUSPECTED, INPUT_FLAGGED, MODERATION_UNAVAILABLE
 from ..guardrails.injection import screen
-from ..guardrails.leaks import copies_from
+from ..guardrails.output import (
+    GRADE_NEXT,
+    GRADE_NEXT_ALL_MET,
+    GRADE_RIGHT,
+    STUDENT_INPUT,
+    OutputContext,
+    OutputItem,
+    by_key,
+    check_outputs,
+    context_for,
+    unavailable,
+)
 from ..llm import LLMError, complete_json, load_prompt
 from . import messages
 from .standardize import standardize
@@ -42,11 +53,8 @@ TYPE_NEEDS = {
 }
 # When code rebuilds the diagnosis, the type it gives each credit.
 CODE_TYPE = {"wrong": "misconception", "missing": "missing_idea", "partly": "incomplete"}
-MAX_RIGHT = 200         # characters, for the "right" part of the feedback
-MAX_NEXT = 300          # characters, for the "next" part
-MIN_PASTE_WORDS = 4     # a reference or point of at least this many words must not appear in feedback
-MIN_WORDS = 3           # a sentence a student reads must have at least this many real words
-WORD = re.compile(r"[^\W\d_]{2,}")  # two or more letters: "}}" or "…" isn't a word
+# The limits on the model's sentences (200 for "right", 300 for "next", at least three real words, no
+# digits, no copied reference) are the output guard's policies GRADE_RIGHT and GRADE_NEXT.
 CACHE_SECONDS = 24 * 60 * 60
 STAGE = "grade_text"
 
@@ -154,35 +162,42 @@ def grade_text_with_llm(question, text, points, *, use_cache=True, model=None, p
             eval_run=eval_run,
         )
     except LLMError as error:
-        reasons = review_reasons(signals, None, failed=True)
+        reasons = review_reasons(signals, False, failed=True)
         return TextGrade(
             path="failed", feedback=messages.NOT_GRADED, error=str(error), review_reasons=reasons, injection_signals=signals
         )
 
-    # One request: the student's answer (for the teacher) and the model's two sentences (for the student).
-    flags = moderation_flags(
-        [text, raw["feedback"]["right"], raw["feedback"]["next"]],
-        challenge=question.challenge if question.challenge_id else None,
-        eval_run=eval_run,
-    )
-    output_ok = flags is not None and not (flags[1] or flags[2])  # fail closed: unchecked text isn't shown
-    grade = finish(raw, text, points, misconceptions, hidden, references(question), allow_llm_text=output_ok)
+    # The output guard: code checks on the model's two sentences, then ONE moderation request that also
+    # carries the student's answer (for the teacher; it's never rejected or shown).
+    judged = judge(raw, text, points, misconceptions)
+    challenge = question.challenge if question.challenge_id else None
+    context = context_for(question, challenge.simulation if challenge else None, hidden=hidden)
+    items = [OutputItem("student_answer", text, STUDENT_INPUT)] + feedback_items(raw["feedback"], judged["diagnosis"])
+    verdicts = check_outputs(items, context, challenge=challenge, eval_run=eval_run)
+    answer_verdict, sentences = verdicts[0], verdicts[1:]
+    down = unavailable(verdicts)
+    # Fail closed: if moderation couldn't run, or flagged either sentence, neither sentence is shown.
+    output_ok = not down and not any(v.moderation for v in sentences)
+    grade = assemble(judged, raw, points, misconceptions, sentences, allow_llm_text=output_ok)
     grade.injection_signals = signals
-    grade.moderation = {"input": None, "output": None} if flags is None else {"input": flags[0], "output": not output_ok}
-    grade.review_reasons = review_reasons(signals, flags)
+    grade.moderation = {"input": None, "output": None} if down else {"input": answer_verdict.moderation, "output": not output_ok}
+    grade.review_reasons = review_reasons(signals, None if down else answer_verdict.moderation)
     # Only an "llm" grade is ever cached, and never one made while moderation was down: its feedback
     # was made plainer on purpose, and the answer itself was never checked.
-    if use_cache and flags is not None:
+    if use_cache and not down:
         cache.set(key, grade.to_dict(), CACHE_SECONDS)
     return grade
 
 
-def review_reasons(signals, flags, failed=False):
-    """Why a teacher should look at this answer, in a fixed order (guardrails.REVIEW_LABELS)."""
+def review_reasons(signals, answer_flag, failed=False):
+    """Why a teacher should look at this answer, in a fixed order (guardrails.REVIEW_LABELS).
+
+    answer_flag: moderation's verdict on the student's answer: True flagged, False clean, None couldn't run.
+    """
     reasons = [INJECTION_SUSPECTED] if signals else []
-    if flags is not None and flags[0]:
+    if answer_flag:
         reasons.append(INPUT_FLAGGED)
-    if flags is None and not failed:
+    if answer_flag is None and not failed:
         reasons.append(MODERATION_UNAVAILABLE)
     if failed:
         reasons.append(GRADING_FAILED)
@@ -198,8 +213,23 @@ def quote_found(quote, answer_std):
 def finish(raw, text, points, misconceptions, hidden, refs, allow_llm_text=True):
     """The model's output, checked and repaired by code. Pure: no database, no cache, no LLM.
 
-    allow_llm_text=False (moderation flagged the model's sentences, or couldn't run) keeps them from students.
+    The output guard runs its code checks here (no moderation). allow_llm_text=False keeps the model's
+    sentences from students whatever the checks say (moderation flagged them, or couldn't run).
     """
+    judged = judge(raw, text, points, misconceptions)
+    context = OutputContext(hidden_numbers=set(hidden), leak_sources=list(refs) + [p["text"] for p in points])
+    sentences = check_outputs(feedback_items(raw["feedback"], judged["diagnosis"]), context, moderate=False)
+    return assemble(judged, raw, points, misconceptions, sentences, allow_llm_text)
+
+
+def feedback_items(llm, diagnosis):
+    """The model's two sentences, each with its policy. "next" must confirm when every point is met."""
+    next_policy = GRADE_NEXT_ALL_MET if diagnosis["type"] == "none" else GRADE_NEXT
+    return [OutputItem("feedback.right", llm["right"], GRADE_RIGHT), OutputItem("feedback.next", llm["next"], next_policy)]
+
+
+def judge(raw, text, points, misconceptions):
+    """Credits, quotes, diagnosis and score, checked by code. The grading half of finish()."""
     answer_std = standardize(text)
     credits, evidence, quote_failures = [], [], []
     for point, item in zip(points, raw["points"]):
@@ -220,25 +250,40 @@ def finish(raw, text, points, misconceptions, hidden, refs, allow_llm_text=True)
         if not quote_found(diagnosis[step], answer_std):
             diagnosis[step] = ""
 
-    score = score_of(credits, [p["marks"] for p in points])
-    is_correct = all(c == "met" for c in credits)
+    return {
+        "credits": credits,
+        "evidence": evidence,
+        "quote_failures": quote_failures,
+        "diagnosis": diagnosis,
+        "diagnosis_source": diagnosis_source,
+        "score": score_of(credits, [p["marks"] for p in points]),
+        "is_correct": all(c == "met" for c in credits),
+    }
 
+
+def assemble(judged, raw, points, misconceptions, sentences, allow_llm_text=True):
+    """The TextGrade: the judgement plus the feedback, using the guard's verdicts on the model's sentences."""
+    verdicts = by_key(sentences)
     # If code changed the model's grading in any way, its words may no longer match the score.
-    use_llm_text = allow_llm_text and diagnosis_source == "llm" and not quote_failures
+    use_llm_text = allow_llm_text and judged["diagnosis_source"] == "llm" and not judged["quote_failures"]
     feedback, source = pick_feedback(
-        score, credits, diagnosis, raw["feedback"], use_llm_text, points, misconceptions, hidden, refs
+        judged["score"], judged["credits"], judged["diagnosis"], verdicts, use_llm_text, points, misconceptions
     )
+    right, nxt = verdicts["feedback.right"], verdicts["feedback.next"]
     return TextGrade(
         path="llm",
-        is_correct=is_correct,
-        score=score,
+        is_correct=judged["is_correct"],
+        score=judged["score"],
         feedback=feedback,
-        credits=credits,
-        evidence=evidence,
-        diagnosis=diagnosis,
-        diagnosis_source=diagnosis_source,
+        credits=judged["credits"],
+        evidence=judged["evidence"],
+        diagnosis=judged["diagnosis"],
+        diagnosis_source=judged["diagnosis_source"],
         feedback_source=source,
-        quote_failures=quote_failures,
+        quote_failures=judged["quote_failures"],
+        # Why a sentence was held back, in the guard's codes. An empty "right" is normal ("" when
+        # nothing is met), so it's only reported when the model wrote one.
+        output_problems={"right": right.problems if right.text else [], "next": nxt.problems},
     )
 
 
@@ -282,39 +327,22 @@ def score_prefix(score):
     return messages.TEXT_SCORE_PREFIX.format(score=f"{round(score * 10, 1):g}")
 
 
-def usable_text(text, limit, hidden, refs, points):
-    """May a student read this LLM-written sentence? Only if every check passes."""
-    text = (text or "").strip()
-    if not text or len(text) > limit:
-        return False
-    if len(WORD.findall(text)) < MIN_WORDS:  # e.g. the model once returned "}}" as its next step
-        return False
-    if number_tokens(text) & hidden:  # a hidden value (e.g. Planet X's g) never reaches a student
-        return False
-    padded = f" {standardize(text)} "
-    sources = list(refs) + [p["text"] for p in points]
-    for source in sources:
-        words = standardize(source)
-        if len(words.split()) >= MIN_PASTE_WORDS and f" {words} " in padded:
-            return False  # a pasted reference or rubric point gives the answer away
-    if copies_from(text, sources):
-        return False  # so does part of one: a run of words copied from it
-    return True
+def pick_feedback(score, credits, diagnosis, verdicts, use_llm_text, points, misconceptions):
+    """The student's feedback: score prefix + "right" + "next". Returns (text, source).
 
-
-def pick_feedback(score, credits, diagnosis, llm, use_llm_text, points, misconceptions, hidden, refs):
-    """The student's feedback: score prefix + "right" + "next". Returns (text, source)."""
+    verdicts: the output guard's verdicts on the model's sentences, by key ("feedback.right", "feedback.next").
+    """
     right = ""
-    if use_llm_text and any(c in ("met", "partly") for c in credits) and usable_text(llm["right"], MAX_RIGHT, hidden, refs, points):
-        right = llm["right"].strip()
+    if use_llm_text and any(c in ("met", "partly") for c in credits) and verdicts["feedback.right"].ok:
+        right = verdicts["feedback.right"].text
 
     stored = misconceptions.get(diagnosis["misconception_id"], {}).get("feedback", "")
     point = diagnosis["point"]
     hint = points[point - 1]["hint"] if point else ""
     if stored:
         nxt, source = stored, "misconception"
-    elif use_llm_text and usable_text(llm["next"], MAX_NEXT, hidden, refs, points):
-        nxt, source = llm["next"].strip(), "llm"
+    elif use_llm_text and verdicts["feedback.next"].ok:
+        nxt, source = verdicts["feedback.next"].text, "llm"
     elif hint:
         nxt, source = hint, "hint"
     elif diagnosis["type"] == "none":

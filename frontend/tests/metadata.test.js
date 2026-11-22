@@ -4,7 +4,7 @@ import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { fromAuthorChallenge, toPayload } from "../src/authoring/form.js";
 import { formReducer, saved, updateQuestion } from "../src/authoring/formReducer.js";
-import { metadataStatus, studentFeedbackFor, textMetadataRows } from "../src/authoring/metadataView.js";
+import { heldBackReason, metadataStatus, problemText, studentFeedbackFor, textMetadataRows } from "../src/authoring/metadataView.js";
 import sampleForm from "../src/authoring/sampleForm.js";
 
 const [choiceQ] = sampleForm.questions; // 3 options; the 2nd is correct
@@ -164,10 +164,33 @@ describe("textMetadataRows", () => {
     assert.deepStrictEqual(rows.points.map((p) => [p.id, p.text, p.hintShown]), [[1, "First", true], [2, "Second", false]]);
     assert.equal(rows.points[0].partialIf, "Half.");
     assert.equal(rows.points[1].notEnough, "Words only.");
-    assert.deepStrictEqual(rows.misconceptions, [{ id: "m1", statement: "Heavier is faster.", point: 2, feedback: "Try it.", feedbackShown: true }]);
+    assert.deepStrictEqual(rows.misconceptions, [{ id: "m1", statement: "Heavier is faster.", point: 2, feedback: "Try it.", feedbackShown: true, feedbackProblems: [] }]);
   });
 
   test("no metadata gives no rows", () => {
     assert.deepStrictEqual(textMetadataRows({ ...textQ, metadata: {} }), { points: [], misconceptions: [] });
+  });
+});
+
+describe("held-back reasons", () => {
+  test("problemText turns the guard's codes into words, once each", () => {
+    assert.equal(problemText(["digits", "leak", "digits"]), "it contains a number; it copies the answer");
+    assert.equal(problemText([]), "");
+    assert.equal(problemText(["something_new"]), "something_new");
+  });
+
+  test("heldBackReason only for a suggestion students don't get", () => {
+    const metadata = meta();
+    metadata.data.options[0] = { ...metadata.data.options[0], usable: false, problems: ["off_context_term"] };
+    const q = { ...choiceQ, metadata };
+    assert.equal(heldBackReason(q, 0), "it names a tool this simulation doesn't have");
+    assert.equal(heldBackReason(q, 1), "");
+    assert.equal(heldBackReason({ ...choiceQ, metadata: {} }, 0), "");
+  });
+
+  test("textMetadataRows carries the reasons", () => {
+    const textQ = sampleForm.questions[2];
+    const metadata = { status: "ok", data: { points: [{ id: 1, hint: "x", hint_usable: false, hint_problems: ["digits"] }], misconceptions: [] } };
+    assert.deepStrictEqual(textMetadataRows({ ...textQ, metadata }).points[0].hintProblems, ["digits"]);
   });
 });

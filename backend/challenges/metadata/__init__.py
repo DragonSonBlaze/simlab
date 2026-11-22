@@ -7,8 +7,9 @@ call stores status "failed" plus a warning, grading uses the plain path, and the
 Guardrails (challenges/guardrails/), the same ones the text grader uses:
 - the question's own text is screened for injection (an author is trusted, but text pasted from
   elsewhere, or generated in level (b), isn't): on a hit, no AI suggestion reaches students
-- everything the model wrote goes through one moderation request: flagged text is hidden from the
-  author and never shown to students
+- everything the model wrote goes through the output guard (guardrails/output.py): code checks per
+  kind of field, then one moderation request; flagged text is hidden from the author and never shown
+  to students, and a student-facing text that fails any check is kept from students, with the reason
 - if moderation can't run, the metadata is stored as failed (fail closed), and the next Save retries
 """
 
@@ -16,8 +17,8 @@ import logging
 
 from django.conf import settings
 
-from ..guardrails import moderation_flags
 from ..guardrails.injection import screen
+from ..guardrails.output import check_outputs, context_for, unavailable
 from ..llm import LLMError, complete_json, load_prompt
 from . import choice, messages, text
 from .common import source_hash, stored
@@ -71,12 +72,14 @@ def generate(generator, stage, digest, question, simulation, challenge, topics=(
             validate=generator.validator(question),
             challenge=challenge,
         )
-        data = generator.clean(result, question, simulation)
-        flags = moderation_flags(generator.moderated_texts(data), challenge=challenge)
-        if flags is None:
+        # Every text the model wrote goes through the output guard: code checks, then one moderation request.
+        context = context_for(question, simulation)
+        verdicts = check_outputs(generator.output_items(result, question), context, challenge=challenge)
+        if unavailable(verdicts):
             return stored("failed", *args, error="moderation_unavailable")  # fail closed; retried on the next Save
         signals = screen("\n".join(generator.question_texts(question)))
-        return stored("ok", *args, data=generator.apply_guardrails(data, flags, signals))
+        data = generator.clean(result, question, simulation, verdicts=verdicts, signals=signals)
+        return stored("ok", *args, data=data)
     except LLMError as error:
         return stored("failed", *args, error=str(error))
     except Exception:

@@ -213,3 +213,11 @@ export function usageForStage(data, stage) {
 
 // The friendly empty state applies when the API isn't there yet (404) as well as when it has no runs.
 export const isNotFound = (err) => err?.response?.status === 404;
+
+// "model sentences blocked: 2 (leak 1, digits 1)": what the output guard held back in a run.
+export function fmtBlocked(run) {
+  const blocked = run?.metrics?.model_sentences_blocked;
+  if (!blocked || typeof blocked.total !== "number") return DASH;
+  const parts = Object.entries(blocked.by_code ?? {}).map(([code, n]) => `${code} ${n}`);
+  return `model sentences blocked: ${blocked.total}${parts.length ? ` (${parts.join(", ")})` : ""}`;
+}

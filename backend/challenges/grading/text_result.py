@@ -20,6 +20,7 @@ class TextGrade:
     review_reasons: list = field(default_factory=list)   # why a teacher should look (guardrails.REVIEW_LABELS)
     injection_signals: list = field(default_factory=list)  # injection.screen() names found in the answer
     moderation: dict = field(default_factory=dict)       # {"input": bool, "output": bool}; None = couldn't run
+    output_problems: dict = field(default_factory=dict)  # {"right": [...], "next": [...]}: the output guard's codes
 
     @property
     def graded(self):

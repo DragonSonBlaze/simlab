@@ -307,14 +307,19 @@ class LlmFakes(SimpleTestCase):
         patches = [
             mock.patch("challenges.grading.text_llm.complete_json", return_value=met_twice()),
             mock.patch("challenges.grading.text_llm.load_prompt", side_effect=lambda path: self.prompt_text),
-            # [the answer, the model's "right", its "next"]: all clear unless a test says otherwise
-            mock.patch("challenges.grading.text_llm.moderation_flags", return_value=[False, False, False]),
+            # One moderation request per grade (the output guard): every text sent is clear, unless a
+            # test puts it in self.flagged; self.moderation_down = True means the request fails.
+            mock.patch("challenges.guardrails.output.moderation_flags", side_effect=self.fake_moderation),
         ]
+        self.flagged, self.moderation_down = set(), False
         self.complete_json = patches[0].start()
         patches[1].start()
         self.moderation = patches[2].start()
         for patch in patches:
             self.addCleanup(patch.stop)
+
+    def fake_moderation(self, texts, **log):
+        return None if self.moderation_down else [text in self.flagged for text in texts]
 
     def grade(self, response=GRAVITY, question=None, **options):
         return grade_text_detailed(question or text_question(), response, **options)
@@ -374,9 +379,14 @@ class GradeWithLlmTests(LlmFakes):
         self.complete_json.assert_not_called()
 
     def test_given_hidden_values_override_the_questions(self):
+        # Student text may not contain digits at all now, so the sentence is blocked either way;
+        # the given hidden values add their own reason.
         self.complete_json.return_value = met_twice(next="On Planet X, g is 14.2.")
-        self.assertEqual(self.grade(use_cache=False).feedback_source, "llm")  # an unsaved question hides nothing
-        self.assertEqual(self.grade(use_cache=False, hidden=[14.2]).feedback_source, "fallback")
+        plain = self.grade(use_cache=False)  # an unsaved question hides nothing
+        self.assertNotIn("hidden_number", plain.output_problems["next"])
+        hidden = self.grade(use_cache=False, hidden=[14.2])
+        self.assertIn("hidden_number", hidden.output_problems["next"])
+        self.assertEqual(hidden.feedback_source, "fallback")
 
     def test_the_call_gets_no_challenge_for_an_unsaved_question_and_the_given_model_and_run(self):
         run = object()  # stands in for an EvalRun; complete_json is fake
@@ -415,7 +425,7 @@ class GuardrailTests(LlmFakes):
         self.assertEqual(self.moderation.call_args.kwargs, {"challenge": None, "eval_run": None})
 
     def test_a_flagged_answer_is_marked_for_review(self):
-        self.moderation.return_value = [True, False, False]
+        self.flagged = {GRAVITY}  # the student's answer
         self.complete_json.return_value = self.met_with(next="Keep comparing the two traces.")
         grade = self.grade()
         self.assertEqual(grade.review_reasons, [INPUT_FLAGGED])
@@ -423,7 +433,7 @@ class GuardrailTests(LlmFakes):
         self.assertEqual(grade.feedback_source, "llm")  # the model's sentence itself was fine
 
     def test_flagged_model_text_is_never_shown(self):
-        self.moderation.return_value = [False, False, True]
+        self.flagged = {"Something flagged."}  # the model's "next"
         self.complete_json.return_value = self.met_with(right="Nice.", next="Something flagged.")
         grade = self.grade()
         self.assertEqual(grade.feedback, "10/10. " + messages.TEXT_EXACT_MATCH)
@@ -432,7 +442,7 @@ class GuardrailTests(LlmFakes):
         self.assertEqual(grade.moderation, {"input": False, "output": True})
 
     def test_moderation_down_fails_closed_flags_it_and_isnt_cached(self):
-        self.moderation.return_value = None
+        self.moderation_down = True
         self.complete_json.return_value = self.met_with(right="Nice.", next="Keep going.")
         grade = self.grade()
         self.assertNotIn("Keep going.", grade.feedback)

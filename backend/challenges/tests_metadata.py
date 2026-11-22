@@ -47,7 +47,7 @@ class MetadataSaveBase(AuthorApiTestCase):
     def save(self, *results, payload=None, challenge_id=None):
         """POST (or PUT to challenge_id) with the fake client returning `results` in order."""
         with mock.patch("openai.OpenAI") as client_class, mock.patch(
-            "challenges.metadata.moderation_flags", side_effect=self.moderate
+            "challenges.guardrails.output.moderation_flags", side_effect=self.moderate
         ) as moderation, mock.patch.dict("challenges.metadata.GENERATORS", self.generators, clear=True):
             self.moderation = moderation
             self.create_call = client_class.return_value.with_options.return_value.responses.create
@@ -62,9 +62,10 @@ class MetadataSaveBase(AuthorApiTestCase):
     generators = {"choice": choice}  # these tests are about one answer type at a time
 
     def moderate(self, texts, **log):
+        """Flags by position among the texts sent, or by the text itself."""
         if self.flagged is None:
             return None
-        return [i in self.flagged for i in range(len(texts))]
+        return [i in self.flagged or text in self.flagged for i, text in enumerate(texts)]
 
     def edit_payload(self, challenge_id):
         """The example payload with the saved question ids, ready to PUT."""
@@ -193,10 +194,10 @@ class MetadataOnSaveTests(MetadataSaveBase):
         self.assertIn("It gets longer", warning["message"])
 
     def test_issues_become_warnings_and_repeat_on_a_reused_save(self):
-        result = model_result(issues=["The prompt doesn't say which pendulum.", "  ", "Second issue."])
+        result = model_result(issues=["The prompt doesn't say which pendulum.", "  ", "A second real issue."])
         response = self.save(answer(result))
         messages = [w["message"] for w in response.data["warnings"]]
-        self.assertEqual(messages, ["AI check: The prompt doesn't say which pendulum.", "AI check: Second issue."])
+        self.assertEqual(messages, ["AI check: The prompt doesn't say which pendulum.", "AI check: A second real issue."])
 
         challenge_id = response.data["id"]
         response = self.save(payload=self.edit_payload(challenge_id), challenge_id=challenge_id)
@@ -241,7 +242,7 @@ class MetadataGuardrailTests(MetadataSaveBase):
         self.assertEqual(len(texts), 1 + 2 * 3 + 1 + 1)
         self.assertEqual(texts[0], "Mass cancels in the equation of motion.")
         self.assertEqual(texts[-1], "One issue.")
-        self.assertEqual(self.moderation.call_args.kwargs, {"challenge": None})
+        self.assertEqual(self.moderation.call_args.kwargs, {"challenge": None, "eval_run": None})
         self.assertEqual(self.stored(response.data["id"])["data"]["moderation_hidden"], 0)
 
     def test_flagged_text_is_hidden_and_a_flagged_suggestion_is_unusable(self):
@@ -319,7 +320,7 @@ class CleanTests(AuthorApiTestCase):
 
     def test_one_word_options_are_not_matched(self):
         self.question.update(choices=["Yes", "No"], answer=1, choice_feedback=["", ""])
-        result = model_result(feedback=["No, look again at the trace.", "Correct."])
+        result = model_result(feedback=["No, look again at the trace.", "Correct: nothing changes at all."])
         result["options"] = result["options"][:2]
         data = self.clean(result)
         self.assertEqual([o["usable"] for o in data["options"]], [True, True])
@@ -329,13 +330,15 @@ class CleanTests(AuthorApiTestCase):
         self.assertFalse(data["options"][0]["usable"])
 
     def test_concepts_and_issues_are_trimmed_and_capped(self):
-        concepts = [" a ", "", "b", "c" * 81, "d", "e"]
-        issues = ["one", "two", "", "three", "four", "y" * 300]
+        # Real words: the output guard rejects one-letter "words" and runs of one character.
+        long_concept = "period " * 12  # over 80 characters
+        concepts = [" period ", "", "mass", long_concept, "length", "gravity"]
+        issues = ["The first issue here.", "The second issue here.", "", "The third issue here.", "The fourth issue here."]
         data = self.clean(model_result(concepts=concepts, issues=issues))
-        self.assertEqual(data["concepts"], ["a", "b", "d"])
-        self.assertEqual(data["issues"], ["one", "two", "three"])
-        long_issue = self.clean(model_result(issues=["y" * 300]))["issues"][0]
-        self.assertEqual(len(long_issue), 200)
+        self.assertEqual(data["concepts"], ["period", "mass", "length"])
+        self.assertEqual(data["issues"], ["The first issue here.", "The second issue here.", "The third issue here."])
+        long_issue = self.clean(model_result(issues=["The set-up steps never say how long the string is. " * 6]))["issues"][0]
+        self.assertEqual(len(long_issue), 200)  # cut short, not dropped
 
     def test_validator(self):
         validate = choice.validator(self.question)
@@ -456,8 +459,9 @@ class TextMetadataTests(MetadataSaveBase):
         self.assertEqual(self.create_call.call_count, 3)
 
     def test_moderation_and_injection(self):
-        # moderated texts: per point (partial_if, not_enough, hint) x 3, then (statement, feedback) per misconception
-        self.flagged = (0, 2, 9)  # point 1's partial_if and hint; the misconception's statement
+        # Flagged by text: point 1's partial_if and hint, and the misconception's statement.
+        points = text_result()["points"]
+        self.flagged = (points[0]["partial_if"], points[0]["hint"], text_result()["misconceptions"][0]["statement"])
         response = self.save(answer(model_result()), answer(text_result()))
         data = self.stored(response.data["id"], order=TEXT_INDEX)["data"]
         self.assertEqual(data["points"][0]["partial_if"], "")  # a grader note: emptied

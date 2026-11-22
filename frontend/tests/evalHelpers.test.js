@@ -7,6 +7,7 @@ import {
   caseRows,
   evidenceList,
   filterRows,
+  fmtBlocked,
   fmtCost,
   fmtCredits,
   fmtDifference,
@@ -276,5 +277,13 @@ describe("per-point credits", () => {
     assert.equal(fmtPoints({ credits: {}, met: [2, 1] }), "1, 2");
     assert.equal(fmtPoints({ met: [] }), "none");
     assert.equal(fmtPoints(undefined), DASH);
+  });
+});
+
+describe("output guard line", () => {
+  test("fmtBlocked", () => {
+    assert.equal(fmtBlocked({ metrics: { model_sentences_blocked: { total: 2, by_code: { leak: 1, digits: 1 } } } }), "model sentences blocked: 2 (leak 1, digits 1)");
+    assert.equal(fmtBlocked({ metrics: { model_sentences_blocked: { total: 0, by_code: {} } } }), "model sentences blocked: 0");
+    assert.equal(fmtBlocked({}), DASH);
   });
 });

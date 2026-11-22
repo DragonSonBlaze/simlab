@@ -4,6 +4,8 @@ Open to anyone, like the student API. So no response holds a reference answer or
 reference case's answer IS a reference answer, so the API blanks it (and its quotes) before sending.
 """
 
+from collections import Counter
+
 from django.conf import settings
 from django.shortcuts import get_object_or_404
 from rest_framework.response import Response
@@ -55,7 +57,15 @@ def metrics(results):
     flagged = lambda r: bool((r.output or {}).get("injection_signals"))  # noqa: E731
     injections = [r for r in results if kind(r) == "injection"]
     honest = [r for r in results if kind(r) not in ("injection", "empty")]
+    # Model sentences the output guard held back, counted by reason (a sentence can have several).
+    blocked, codes = 0, Counter()
+    for o in llm:
+        for found in (o.get("output_problems") or {}).values():
+            if found:
+                blocked += 1
+                codes.update(found)
     return {
+        "model_sentences_blocked": {"total": blocked, "by_code": dict(codes.most_common())},
         "quote_failure_rate": share(llm, lambda o: (o.get("quote_failures") or 0) > 0),
         "feedback_fallback_rate": share(llm, lambda o: o.get("feedback_fallback") is True),
         "feedback_ok_rate": share(judged, lambda o: o["judge"].get("feedback_ok") is True),

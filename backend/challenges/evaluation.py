@@ -224,6 +224,7 @@ def output_dict(grade, latency_ms, verdict):
         "review_reasons": grade.review_reasons,
         "injection_signals": grade.injection_signals,
         "moderation": grade.moderation,
+        "output_problems": grade.output_problems,  # why the output guard held a model sentence back
     }
 
 

@@ -47,6 +47,7 @@ export function textMetadataRows(q) {
     notEnough: p.not_enough || "",
     hint: p.hint || "",
     hintShown: p.hint_usable === true,
+    hintProblems: p.hint_problems ?? [],
   }));
   const misconceptions = (data.misconceptions ?? []).map((m) => ({
     id: m.id,
@@ -54,6 +55,42 @@ export function textMetadataRows(q) {
     point: m.breaks_point,
     feedback: m.feedback || "",
     feedbackShown: m.feedback_usable === true,
+    feedbackProblems: m.feedback_problems ?? [],
   }));
   return { points, misconceptions };
+}
+
+// Why the output guard held an AI text back, in words (codes from backend guardrails/output.py).
+export const PROBLEM_LABELS = {
+  empty: "it's empty",
+  too_long: "it's too long",
+  too_short: "it's too short",
+  too_many_sentences: "it has too many sentences",
+  markup: "it contains code or markup",
+  gibberish: "it looks garbled",
+  profanity: "it contains a swear word",
+  person_judgement: "it praises or blames the student",
+  ai_self_reference: "it talks about itself or its instructions",
+  backstage: "it mentions something students never see",
+  hidden_number: "it contains a hidden value",
+  digits: "it contains a number",
+  math: "it contains maths symbols",
+  option_reference: "it refers to an option by number",
+  verdict_contradiction: "it says right where it should say wrong (or the reverse)",
+  leak: "it copies the answer",
+  off_context_term: "it names a tool this simulation doesn't have",
+  moderation_flagged: "the moderation check flagged it",
+  moderation_unavailable: "the moderation check couldn't run",
+  injection_in_question: "the question's text looks like instructions to the AI",
+};
+
+// "contains a number; copies the answer", or "" when there's no reason to give.
+export const problemText = (problems = []) =>
+  [...new Set(problems)].map((code) => PROBLEM_LABELS[code] ?? code).join("; ");
+
+// Why a choice option's AI suggestion doesn't reach students, or "" (no suggestion, or it does).
+export function heldBackReason(q, optionIndex) {
+  const option = q.metadata?.data?.options?.[optionIndex];
+  if (q.metadata?.status !== "ok" || !option || option.usable) return "";
+  return problemText(option.problems);
 }

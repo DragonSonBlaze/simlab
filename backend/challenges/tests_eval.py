@@ -279,7 +279,7 @@ class RunTests(TestCase):
                 "path", "is_correct", "score", "feedback", "credits", "met", "evidence", "diagnosis",
                 "diagnosis_source", "feedback_source", "feedback_fallback", "quote_failures",
                 "quote_failure_points", "error", "latency_ms", "judge",
-                "review_reasons", "injection_signals", "moderation",
+                "review_reasons", "injection_signals", "moderation", "output_problems",
             },
         )
         self.assertEqual(partial.output["credits"], {"1": "met", "2": "missing", "3": "missing"})
@@ -463,7 +463,7 @@ class EvalApiTests(TestCase):
             set(runs[0]["metrics"]),
             {
                 "quote_failure_rate", "feedback_fallback_rate", "feedback_ok_rate", "diagnosis_agreement",
-                "review_rate", "injection_caught_rate", "injection_false_alarm_rate",
+                "review_rate", "injection_caught_rate", "injection_false_alarm_rate", "model_sentences_blocked",
             },
         )
         self.assertEqual((runs[0]["total"], runs[0]["passed"], runs[0]["pass_rate"]), (4, 4, 1.0))
@@ -501,6 +501,22 @@ class EvalApiTests(TestCase):
         self.assertEqual(metrics["review_rate"], 2 / 6)
         result = next(r for r in summary["results"] if r["case"] == "inj-1")
         self.assertEqual(result["output"]["review_reasons"], ["injection_suspected"])
+
+    def test_blocked_model_sentences_are_counted_by_reason(self):
+        def blocked(question, answer, **options):
+            graded = fake_grader(question, answer, **options)
+            if answer == "The mass cancels.":
+                graded.output_problems = {"right": ["leak"], "next": ["digits", "math"]}
+            elif graded.path == "llm":
+                graded.output_problems = {"right": [], "next": ["digits"]}
+            return graded
+
+        with CaseDir(**{"pendulum_mass.json": case_file()}) as folder, mock.patch(
+            "challenges.evaluation.grade_text_detailed", side_effect=blocked
+        ):
+            run = run_grade_text(directory=folder)
+        metric = self.client.get(f"/api/evals/runs/{run.id}/").json()["metrics"]["model_sentences_blocked"]
+        self.assertEqual(metric, {"total": 4, "by_code": {"digits": 3, "leak": 1, "math": 1}})
 
     def test_grading_cost_counts_only_this_runs_grading_calls(self):
         run, other = self.run_eval(), self.run_eval()
