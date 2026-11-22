@@ -130,7 +130,7 @@ def clean(result, question, simulation=None, verdicts=None, signals=()):
     try:
         answer = read(result["model_answer"], set(names))
     except Unreadable:
-        raise MetadataFailed("model_answer_unreadable")
+        raise MetadataFailed("model_answer_unreadable", detail=str(result.get("model_answer")))
     try:
         key = read(key_of(question), set(names)) if key_of(question) else None
     except Unreadable:

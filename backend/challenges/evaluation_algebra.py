@@ -164,7 +164,11 @@ def blind_call(case, stage, run):
     try:
         data = one_call(algebra_metadata, stage, question, None, None, eval_run=run)
     except (LLMError, MetadataFailed) as error:
-        return {"error": getattr(error, "code", None) or str(error), "latency_ms": round((time.monotonic() - started) * 1000)}
+        return {
+            "error": getattr(error, "code", None) or str(error),
+            "error_detail": getattr(error, "detail", ""),
+            "latency_ms": round((time.monotonic() - started) * 1000),
+        }
     return {
         "error": "",
         "latency_ms": round((time.monotonic() - started) * 1000),

@@ -9,9 +9,10 @@ from django.utils import timezone
 class MetadataFailed(Exception):
     """The model answered, but code can't use the answer (e.g. its algebra doesn't read). Stored as failed."""
 
-    def __init__(self, code):
+    def __init__(self, code, detail=""):
         super().__init__(code)
         self.code = code
+        self.detail = detail  # e.g. the LaTeX that didn't read, for the eval; not stored on Save
 
 # The question fields that decide the metadata. Option feedback, the title or the statement aren't
 # here, so editing them reuses the stored metadata instead of paying for a new call.

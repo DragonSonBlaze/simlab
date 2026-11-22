@@ -28,9 +28,10 @@ def steps_hold(steps, unknown, answer, names):
 
     steps: LaTeX lines, each one relation. unknown: the SymPy name of the quantity found (not declared).
     answer: the model's final expression, already read. names: the declared symbols' SymPy names.
-    A line may introduce an intermediate (K_{max}); it must stand alone on one side of some earlier line,
-    which then defines it. Every other line is checked at the sample points after substituting the final
-    line and the definitions.
+    A line may introduce an intermediate (K_{max}); when it stands alone on one side of an earlier line,
+    that line defines it. An intermediate nothing defines (the mass in "m a = m g \\sin\\theta") must
+    cancel: it gets random values too, so a line holds only if it holds whatever its value. Every other
+    line is checked at the sample points after substituting the final line and the definitions.
     """
     if not unknown or unknown in names or not isinstance(steps, list) or not 1 <= len(steps) <= MAX_LINES:
         return False
@@ -52,17 +53,16 @@ def steps_hold(steps, unknown, answer, names):
                 definitions[alone] = other
                 defining.add(index)
                 break
-    if not intermediates <= set(definitions):
-        return False
+    free = declared | (intermediates - set(definitions))  # undefined intermediates must cancel
 
     for index, (left, right) in enumerate(relations[:-1]):
         if index in defining:
             continue  # true by definition
-        left, right = resolve(left, definitions, declared), resolve(right, definitions, declared)
-        if left is None or right is None or not same_values(left, right, declared):
+        left, right = resolve(left, definitions, free), resolve(right, definitions, free)
+        if left is None or right is None or not same_values(left, right, free):
             return False
-    # A definition must lead somewhere real: each one must resolve to the declared symbols.
-    return all(resolve(value, definitions, declared) is not None for value in definitions.values())
+    # A definition must lead somewhere real: each one must resolve.
+    return all(resolve(value, definitions, free) is not None for value in definitions.values())
 
 
 def solves_to(line, unknown, student, names):
