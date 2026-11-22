@@ -123,6 +123,9 @@ export default function AuthorList() {
                   <Button size="small" component={RouterLink} to={`/author/${challenge.id}/edit`}>
                     Edit
                   </Button>
+                  <Button size="small" component={RouterLink} to={`/author/${challenge.id}/results`}>
+                    Results
+                  </Button>
                   <Button size="small" color="error" onClick={() => openDelete(challenge)}>
                     Delete
                   </Button>

@@ -32,3 +32,6 @@ export const listReview = (status = "open") =>
   api.get("/author/review/", { params: { status } }).then((r) => r.data);
 export const setReviewed = (attemptId, reviewed) =>
   api.post(`/author/review/${attemptId}/`, { reviewed }).then((r) => r.data);
+
+// Per-question results for the teacher: option counts, scores, the feedback students got, latest answers.
+export const getChallengeStats = (id) => api.get(`/author/challenges/${id}/stats/`).then((r) => r.data);
