@@ -296,6 +296,70 @@ class G4G5G6Tests(GateBase):
         self.assertEqual([r.where for r in candidate if r.check == "G6"], ["sim_setup.friction"])
 
 
+class G6ValuesTests(GateBase):
+    """Values a student can actually set (G6)."""
+
+    def setup_pendulum(self, **values):
+        def mutate(reply, candidate):
+            for name, value in values.items():
+                candidate["sim_setup"][name] = value
+                if name not in candidate["controls_used"]:
+                    candidate["controls_used"].append(name)
+                if not isinstance(value, str):
+                    candidate["setup_instructions"] += f" Set the {name} to {value}."
+
+        return self.run_gate(PENDULUM, 0, mutate)[1]
+
+    def g6(self, results, name):
+        return [r for r in results if r.check == "G6" and r.where == f"sim_setup.{name}"]
+
+    def test_a_count_of_pendulums_is_a_whole_number(self):
+        for value, rejected in ((1.5, True), (2, False), (2.0, False), (float("nan"), True), (float("inf"), True)):
+            with self.subTest(value):
+                results = self.setup_pendulum(pendulum_count=value)
+                self.assertEqual(bool(self.g6(results, "pendulum_count")), rejected)
+
+    def test_loops_are_whole_numbers(self):
+        for value, rejected in ((2.5, True), (3, False)):
+            with self.subTest(value):
+                results = self.run_gate(FARADAY, 0, lambda reply, c: c["sim_setup"].update(loops=value))[1]
+                self.assertEqual(bool(self.g6(results, "loops")), rejected)
+
+    def test_a_slider_takes_fractions(self):
+        results = self.setup_pendulum(length=0.55)
+        self.assertEqual(self.g6(results, "length"), [])
+        results = self.run_gate(WAVE, 0, lambda reply, c: c["sim_setup"].update(separation=2.5))[1]
+        self.assertEqual(self.g6(results, "separation"), [])
+
+    def test_an_option_may_be_in_the_label_instead_of_the_control_text(self):
+        for value in ("off", "on", "On or off"):
+            with self.subTest(value):
+                results = self.run_gate(WAVE, 0, lambda reply, c: c["sim_setup"].update(sources=value))[1]
+                self.assertEqual(self.g6(results, "sources"), [])
+        results = self.run_gate(WAVE, 0, lambda reply, c: c["sim_setup"].update(sources="half"))[1]
+        self.assertEqual(len(self.g6(results, "sources")), 1)
+
+    def test_a_word_that_only_describes_the_control_is_not_an_option(self):
+        for value in ("slider", "Preset menu", "buttons", "from", "the slider"):
+            with self.subTest(value):
+                results = self.setup_pendulum(gravity=value)
+                found = self.g6(results, "gravity")
+                self.assertEqual([r.level for r in found], ["reject"])
+                self.assertIn("describes the control", found[0].reason)
+
+    def test_none_and_lots_are_options(self):
+        self.assertEqual(self.g6(self.setup_pendulum(friction="None"), "friction"), [])
+        self.assertEqual(self.g6(self.setup_pendulum(friction="Lots"), "friction"), [])
+        self.assertEqual(self.g6(self.setup_pendulum(gravity="Planet X"), "gravity"), [])
+
+    def test_the_generic_words(self):
+        for word in gate.GENERIC_WORDS:
+            self.assertTrue(gate.only_generic_words(word.upper()), word)
+        self.assertFalse(gate.only_generic_words("Lots"))
+        self.assertFalse(gate.only_generic_words("slider Earth"))
+        self.assertFalse(gate.only_generic_words("..."))  # no words at all: not "only generic"
+
+
 class G7Tests(GateBase):
     def test_a_value_the_steps_dont_mention_is_a_reject(self):
         def mutate(reply, candidate):

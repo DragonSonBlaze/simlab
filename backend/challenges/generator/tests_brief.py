@@ -46,6 +46,37 @@ class ControlsTests(TestCase):
         self.assertTrue(self.card(1).control["gravity"]["takes_numbers"])
 
 
+class WholeNumbersTests(TestCase):
+    fixtures = ["examples"]
+
+    def test_whole_number_controls_are_the_ones_set_by_buttons_or_called_whole(self):
+        flags = {
+            (sim.title, name): control["whole_numbers"]
+            for sim in Simulation.objects.all()
+            for name, control in Card(sim).control.items()
+        }
+        self.assertEqual({key[1] for key, flag in flags.items() if flag}, {"pendulum_count", "loops"})
+
+    def test_every_control_carries_the_key(self):
+        for sim in Simulation.objects.all():
+            for control in Card(sim).controls:
+                self.assertIsInstance(control["whole_numbers"], bool)
+
+    def test_a_slider_with_arrow_buttons_is_not_whole_numbers(self):
+        card = Card(Simulation.objects.get(pk=1))
+        self.assertFalse(card.control["length"]["whole_numbers"])
+        self.assertFalse(card.control["gravity"]["whole_numbers"])  # a menu and a slider
+
+    def test_a_text_control_gets_no_flag(self):
+        for pk, name in ((4, "wave_type"), (4, "sources"), (3, "target")):
+            self.assertFalse(Card(Simulation.objects.get(pk=pk)).control[name]["whole_numbers"])
+
+    def test_the_brief_carries_the_flag_to_the_model(self):
+        sim = Simulation.objects.get(pk=2)
+        payload = build_brief(sim, slots=default_slots(3), seed=1).payload
+        self.assertTrue({c["name"]: c["whole_numbers"] for c in payload["simulation"]["controls"]}["loops"])
+
+
 class ObservablesTests(TestCase):
     fixtures = ["examples"]
 

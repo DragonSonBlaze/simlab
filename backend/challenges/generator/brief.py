@@ -99,6 +99,14 @@ def takes_numbers(param):
     return bool(param.get("unit")) or has_range or is_number(param.get("default"))
 
 
+def takes_whole_numbers(param):
+    """Does the control only step through whole numbers? The card says so ("whole numbers"), or it is set by
+    buttons and has no slider ("buttons below the pendulum"): a student can't set 1.5 on either. A slider with
+    arrow buttons is a slider. A control that takes no numbers at all is not one."""
+    text = param.get("control", "").lower()
+    return takes_numbers(param) and ("whole number" in text or ("button" in text and "slider" not in text))
+
+
 def build_controls(simulation, problems=None):
     problems = [] if problems is None else problems
     controls = []
@@ -111,6 +119,7 @@ def build_controls(simulation, problems=None):
                 "unit": param["unit"],
                 "range": [low, high] if finite(low) and finite(high) and low <= high else None,
                 "takes_numbers": takes_numbers(param),
+                "whole_numbers": takes_whole_numbers(param),
                 "control": param["control"],
             }
         )

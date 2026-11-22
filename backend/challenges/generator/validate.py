@@ -51,7 +51,7 @@ FIELDS = {
     # the sim
     C + "controls_used.*": checked("at least one; a control on the card; every control set in sim_setup is listed", "G1", "G4"),
     C + "observes.*": checked("at least one; a readout or tool on the card; a number when one is needed", "G1", "G8", "G9"),
-    C + "sim_setup.*": checked("a control on the card, in range, or one of its options; a number or text of level (a)'s shape; not a value the card keeps hidden (sent to students), a possibly hidden one warns", "G2", "G4", "G5", "G6", "G11"),
+    C + "sim_setup.*": checked("a control on the card, in range (a whole number where the control steps through them), or one of its options (as the control text or its label spells them, not a word that only describes the control); a number or text of level (a)'s shape; not a value the card keeps hidden (sent to students), a possibly hidden one warns", "G2", "G4", "G5", "G6", "G11"),
     C + "setup_instructions": checked("states every sim_setup value (a value the steps leave out is a reject); student text policy (a word from another sim is a reject), no hidden value, no key", "G2", "G7", "G10", "G11"),
     C + "measured_with": checked("a readout or tool on the card", "G1", "G2", "G8"),
     C + "kind": checked("one of predict, experiment, measure, explain", "G1", "G2"),

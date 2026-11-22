@@ -17,6 +17,7 @@ Level (a) is used as a library, read-only: ChallengeWriteSerializer (G2), check_
 check_leaked_answers (G11), read / symbol_name (G3), steps_hold (G16), check_outputs / context_for (G10, G11).
 """
 
+import math
 import re
 from dataclasses import dataclass, field
 from decimal import Decimal
@@ -451,17 +452,44 @@ def g5_ranges(candidate, ctx):
     return found
 
 
+# Words that describe a control rather than name one of its options: a value made only of these ("slider") is
+# in the control's description but isn't something a student can choose.
+GENERIC_WORDS = {
+    "slider", "sliders", "menu", "preset", "presets", "button", "buttons", "arrow", "arrows", "checkbox", "checkboxes",
+    "drag", "option", "options", "number", "numbers", "control", "controls", "with", "and", "or", "from", "to", "the", "a",
+    "each", "below",
+}
+
+
+def only_generic_words(value):
+    words = re.findall(r"[a-z0-9]+", fold(value))
+    return bool(words) and all(word in GENERIC_WORDS for word in words)
+
+
+def is_whole(value):
+    """1.0 is whole; NaN and infinity are not."""
+    return isinstance(value, int) or (math.isfinite(value) and value == int(value))
+
+
 def g6_options(candidate, ctx):
+    """A value a student can actually set: no number on a control that takes none, a whole number on a control
+    that steps through them, and a text that is one of the control's options (as the card's control text or its
+    label spells them: Wave Interference's "Sources on or off"), not just a word describing the control."""
     found = []
     for key, value in setup_of(candidate).items():
         control = ctx.card.control.get(key)
         if control is None:
             continue
         where = f"sim_setup.{key}"
+        label = control["label"]
         if is_number(value) and not control["takes_numbers"]:
-            found.append(reject("G6", f"{control['label']} takes no numbers, so {value} can't be set", where))
-        elif isinstance(value, str) and not appears(value, control["control"]):
-            found.append(reject("G6", f"{value!r} isn't one of the options of {control['label']} ({control['control']})", where))
+            found.append(reject("G6", f"{label} takes no numbers, so {value} can't be set", where))
+        elif is_number(value) and control.get("whole_numbers") and not is_whole(value):
+            found.append(reject("G6", f"{label} steps through whole numbers, so {value} can't be set", where))
+        elif isinstance(value, str) and only_generic_words(value):
+            found.append(reject("G6", f"{value!r} describes the control, it isn't one of the options of {label} ({control['control']})", where))
+        elif isinstance(value, str) and not (appears(value, control["control"]) or appears(value, control["label"])):
+            found.append(reject("G6", f"{value!r} isn't one of the options of {label} ({control['control']})", where))
     return found
 
 
