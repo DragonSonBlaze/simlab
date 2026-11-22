@@ -21,6 +21,34 @@ from .mistakes import classify
 from .parse import Unreadable, positive, read, symbol_name
 
 
+# How a symbol is shown to a student: Greek as Unicode, subscript digits as ₁, never a SymPy name
+# like "ell" or LaTeX like "\\theta" (gap G5).
+GREEK = {
+    "alpha": "α", "beta": "β", "gamma": "γ", "delta": "δ", "epsilon": "ε", "varepsilon": "ε", "zeta": "ζ",
+    "eta": "η", "theta": "θ", "vartheta": "θ", "iota": "ι", "kappa": "κ", "lambda": "λ", "mu": "μ", "nu": "ν",
+    "xi": "ξ", "pi": "π", "rho": "ρ", "sigma": "σ", "tau": "τ", "upsilon": "υ", "phi": "φ", "varphi": "φ",
+    "chi": "χ", "psi": "ψ", "omega": "ω", "ell": "ℓ", "Gamma": "Γ", "Delta": "Δ", "Theta": "Θ",
+    "Lambda": "Λ", "Sigma": "Σ", "Phi": "Φ", "Psi": "Ψ", "Omega": "Ω",
+}
+SUBSCRIPT_DIGITS = str.maketrans("0123456789", "₀₁₂₃₄₅₆₇₈₉")
+
+
+def shown(symbol):
+    """A SymPy name ("theta", "m_{1}") or a declared LaTeX symbol ("\\theta") as a student writes it."""
+    name = symbol_name(symbol) if symbol.startswith("\\") else symbol
+    name = name or symbol
+    base, _, sub = name.partition("_")
+    base = GREEK.get(base.lstrip("\\"), base.lstrip("\\"))
+    sub = sub.strip("{}")
+    if not sub:
+        return base
+    return base + (sub.translate(SUBSCRIPT_DIGITS) if sub.isdigit() else f"_{sub}")
+
+
+def shown_list(symbols):
+    return ", ".join(shown(s) for s in symbols) or "none"
+
+
 @dataclass
 class AlgebraGrade:
     path: str  # no_key | unreadable | correct | mistake | unexplained
@@ -73,7 +101,7 @@ def grade_algebra_detailed(question, response):
     code, detail = classify(student, key, symbols)
     if code:
         return AlgebraGrade(
-            path="mistake", score=0.0, feedback=mistake_message(code, detail, question), mistake=code, detail=detail
+            path="mistake", score=0.0, feedback=mistake_message(code, detail), mistake=code, detail=detail
         )
     return AlgebraGrade(path="unexplained", score=0.0, feedback=messages.ALGEBRA_WRONG)
 
@@ -81,23 +109,20 @@ def grade_algebra_detailed(question, response):
 def unreadable_message(error, question):
     if error.code == "unknown_symbols":
         return messages.ALGEBRA_UNKNOWN_SYMBOLS.format(
-            unknown=", ".join(error.detail["unknown"]), allowed=", ".join(question.symbols) or "none"
+            unknown=shown_list(error.detail["unknown"]), allowed=shown_list(question.symbols or [])
         )
     if error.code == "typed_math":
         # "\pi, \sqrt{…}": how each word is written in LaTeX.
         words = ", ".join("\\sqrt{…}" if w == "sqrt" else "\\" + w for w in error.detail["words"])
         return messages.ALGEBRA_UNREADABLE["typed_math"].format(words=words)
     if error.code == "equation_lhs":
-        return messages.ALGEBRA_UNREADABLE["equation_lhs"].format(allowed=", ".join(question.symbols) or "none")
+        return messages.ALGEBRA_UNREADABLE["equation_lhs"].format(allowed=shown_list(question.symbols or []))
     return messages.ALGEBRA_UNREADABLE[error.code]
 
 
-def mistake_message(code, detail, question):
+def mistake_message(code, detail):
     message = messages.ALGEBRA_MISTAKES[code]
     if isinstance(message, dict):  # one module, several kinds (e.g. a root missing or extra)
         message = message[detail["which"]]
-    # A symbol is named the way the author declared it (e.g. "\theta"), not by its SymPy name.
-    latex_by_name = {symbol_name(latex): latex for latex in question.symbols or []}
     names = detail.get("symbols") or ([detail["symbol"]] if "symbol" in detail else [])
-    shown = [latex_by_name.get(name, name) for name in names]
-    return message.format(*shown)
+    return message.format(*[shown(name) for name in names])

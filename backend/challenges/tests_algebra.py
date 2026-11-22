@@ -55,7 +55,7 @@ class ReadTests(SimpleTestCase):
         self.assertTrue(graded(r"V = \frac{hf-\phi}{e}", **q).is_correct)
         given = graded(r"f = \frac{hf-\phi}{e}", **q)  # f is one of the given symbols: not the unknown
         self.assertEqual((given.path, given.score, given.detail), ("unreadable", None, {"code": "equation_lhs"}))
-        self.assertEqual(given.feedback, messages.ALGEBRA_UNREADABLE["equation_lhs"].format(allowed=r"h, f, \phi, e"))
+        self.assertEqual(given.feedback, messages.ALGEBRA_UNREADABLE["equation_lhs"].format(allowed="h, f, φ, e"))
         self.assertEqual(graded(r"T = \frac{4\pi^2 L}{T^2}").path, "unreadable")  # the g question: T is given
         self.assertTrue(graded(r"g = \frac{4\pi^2 L}{T^2}").is_correct)
 
@@ -139,7 +139,7 @@ class MistakeTests(SimpleTestCase):
 
     def test_feedback_names_symbols_as_declared_and_never_shows_the_key(self):
         q = {"answer": r"m g \sin\theta", "symbols": ("m", "g", r"\theta")}
-        self.assertEqual(graded(r"m \theta \sin(g)", **q).feedback, messages.ALGEBRA_MISTAKES["swapped"].format("g", r"\theta"))
+        self.assertEqual(graded(r"m \theta \sin(g)", **q).feedback, messages.ALGEBRA_MISTAKES["swapped"].format("g", "θ"))
         for answer in [r"-\frac{4\pi^2 L}{T^2}", r"\frac{L}{T^2}", r"\frac{4\pi^2 L^2}{T^2}", r"\sin(L)"]:
             feedback = graded(answer).feedback
             self.assertNotIn("4", feedback)
@@ -191,6 +191,16 @@ class NotGradedTests(SimpleTestCase):
                 result = graded(answer)
                 self.assertEqual((result.path, result.score, result.mistake), ("unreadable", None, ""))
                 self.assertEqual(result.feedback, messages.ALGEBRA_UNREADABLE["not_finite"])
+
+    def test_symbols_are_shown_as_a_student_writes_them(self):
+        unknown = graded(r"\frac{4\pi^2 \ell}{T^2}")
+        self.assertEqual(unknown.feedback, messages.ALGEBRA_UNKNOWN_SYMBOLS.format(unknown="ℓ", allowed="L, T"))
+        photo = graded(r"\frac{hf-\lambda}{e}", answer=r"\frac{hf-\phi}{e}", symbols=("h", "f", r"\phi", "e"))
+        self.assertIn("λ", photo.feedback)
+        self.assertIn("h, f, φ, e", photo.feedback)
+        self.assertNotIn("\\", photo.feedback)
+        two = graded(r"m_2 g", answer=r"m_1 g", symbols=("m_1", "g"))
+        self.assertEqual(two.feedback, messages.ALGEBRA_UNKNOWN_SYMBOLS.format(unknown="m₂", allowed="m₁, g"))
 
     def test_a_broken_key_is_no_key(self):
         for fields in [{"answer": None}, {"answer": r"\frac{L}{"}, {"symbols": ("Lg",)}, {"answer": r"L q"}]:
