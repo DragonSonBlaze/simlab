@@ -127,7 +127,10 @@ LLM_STAGES["metadata_text"] = {
 # in the environment turns it off. Always off under `manage.py test`, so no test can reach OpenAI by accident.
 RUNNING_TESTS = sys.argv[1:2] == ["test"]
 LLM_METADATA_ON_SAVE = os.environ.get("LLM_METADATA_ON_SAVE", "1") == "1" and not RUNNING_TESTS
-LLM_PRICES_PER_1M = {  # USD per million tokens, from OpenAI's pricing page: {"gpt-5.4-mini": {"input": …, "output": …}}
+# USD per million tokens. OpenAI pricing page, standard tier, checked 2026-11-22 (developers.openai.com/api/docs/pricing)
+LLM_PRICES_PER_1M = {
+    "gpt-5.4-mini": {"input": 0.75, "output": 4.50},  # standard tier
+    "gpt-4.1-mini": {"input": 0.40, "output": 1.60},  # standard tier; used in the model comparison
     "omni-moderation-latest": {"input": 0, "output": 0},  # the moderation check is free
 }
 # The moderation check (llm.moderate, used by guardrails/): one request per graded answer or per metadata call.

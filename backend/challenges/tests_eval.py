@@ -542,12 +542,16 @@ class EvalApiTests(TestCase):
         run = self.run_eval()
         call_row(eval_run=run, tokens=(1000, 200))
         call_row(eval_run=run, tokens=(3000, 400))
-        self.assertIsNone(self.client.get(f"/api/evals/runs/{run.id}/").json()["grading_cost"]["estimated_cost_usd"])
+        with override_settings(LLM_PRICES_PER_1M={}):  # a model without a price: no estimate, not a wrong one
+            self.assertIsNone(self.client.get(f"/api/evals/runs/{run.id}/").json()["grading_cost"]["estimated_cost_usd"])
         with override_settings(LLM_PRICES_PER_1M={"gpt-5.4-mini": {"input": 0.5, "output": 2.0}}):
             summary = self.client.get(f"/api/evals/runs/{run.id}/").json()
         # (4000 x 0.5 + 600 x 2.0) / 1,000,000
         self.assertAlmostEqual(summary["grading_cost"]["estimated_cost_usd"], 0.0032)
         self.assertEqual(summary["judge_cost"]["estimated_cost_usd"], 0)  # no rows
+        # The real prices: the model every run uses has one.
+        priced = self.client.get(f"/api/evals/runs/{run.id}/").json()["grading_cost"]["estimated_cost_usd"]
+        self.assertAlmostEqual(priced, (4000 * 0.75 + 600 * 4.50) / 1_000_000)
 
     def test_llm_usage_is_real_use_only_by_stage(self):
         run = self.run_eval()

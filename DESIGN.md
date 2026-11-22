@@ -263,6 +263,7 @@ The README asks to compare eval runs, for example two prompts or two models on t
 - **A runs table:** pass rate, agreement with the hand labels, feedback quality, latency, tokens and estimated cost per run, with the run's notes. At most two runs can be ticked.
 - **A comparison:** two runs side by side, with the differences coloured by whether they got better. It warns when the runs used different case sets, because their numbers then aren't comparable. Below it, a case table filtered to "failures only" or "only where the runs differ", where each case opens the student answer, the expected rubric lines and each run's verdict, evidence and feedback. Reference answers are never shown there.
 - **A live box:** the cost and speed of real student grading, taken from `LLMCall`.
+- **Cost is an upper bound:** it uses OpenAI's standard-tier prices (`LLM_PRICES_PER_1M`, checked 2026-11-22), and cached input tokens, which cost less, aren't recorded.
 - **Display logic lives in one plain module** (`evaluation/evalHelpers.js`), tested on its own, so the components only lay things out. With no runs yet, the page explains how to start one. Each run also shows its diagnosis agreement, how many injection cases it caught, its false alarms, and how many model sentences the output guard held back, by reason.
 
 ---
