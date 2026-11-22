@@ -1,0 +1,4 @@
+- Answer every question, even one you report a problem with.
+- Quote, don't paraphrase: a quote is copied exactly.
+- Don't guess what the author meant; judge the question as written.
+- In an expression, use only the given symbols and π.

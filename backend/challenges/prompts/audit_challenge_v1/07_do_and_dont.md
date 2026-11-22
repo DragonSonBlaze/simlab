@@ -1,0 +1,4 @@
+- Grade only the listed criteria, every one of them, even after an earlier part fails.
+- Don't reward fluent wording.
+- Don't let the generator's claims raise a grade: check them against the card.
+- A blank fix is fine.

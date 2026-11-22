@@ -1,0 +1,5 @@
+- A fact's source is card when it comes from the simulation's card (quote it exactly), sim when it's something a student sees in the simulation, and general when it's basic physics.
+- one_answer: could a careful student defend a different answer? If so, met is no and other_answers lists it.
+- doable: can a student do every step with only these controls, and see what's needed with these observables? If not, met is no and blocked_step copies the step.
+- clear: is there one task, and is everything needed given: values, conventions, the form of the answer? If not, met is no and quote copies the unclear words.
+- Use unsure when you can't tell.

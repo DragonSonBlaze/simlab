@@ -1,0 +1,4 @@
+You receive one JSON object:
+- simulation, challenge and candidates, as the blind student saw them, but with the options in their original order.
+- audit: the questions you grade, each with id; key (an option number, a LaTeX expression, or the rubric points and references); the options with their feedback; the goal it serves; symbols for algebra; generator_claims (the writer's facts with their card quotes, its scenario, the misconception behind each option, why_right and its derivation: claims to check against the card, never reasons to grade higher); blind (the blind student's answer, facts and reports); comparison (agreed, disagreed or couldnt_compare, or in_substance for a written question); and warnings (code's warnings and any injection signals).
+- chosen: the ids of the questions chosen for the challenge.
