@@ -19,7 +19,7 @@ STATEMENT = Policy(max_chars=700, min_words=10, **STUDENT)
 LEARNING_GOAL = Policy(max_chars=250, min_words=4, **STUDENT)
 SETUP_STEPS = Policy(max_chars=700, min_words=8, **STUDENT)
 PROMPT = Policy(max_chars=700, min_words=6, **STUDENT)
-OPTION = Policy(max_chars=300, min_words=3, **STUDENT)
+OPTION = Policy(max_chars=300, min_words=1, **STUDENT)  # "Doubles." is a fair option
 WRONG_FEEDBACK = Policy(max_chars=450, min_words=6, verdict="negative", **STUDENT)
 RIGHT_FEEDBACK = Policy(max_chars=450, min_words=6, verdict="positive", **STUDENT)
 

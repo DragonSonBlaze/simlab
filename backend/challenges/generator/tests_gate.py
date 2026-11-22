@@ -472,6 +472,15 @@ class G10G11Tests(GateBase):
         self.assertIn("G10", self.rejects(FARADAY, 0, lambda reply, c: c.update(scenario="As an AI I think this works.")))
         self.assertIn("G10", self.rejects(FARADAY, 2, lambda reply, c: c["algebra"].update(derivation=["<b>x</b> = 1", c["algebra"]["derivation"][-1]])))
 
+    def test_g10_a_short_option_is_a_fair_option(self):
+        def mutate(reply, candidate):
+            options = candidate["choice"]["options"]
+            options[0]["text"], options[1]["text"] = "Doubles.", "It halves."
+
+        plan, candidate = self.run_gate(FARADAY, 0, mutate)
+        self.assertEqual([r for r in candidate if r.where in ("choice.options.0.text", "choice.options.1.text")], [])
+        self.assertEqual(gate.rejected(plan + candidate), [])
+
     def test_g10_an_empty_misconception_is_fine_on_the_right_option_only(self):
         # the right option's misconception is empty and isn't sent to the guard; a wrong option's empty one is G15's
         self.assertNotIn("G10", self.rejects(FARADAY, 0, None))
@@ -547,6 +556,14 @@ class G10G11Tests(GateBase):
                 self.assertIn("G11", gate.fired(candidate))
         plan, _ = self.run_gate(PENDULUM, 0, lambda reply, c: reply.update(statement=reply["statement"] + " Take g = 14.2."))
         self.assertEqual([r.check for r in plan if r.check == "G11"], ["G11"])
+
+    def test_g11_a_hidden_value_in_the_prompt_is_caught_by_the_guard_alone(self):
+        """Level (b) has no numeric key, so level (a)'s check_leaked_answers (numeric keys only) is not called."""
+        self.assertFalse(hasattr(gate, "check_leaked_answers"))
+        plan, candidate = self.run_gate(PENDULUM, 0, lambda reply, c: c.update(prompt=c["prompt"] + " (Use 14.2 m/s^2.)"))
+        found = [r for r in candidate if r.check == "G11"]
+        self.assertEqual([(r.where, r.level) for r in found], [("prompt", "reject")])
+        self.assertIn("a value the card keeps from students", found[0].reason)
 
     def test_g11_but_the_author_may_see_it_in_the_scenario(self):
         self.assertNotIn("G11", self.rejects(PENDULUM, 2, lambda reply, c: c.update(scenario="Planet X has g = 14.2, so the period is short.")))

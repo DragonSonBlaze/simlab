@@ -14,7 +14,7 @@ failures are handled where they happen; the try/except at the entry points is th
 off while tests run so that a bug still fails its test.
 
 Level (a) is used as a library, read-only: ChallengeWriteSerializer (G2), check_setup (G7),
-check_leaked_answers (G11), read / symbol_name (G3), steps_hold (G16), check_outputs / context_for (G10, G11).
+read / symbol_name (G3), steps_hold and the equivalence check (G16), check_outputs / card_terms / context_for (G10, G11).
 """
 
 import math
@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 from decimal import Decimal
 
 from ..author_serializers import ChallengeWriteSerializer
-from ..checks import check_leaked_answers, check_setup, fmt, is_number, number_tokens
+from ..checks import check_setup, fmt, is_number, number_tokens
 from ..grading.algebra.compare import equivalent
 from ..grading.algebra.derivation import steps_hold
 from ..grading.algebra.parse import Unreadable, positive, read, read_relation, symbol_name
@@ -639,17 +639,11 @@ def student_text(candidate):
 
 
 def g11_leaks(candidate, ctx, guard=None):
-    """No hidden value in student text; the key not in the prompt or steps (level (a)'s check_leaked_answers,
-    which only knows numeric keys, plus the same check for an algebra key)."""
+    """No hidden value in student text or in sim_setup; the key not in the prompt or steps. The guard finds a hidden
+    value and a written answer in a text; the algebra key is compared here, spacing ignored. (Level (a)'s
+    check_leaked_answers is not used: it only knows numeric keys, and level (b) has none.)"""
     guard = guard_candidate(candidate, ctx) if guard is None else guard
     found = [r for r in guard if r.check == "G11"]
-    question = {**question_payload(candidate, ctx.answer_type), "wrong_answers": []}
-    data = {
-        "statement": ctx.plan.get("statement") if isinstance(ctx.plan.get("statement"), str) else "",
-        "learning_goals": [g for g in goals_of(ctx.plan) if isinstance(g, str)],
-        "questions": [question],
-    }
-    found += [reject("G11", p["message"], p["field"]) for p in check_leaked_answers(data)]
     if ctx.answer_type == "algebra":
         key = compact(candidate["algebra"]["answer"])
         for where in ("prompt", "setup_instructions"):

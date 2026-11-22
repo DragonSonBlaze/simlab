@@ -146,7 +146,8 @@ def question_payload(candidate, answer_type):
     elif answer_type == "text":
         block = _d(candidate.get("text"))
         out["answer"] = [ref for ref in _l(block.get("references")) if isinstance(ref, str)]
-        out["rubric"] = "\n".join(_s(_d(row).get("point")) for row in _l(block.get("points")))
+        # a point is one line: whitespace inside it (a newline too) becomes a single space
+        out["rubric"] = "\n".join(" ".join(_s(_d(row).get("point")).split()) for row in _l(block.get("points")))
     elif answer_type == "algebra":
         block = _d(candidate.get("algebra"))
         out["answer"] = _s(block.get("answer"))

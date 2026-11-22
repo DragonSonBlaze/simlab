@@ -131,6 +131,14 @@ class ReplyIntoTheAuthorsPayloadTests(SimpleTestCase):
         self.assertEqual(out["answer"], question["answer"])
         self.assertEqual((out["choices"], out["choice_feedback"]), ([], []))
 
+    def test_a_point_with_a_newline_in_it_stays_one_rubric_line(self):
+        candidate = example_candidate(self.example, 1)
+        candidate["text"]["points"][0]["point"] = "Says what was seen:\n  the current  stops\r\nat the cutoff"
+        rubric = question_payload(candidate, "text")["rubric"]
+        lines = rubric.split("\n")
+        self.assertEqual(len(lines), len(candidate["text"]["points"]))
+        self.assertEqual(lines[0], "Says what was seen: the current stops at the cutoff")
+
     def test_symbols_and_key_carry_over_for_algebra(self):
         out = question_payload(example_candidate(self.example, 2), "algebra")
         self.assertEqual((out["answer"], out["symbols"]), ("\\frac{hf-\\phi}{e}", ["h", "f", "\\phi", "e"]))
