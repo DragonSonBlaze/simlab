@@ -13,7 +13,7 @@ from sympy import Mul, Pow, Symbol, preorder_traversal
 from sympy.core.function import AppliedUndef
 from sympy.core.relational import Relational
 
-MAX_LENGTH = 300        # characters of LaTeX
+MAX_LENGTH = 500        # characters of LaTeX
 MAX_DIGITS = 8          # in any one number
 MAX_NODES = 150         # parts of the expression tree
 MAX_EXPONENT = 12       # a numeric power, e.g. x^{12}
@@ -24,6 +24,12 @@ TYPED_MATH = re.compile(
     r"(?<![\\A-Za-z])(pi|sqrt|theta|lambda|phi|omega|alpha|beta|gamma|mu|nu|sin|cos|tan|ln|log|exp)(?![A-Za-z])"
 )
 PI = Symbol("pi")  # parse_latex reads \pi as a plain symbol named "pi"
+# A worked solution pasted in (from notes, Overleaf or a chatbot): line breaks, an environment, an
+# alignment &, a display block or several equations. Only the final expression is checked.
+DERIVATION = re.compile(r"\\\\|\\begin\{|&|\\\[")
+# Words and units: \text{m/s}^2 would otherwise be read as the symbols t, e, x...
+WORDS_OR_UNITS = re.compile(r"\\(?:text|mathrm|textrm)\{")
+BOXED = re.compile(r"\\boxed\s*\{")
 
 
 class Unreadable(Exception):
@@ -144,6 +150,19 @@ def as_products(expr):
     return expr.replace(lambda node: isinstance(node, AppliedUndef), multiply)
 
 
+def unboxed(text):
+    """The inside of \\boxed{...} when the box is the whole answer; otherwise the text as it is."""
+    start = BOXED.match(text)
+    if not start or not text.endswith("}"):
+        return text
+    depth = 0
+    for i in range(start.end() - 1, len(text)):
+        depth += {"{": 1, "}": -1}.get(text[i], 0) if text[i - 1] != "\\" else 0
+        if depth == 0:
+            return text[start.end():-1].strip() if i == len(text) - 1 else text  # the box closes at the very end
+    return text
+
+
 def read(latex, allowed):
     """A student's or author's LaTeX -> a SymPy expression over the allowed symbol names.
 
@@ -152,6 +171,12 @@ def read(latex, allowed):
     text = (latex or "").strip()
     if not text:
         raise Unreadable("empty")
+    text = unboxed(text)
+    # Before the length check: a pasted worked solution is long, but "too long" isn't the reason.
+    if DERIVATION.search(text) or text.count("=") > 1:
+        raise Unreadable("derivation")
+    if WORDS_OR_UNITS.search(text):
+        raise Unreadable("words_or_units")
     if len(text) > MAX_LENGTH or LONG_NUMBER.search(text):
         raise Unreadable("too_big")
     typed = list(dict.fromkeys(TYPED_MATH.findall(text)))  # in order, once each

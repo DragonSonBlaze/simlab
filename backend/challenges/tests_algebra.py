@@ -70,7 +70,7 @@ class ReadTests(SimpleTestCase):
             "   ": "empty",
             r"\frac{L}{T": "unreadable",
             r"\input{L}": "unknown_symbols",  # not a file read: just the symbols "input" and L
-            "x" * 301: "too_big",
+            "x" * 501: "too_big",
             "123456789 L": "too_big",
             r"L^{13}": "too_big",
             r"L^{L^{L}}": "too_big",
@@ -176,7 +176,7 @@ class MistakeTests(SimpleTestCase):
         self.assertEqual((result.path, result.mistake, result.feedback), ("unexplained", "", messages.ALGEBRA_WRONG))
 
     def test_the_detectors_run_in_a_fixed_order(self):
-        self.assertEqual([m.CODE for m in DETECTORS], ["sign", "swapped", "inverted", "constant_factor", "root", "power", "trig", "terms"])
+        self.assertEqual([m.CODE for m in DETECTORS], ["missing_symbol", "sign", "swapped", "inverted", "constant_factor", "root", "power", "trig", "terms"])
 
     def test_each_mistake_has_a_class(self):
         from .grading.algebra.mistakes import CLASSES
@@ -257,6 +257,71 @@ class NotGradedTests(SimpleTestCase):
             grade(question(), r"4\pi^2 L/T^2"),
             {"is_correct": True, "score": 1.0, "feedback": messages.ALGEBRA_CORRECT, "review_reasons": []},
         )
+
+
+# A whole worked solution pasted into the pendulum question, like the one in section 6 of the evidence file
+# (ALGEBRA_REFERENCE_ANSWERS.md): display blocks, an aligned environment, \text, sentences and a final \boxed{}.
+WORKED_SOLUTION = r"""The period of a simple pendulum is
+\[ T = 2\pi\sqrt{\frac{L}{g}} \]
+Squaring both sides:
+\[ T^2 = 4\pi^2\,\frac{L}{g} \]
+Solving for $g$:
+\[
+\begin{aligned}
+g &= \frac{4\pi^2 L}{T^2} \\
+  &= \frac{4\pi^2 \times 0.50\ \text{m}}{T^2}
+\end{aligned}
+\]
+With the length measured in the simulation, $L = 0.50\ \text{m}$, so
+\[ \boxed{g = \frac{19.739}{T^2}\ \text{m/s}^2} \]
+where $T$ is the period of one full swing read from the timer, in seconds, averaged over ten swings."""
+
+
+class InputRulesTests(SimpleTestCase):
+    """What a student pastes or types that isn't one final expression gets its own reason (part H)."""
+
+    def test_a_worked_solution_is_a_derivation_not_too_big(self):
+        self.assertGreater(len(WORKED_SOLUTION), 450)
+        result = graded(WORKED_SOLUTION)
+        self.assertEqual((result.path, result.score, result.detail), ("unreadable", None, {"code": "derivation"}))
+        self.assertEqual(result.feedback, messages.ALGEBRA_UNREADABLE["derivation"])
+        for answer in [r"g = L \\ T", r"\begin{aligned} g = L \end{aligned}", r"g &= L", r"g = L = T"]:
+            with self.subTest(answer=answer):
+                self.assertEqual(graded(answer).detail, {"code": "derivation"})
+
+    def test_words_and_units_are_named(self):
+        for answer in [r"g = \frac{4\pi^2L}{T^2}\ \text{m/s}^2", r"\frac{4\pi^2L}{T^2}\,\mathrm{m\,s^{-2}}", r"\textrm{g} = L"]:
+            with self.subTest(answer=answer):
+                result = graded(answer)
+                self.assertEqual((result.path, result.detail), ("unreadable", {"code": "words_or_units"}))
+                self.assertEqual(result.feedback, messages.ALGEBRA_UNREADABLE["words_or_units"])
+
+    def test_a_long_single_expression_is_graded_up_to_500_characters(self):
+        term = r"\left( \frac{2 \cdot \pi}{T} \right)^{2} \cdot \frac{L}{2} + "
+        long = term * 6 + r"\left( \frac{2 \cdot \pi}{T} \right)^{2} \cdot \left( - \frac{4 \cdot L}{2} \right)"
+        self.assertTrue(440 <= len(long) <= 460)
+        self.assertTrue(graded(long).is_correct)
+        too_long = graded("L" * 501)
+        self.assertEqual((too_long.path, too_long.detail), ("unreadable", {"code": "too_big"}))
+        self.assertEqual(too_long.feedback, messages.ALGEBRA_UNREADABLE["too_big"])
+        self.assertEqual(too_long.feedback, "This is longer than the checker accepts. Submit only your final expression.")
+
+    def test_a_boxed_answer_is_unwrapped_when_it_is_the_whole_answer(self):
+        self.assertTrue(graded(r"\boxed{g = \frac{4\pi^2L}{T^2}}").is_correct)
+        self.assertTrue(graded(r" \boxed{ \frac{4\pi^2 L}{T^{2}} } ").is_correct)
+        # Not the whole answer: the box isn't unwrapped, so "boxed" is read as a symbol.
+        self.assertEqual(graded(r"\boxed{L} + \boxed{T}").detail["code"], "unknown_symbols")
+
+    def test_a_number_put_in_for_a_symbol_is_named(self):
+        result = graded(r"g = \frac{19.739}{T^2}")
+        self.assertEqual((result.path, result.mistake, result.score), ("mistake", "missing_symbol", 0.0))
+        self.assertEqual(result.detail, {"symbol": "L", "class": "procedural"})
+        self.assertEqual(result.feedback, "Your answer has no L in it. Keep the symbols as symbols: don't put in numbers.")
+        photo = graded(r"\frac{hf-4.5}{e}", answer=r"\frac{hf-\phi}{e}", symbols=("h", "f", r"\phi", "e"))
+        self.assertEqual((photo.mistake, photo.feedback[:21]), ("missing_symbol", "Your answer has no φ "))
+
+    def test_a_relation_not_solved_is_still_an_equation(self):
+        self.assertEqual(graded(r"gT^2 = 4\pi^2L").detail, {"code": "equation"})
 
 
 class AlgebraApiTests(TestCase):

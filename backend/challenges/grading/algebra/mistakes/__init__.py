@@ -2,15 +2,16 @@
 
 Each module has CODE and detect(student, key, symbols) -> None, or a dict of details for the message
 (e.g. which symbol's power is off). The first match names the mistake; the feedback is the module's
-message in grading/messages.py, which never shows the key. The order matters: a sign error is also a
+message in grading/messages.py, which never shows the key. The order matters. A missing symbol comes
+first: whatever else is off, a number put in for a symbol is the thing to fix. A sign error is also a
 constant factor (-1), so sign comes first. Swapped comes before inverted: when both fit (L/T for T/L),
 "these two are in each other's places" is the more precise hint (gap G4); a pure inversion like
 T^2/(4π^2 L) still reports "inverted", because swapping L and T doesn't produce it.
 """
 
-from . import constant_factor, inverted, power, root, sign, swapped, terms, trig
+from . import constant_factor, inverted, missing_symbol, power, root, sign, swapped, terms, trig
 
-DETECTORS = [sign, swapped, inverted, constant_factor, root, power, trig, terms]
+DETECTORS = [missing_symbol, sign, swapped, inverted, constant_factor, root, power, trig, terms]
 
 # What kind of mistake each one is, for the teacher and the eval (gap G8). Assigned by code, never by an LLM:
 # a slip: the physics is right, the algebra slipped; procedural: a rearranging step went wrong;
@@ -19,6 +20,7 @@ CLASSES = {
     "sign": "slip",
     "constant_factor": "slip",
     "terms": "slip",
+    "missing_symbol": "procedural",
     "inverted": "procedural",
     "root": "procedural",
     "swapped": "procedural",

@@ -16,6 +16,7 @@ import {
 } from "@mui/material";
 import { submitAttempt } from "../api";
 import MathPreview from "./MathPreview";
+import { INPUT_NOTE, WARNINGS, latexWarnings, lengthCount } from "./latexCheck.js";
 
 const kindLabels = {
   predict: "Predict",
@@ -128,7 +129,8 @@ export default function QuestionCard({ number, question, simState, active, canAu
               {question.symbols?.length > 0 && (
                 <MathPreview latex={question.symbols.join(",\\; ")} label="Use only these symbols (\pi is fine too)" />
               )}
-              <MathPreview latex={response} label="Your answer reads as" />
+              <MathPreview latex={response} label="Preview" />
+              <AlgebraNotes latex={response} />
             </Stack>
           )}
 
@@ -149,5 +151,31 @@ export default function QuestionCard({ number, question, simState, active, canAu
         </Stack>
       </CardContent>
     </Card>
+  );
+}
+
+// Under the preview: what the checker takes, a live count near the limit, and the server's reasons as
+// warnings. Only warnings: Submit stays enabled and the server decides.
+function AlgebraNotes({ latex }) {
+  const count = lengthCount(latex);
+  const warnings = latexWarnings(latex);
+  return (
+    <Stack spacing={0.5}>
+      <Stack direction="row" justifyContent="space-between" spacing={2}>
+        <Typography variant="caption" color="text.secondary">
+          {INPUT_NOTE}
+        </Typography>
+        {count && (
+          <Typography variant="caption" color={warnings.includes("too_long") ? "error" : "text.secondary"} sx={{ whiteSpace: "nowrap" }}>
+            {count}
+          </Typography>
+        )}
+      </Stack>
+      {warnings.map((key) => (
+        <Alert key={key} severity="warning" sx={{ py: 0 }}>
+          {WARNINGS[key]}
+        </Alert>
+      ))}
+    </Stack>
   );
 }

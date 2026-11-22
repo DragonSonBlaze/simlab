@@ -38,13 +38,19 @@ ALGEBRA_UNKNOWN_SYMBOLS = "Your answer uses {unknown}, which this question doesn
 ALGEBRA_UNREADABLE = {
     "empty": "Write your answer in LaTeX, then submit.",
     "unreadable": "This couldn't be read as a math expression. Check it in the preview, then submit again.",
-    "too_big": "This expression is too long or too large to check. Write it in a simpler form.",
+    "too_big": "This is longer than the checker accepts. Submit only your final expression.",
     "equation": "Write your answer as one expression, or with a single symbol on the left of the equals sign.",
     "typed_math": "Write these with a backslash: {words}.",
     "not_finite": "This expression can't be evaluated (for example, it divides by zero).",
     "equation_lhs": "Put the quantity you're finding on the left of the equals sign, and use only these on the right: {allowed}.",
+    "derivation": (
+        "Submit only your final expression, on one line. Your working isn't checked here; "
+        "if you boxed your answer, paste only what's inside the box."
+    ),
+    "words_or_units": "Leave out words and units: submit only the expression.",
 }
 ALGEBRA_MISTAKES = {
+    "missing_symbol": "Your answer has no {0} in it. Keep the symbols as symbols: don't put in numbers.",
     "sign": "Close: your expression has the right form but the opposite sign. Check the signs.",
     "inverted": "Your expression is upside down: check what belongs in the numerator and what in the denominator.",
     "constant_factor": "The way your answer depends on the variables is right. Check a constant factor.",

@@ -1,26 +1,29 @@
 import { Box, Typography } from "@mui/material";
-import katex from "katex";
 import "katex/dist/katex.min.css";
+import { renderLatex } from "./latexCheck.js";
 
-// How a LaTeX expression reads, as the student or author types it, so a typo shows before Submit.
-// KaTeX escapes everything it renders and, with trust off, runs no commands like \href, so the
-// HTML is safe to insert. A LaTeX error is shown in red instead of thrown.
+// How a LaTeX expression renders, as the student or author types it, so a typo shows before Submit.
+// On a LaTeX error the plain source is shown with KaTeX's message (it names the position) under it.
+// KaTeX accepts far more than the grader reads, so this is a preview, not the grader's reading.
 export default function MathPreview({ latex, label = "Preview" }) {
   const text = (latex ?? "").trim();
   if (!text) return null;
-  const html = katex.renderToString(text, {
-    throwOnError: false,
-    displayMode: true,
-    trust: false,
-    maxSize: 20,
-    maxExpand: 200,
-  });
+  const { html, error } = renderLatex(text);
   return (
     <Box sx={{ border: 1, borderColor: "divider", borderRadius: 1, px: 1.5, py: 0.5, overflowX: "auto" }}>
       <Typography variant="caption" color="text.secondary">
         {label}
       </Typography>
-      <Box dangerouslySetInnerHTML={{ __html: html }} />
+      {error ? (
+        <>
+          <Typography sx={{ fontFamily: "monospace", whiteSpace: "pre-wrap", wordBreak: "break-word", my: 0.5 }}>{text}</Typography>
+          <Typography variant="body2" color="error" sx={{ mb: 0.5 }}>
+            {error}
+          </Typography>
+        </>
+      ) : (
+        <Box dangerouslySetInnerHTML={{ __html: html }} />
+      )}
     </Box>
   );
 }
