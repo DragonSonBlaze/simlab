@@ -12,6 +12,20 @@ from . import constant_factor, inverted, power, root, sign, swapped, terms, trig
 
 DETECTORS = [sign, swapped, inverted, constant_factor, root, power, trig, terms]
 
+# What kind of mistake each one is, for the teacher and the eval (gap G8). Assigned by code, never by an LLM:
+# a slip: the physics is right, the algebra slipped; procedural: a rearranging step went wrong;
+# conceptual: the answer depends on a variable the wrong way.
+CLASSES = {
+    "sign": "slip",
+    "constant_factor": "slip",
+    "terms": "slip",
+    "inverted": "procedural",
+    "root": "procedural",
+    "swapped": "procedural",
+    "trig": "procedural",
+    "power": "conceptual",
+}
+
 
 def classify(student, key, symbols):
     """(code, details) of the first mistake that explains the answer, or (None, {})."""
@@ -21,5 +35,5 @@ def classify(student, key, symbols):
         except Exception:
             found = None  # a detector that can't decide doesn't decide
         if found is not None:
-            return module.CODE, found
+            return module.CODE, {**found, "class": CLASSES[module.CODE]}
     return None, {}

@@ -19,6 +19,11 @@ from .tests_author import AUTHOR_URL, example_payload
 G_KEY = r"\frac{4\pi^2 L}{T^2}"  # g from a pendulum's length and period
 
 
+def without_class(detail):
+    """A mistake's details without its class (checked on its own in test_each_mistake_has_a_class)."""
+    return {k: v for k, v in detail.items() if k != "class"}
+
+
 def question(answer=G_KEY, symbols=("L", "T")):
     return Question(answer_type="algebra", answer=answer, symbols=list(symbols))
 
@@ -125,16 +130,16 @@ class MistakeTests(SimpleTestCase):
                 result = graded(answer)
                 self.assertEqual((result.path, result.mistake, result.score, result.is_correct), ("mistake", code, 0.0, False))
                 if detail is not None:
-                    self.assertEqual(result.detail, detail)
+                    self.assertEqual(without_class(result.detail), detail)
 
     def test_missing_root(self):
         result = graded(r"\frac{4\pi^2 L^2}{g^2}", answer=r"\frac{2\pi L}{g}", symbols=("L", "g"))
-        self.assertEqual((result.mistake, result.detail), ("root", {"which": "missing"}))
+        self.assertEqual((result.mistake, without_class(result.detail)), ("root", {"which": "missing"}))
 
     def test_trig(self):
         q = {"answer": r"m g \sin\theta", "symbols": ("m", "g", r"\theta")}
-        self.assertEqual(graded(r"mg\cos\theta", **q).detail, {"which": "sin_cos_swapped"})
-        self.assertEqual(graded(r"mg\theta", **q).detail, {"which": "small_angle"})
+        self.assertEqual(without_class(graded(r"mg\cos\theta", **q).detail), {"which": "sin_cos_swapped"})
+        self.assertEqual(without_class(graded(r"mg\theta", **q).detail), {"which": "small_angle"})
         self.assertTrue(graded(r"m g \sin(\theta)", **q).is_correct)
 
     def test_feedback_names_symbols_as_declared_and_never_shows_the_key(self):
@@ -151,6 +156,25 @@ class MistakeTests(SimpleTestCase):
 
     def test_the_detectors_run_in_a_fixed_order(self):
         self.assertEqual([m.CODE for m in DETECTORS], ["sign", "swapped", "inverted", "constant_factor", "root", "power", "trig", "terms"])
+
+    def test_each_mistake_has_a_class(self):
+        from .grading.algebra.mistakes import CLASSES
+
+        self.assertEqual(set(CLASSES), {m.CODE for m in DETECTORS})
+        cases = {
+            r"-\frac{4\pi^2 L}{T^2}": "slip",
+            r"\frac{L}{T^2}": "slip",
+            r"\frac{4\pi^2 L}{T^2} + 1": "slip",
+            r"\frac{T^2}{4\pi^2 L}": "procedural",
+            r"2\pi\sqrt{L}/T": "procedural",
+            r"\frac{4\pi^2 T}{L^2}": "procedural",
+            r"\frac{4\pi^2 L^2}{T^2}": "conceptual",
+        }
+        for answer, kind in cases.items():
+            with self.subTest(answer=answer):
+                self.assertEqual(graded(answer).detail["class"], kind)
+        trig = graded(r"mg\cos\theta", answer=r"m g \sin\theta", symbols=("m", "g", r"\theta"))
+        self.assertEqual(trig.detail, {"which": "sin_cos_swapped", "class": "procedural"})
 
     def test_swapped_before_inverted(self):
         self.assertEqual(graded(r"\frac{T^2}{4\pi^2 L}").mistake, "inverted")  # a pure inversion
