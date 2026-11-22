@@ -14,6 +14,7 @@ the teacher's review; the student still gets the grade.
 
 import hashlib
 import json
+import re
 
 from django.conf import settings
 from django.core.cache import cache
@@ -44,6 +45,8 @@ CODE_TYPE = {"wrong": "misconception", "missing": "missing_idea", "partly": "inc
 MAX_RIGHT = 200         # characters, for the "right" part of the feedback
 MAX_NEXT = 300          # characters, for the "next" part
 MIN_PASTE_WORDS = 4     # a reference or point of at least this many words must not appear in feedback
+MIN_WORDS = 3           # a sentence a student reads must have at least this many real words
+WORD = re.compile(r"[^\W\d_]{2,}")  # two or more letters: "}}" or "…" isn't a word
 CACHE_SECONDS = 24 * 60 * 60
 STAGE = "grade_text"
 
@@ -283,6 +286,8 @@ def usable_text(text, limit, hidden, refs, points):
     """May a student read this LLM-written sentence? Only if every check passes."""
     text = (text or "").strip()
     if not text or len(text) > limit:
+        return False
+    if len(WORD.findall(text)) < MIN_WORDS:  # e.g. the model once returned "}}" as its next step
         return False
     if number_tokens(text) & hidden:  # a hidden value (e.g. Planet X's g) never reaches a student
         return False

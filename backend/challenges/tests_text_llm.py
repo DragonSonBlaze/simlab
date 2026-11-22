@@ -267,6 +267,12 @@ class FeedbackOrderTests(SimpleTestCase):
         short = run(raw(credits, next="Why does mass cancel out?"), refs=["mass cancel out"])
         self.assertEqual(short.feedback_source, "llm")
 
+    def test_junk_or_too_short_sentences_are_never_shown(self):
+        for junk in ["}}", "…", "ok", "  ->  ", "10/10"]:
+            with self.subTest(junk=junk):
+                grade = run(raw(["met", "met", "met"], next=junk))
+                self.assertEqual((grade.feedback_source, grade.feedback), ("fallback", "10/10. " + messages.TEXT_EXACT_MATCH))
+
     def test_all_met_with_an_unusable_next_says_correct(self):
         grade = run(raw(["met", "met", "met"], next=""))
         self.assertEqual((grade.feedback_source, grade.feedback), ("fallback", "10/10. " + messages.TEXT_EXACT_MATCH))
@@ -410,7 +416,7 @@ class GuardrailTests(LlmFakes):
 
     def test_a_flagged_answer_is_marked_for_review(self):
         self.moderation.return_value = [True, False, False]
-        self.complete_json.return_value = self.met_with(next="Keep going.")
+        self.complete_json.return_value = self.met_with(next="Keep comparing the two traces.")
         grade = self.grade()
         self.assertEqual(grade.review_reasons, [INPUT_FLAGGED])
         self.assertEqual(grade.moderation, {"input": True, "output": False})
