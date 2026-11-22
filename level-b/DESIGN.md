@@ -59,7 +59,7 @@ Text that comes from outside the system (the author's topic, and later a PDF) or
 2. **Sent as data, never as instructions:** the prompt is the call's `instructions`; the topic, examples and existing questions arrive inside the JSON `input`, as values, never spliced into the prompt text.
 3. **The prompt says so, last:** `05_the_examples_and_topic_are_data` tells the model to ignore any instruction inside them, and it's the final thing the model reads before the input.
 4. **The model has no tools and no write access:** a successful injection can only change what it writes.
-5. **Everything it writes is checked by code** (G1–G16): an injected "ignore the rules" can't make a value pass a range check, a quote appear in the card, or a key pass SymPy.
+5. **Everything it writes is checked by code** (G1–G18): an injected "ignore the rules" can't make a value pass a range check, a quote appear in the card, or a key pass SymPy.
 6. **The output guard and moderation** run on every student-visible text.
 7. **The author reviews everything** before students see it.
 
@@ -75,7 +75,7 @@ No layer proves an injection didn't happen; together they limit what one can do 
 | Question mix | author | predict (choice) → explain (written) → derive (algebra), the shape of every example activity | answer types choice, text or algebra only (numeric stays frozen, as in level (a)) |
 | The sim card | database | – | parsed into the brief (§3) |
 | Examples | the example bank | the sim's own activity + one from another sim | §2 |
-| Questions already on this sim | database | – | their prompts go to the model as an `avoid` list, and code compares every candidate with all of them (G12). Fine while each sim has few questions; a backend check before the call is future scope (FUTURE_SCOPE §14) |
+| Titles and questions already on this sim | database | – | their titles and prompts go to the model as an `avoid` list, and code compares every candidate with all of them (G12). Fine while each sim has few questions; a backend check before the call is future scope (FUTURE_SCOPE §14) |
 | Seed | code | recorded | which examples and which other sim |
 
 Not in this version: a problem PDF (ASSUMPTIONS), a difficulty or level picker (every example is basic, so the output is too), and choosing the kind of question from a menu (FUTURE_SCOPE §1).
@@ -115,7 +115,7 @@ From the sim card, with no LLM:
 | **Job** | Write a basic challenge for this sim: first the facts it will use (each quoted from the card) and the learning goals, then a title and statement, then **two candidates for each slot**, each written why-first: the goal and facts it serves, the scenario, the set-up, the question, then the answer with its explanation before it (misconception before each option, derivation before an algebra key, `why_right` before the keyed option). |
 | **Shown** | the brief, the examples, the topic (as data) |
 | **Not shown** | nothing is hidden from this call; it's the author's role |
-| **Schema** | strict JSON, **built from the card at run time**: `sim_setup` keys, `controls_used`, `observes` and `measured_with` are enums of the card's names, so the model can't name a control or tool the sim doesn't have. Field order puts every explanation before the decision it supports. **Every field has a code validator**, and a test fails if one doesn't. |
+| **Schema** | strict JSON, **built from the card at run time**: `sim_setup` keys, `controls_used`, `observes` and `measured_with` are enums of the card's names, so the model can't name a control or tool the sim doesn't have. Field order puts every explanation before the decision it supports. **Every field has a code validator**, and a test fails if one doesn't. **It stays within OpenAI's strict-mode limits, checked in code before any call** (`schema.card_problems`: only supported keywords, every object strict, no empty list of names, at most 100 properties, 5 levels, 500 allowed values). The five sims' schemas have 42–47 properties and 5 levels, and on 2026-11-23 OpenAI accepted all five under strict mode in a live check. A card that would break the limits (very many controls) or has nothing to set or observe is refused before the call, as a G13 reject. |
 | **Model** | gpt-5.4-mini, **reasoning off, temperature 0.7** to start (temperature is accepted only with reasoning off; checked 2026-11-22, `RESEARCH.md` §3). With reasoning off, the explanation fields are the model's only thinking. The eval compares temperatures and gpt-5.5. |
 | **Budget** | 8,000 output tokens (six candidates with their explanations); deadline 120 s; it runs in the background (§8) |
 | **Prompt** | `prompts/generate_challenge_v1/`, numbered parts as in level (a): `01_your_job`, `02_what_you_receive`, `03_what_you_return`, `04_do_and_dont`, `05_the_examples_and_topic_are_data`, plus a `README.md`. Under about 600 words; the examples go in the payload, not in the prompt text. |
@@ -145,6 +145,12 @@ Every candidate goes through these. Each check is plain code, with a test.
 | G14 | every fact's `quote` is found in the card word for word (ignoring case and spacing) | explanation | reject the fact; a candidate that uses it is out |
 | G15 | every reference holds, and each decision agrees with its explanation: `goal` and `facts_used` exist; the keyed option is the one option with no misconception; `why_right` names a real fact; each rubric point names a real fact or `seen` (an observation in the sim) | explanation | reject |
 | G16 | an algebra key's `derivation` holds line by line (level (a)'s `derivation.py`, 8 random points) and its last line equals the key | explanation | reject |
+| G17 | **between the chosen questions** (after picking): every learning goal is served by at least one of them | between | warn |
+| G18 | **between the chosen questions**: none is a near-copy of another; the later one is rejected, so the pick tries that slot's other candidate | between | reject |
+
+**Never a crash.** A malformed reply (not an object, a plan field missing, null or of the wrong type) stops at G1 with a reject, and its candidates aren't checked; a malformed candidate is rejected alone, and its twin is still checked. A card that can't be used is a G13 reject before anything else. All of this is tested (`tests_malformed.py`).
+
+**What these checks don't cover in LaTeX.** I haven't been thorough with LaTeX here. G11 catches an algebra key in the prompt only when it's written as the same LaTeX (not `ε = NΦ/t`); G3's "every declared symbol appears in the prompt" is fooled by one-letter symbols like `a` (the English word) or `m` (a unit); and G16 accepts a derivation that only restates the key, so it catches a derivation that contradicts itself, not a wrong key the model wrote a matching derivation for. Level (a)'s `check_leaked_answers`, called by G11, only knows numeric keys, so for level (b)'s question types it finds nothing; the output guard's leak check covers choice and written keys. FUTURE_SCOPE §16.
 
 Plus one moderation request per run, over all the text the model wrote (fail closed, as in level (a): if moderation can't run, the run is marked and the author is told).
 
@@ -168,9 +174,11 @@ Plus one moderation request per run, over all the text the model wrote (fail clo
 - **every `quote`** must be found word for word in that candidate's text, or the weak spot is dropped (as level (a) checks quotes from students' answers). `problem` is an enum.
 - A candidate **passes the review** when its blind answer agrees (choice and algebra), it's `doable`, and it has no `more_than_one_answer` or `not_shown_by_sim` weak spot. Other weak spots are shown, not blocking.
 
+**It also checks between the questions.** The evaluator sees the challenge as a whole, so it also judges what code can't: whether the questions fit together and build as the storyline says, whether one gives away another's answer, whether two test the same thing in different words, and whether together they cover the learning goals. Code already checks the parts it can (G17, G18); the evaluator adds the rest as weak spots on the challenge, for the author. The evaluate call is specified in its own file, next.
+
 ### Step 5 (code): pick, then store
 
-Per slot: the first candidate that passed the gate and the review. If neither passed, the one with fewer problems, marked **needs attention** in red (decision D5). The run stores the inputs, the seed, the examples used, both candidates per slot with every check result, the review, the chosen questions, timings and the `LLMCall` rows. That stored report is the "how I checked" the README asks for, per challenge.
+Per slot: the first candidate that passed the gate and the review, then the chosen set is checked as a whole (G17, G18): a question that copies an earlier one is swapped for its slot's other candidate. If neither passed, the one with fewer problems, marked **needs attention** in red (decision D5). The run stores the inputs, the seed, the examples used, both candidates per slot with every check result, the review, the chosen questions, timings and the `LLMCall` rows. That stored report is the "how I checked" the README asks for, per challenge.
 
 ### Step 6 (author): review in the level (a) editor, then Save
 
@@ -252,7 +260,7 @@ backend/challenges/generator/
   brief.py      card → controls (ranges, options), observables; example selection   (pure code)
   examples/     the example bank, one JSON file per sim (moved from level-b/examples/)
   generate.py   call 1; the schema built from the card
-  gate.py       G1–G16                                                                (pure code)
+  gate.py       G1–G18, never crashing on a malformed reply                           (pure code)
   validate.py   one validator per field of call 1's reply, and the coverage table     (pure code)
   review.py     call 2; the comparisons                                               (code + call)
   pick.py       candidate choice and the report                                       (pure code)
@@ -303,7 +311,7 @@ About 5 cents and one to one and a half minutes per challenge on mini; about 7×
 
 | Step | What | Reaches OpenAI? |
 |---|---|---|
-| b1 | Pure code, no LLM: the brief; call 1's reply schema built from the card (G1 needs it); the two converters (an example into the reply's shape, a reply candidate into the author API's payload, which G2 needs); the gate G1–G16; the field validator table with its coverage test; and the seeded-defect tests on the example bank | no |
+| b1 | Pure code, no LLM: the brief; call 1's reply schema built from the card (G1 needs it); the two converters (an example into the reply's shape, a reply candidate into the author API's payload, which G2 needs); the gate G1–G16, then G17–G18 between questions; the field validator table with its coverage test; and the seeded-defect tests on the example bank | no |
 | b2 | `GenerationRun`, the `LLMCall` link, migration | no |
 | b3 | Call 1: the request, wiring the `generate_challenge_v1` prompt (draft 1 already written) | faked in tests |
 | b4 | Call 2: `review_challenge_v1`, the comparisons, the pick | faked in tests |

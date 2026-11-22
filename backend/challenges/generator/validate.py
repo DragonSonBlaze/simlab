@@ -39,13 +39,13 @@ FIELDS = {
     "facts.*.id": checked("f + number, unique", "G1"),
     "facts.*.quote": checked("found on the card word for word", "G14"),
     "facts.*.fact": checked("author text policy", "G10"),
-    "learning_goals.*": checked("1-4 goals; student text policy, no hidden value", "G13", "G10", "G11"),
+    "learning_goals.*": checked("1-4 goals; student text policy, no hidden value; each served by a chosen question", "G13", "G10", "G11", "G17"),
     "storyline": checked("author text policy", "G10"),
     "title": checked("present; student text policy, no hidden value", "G13", "G10", "G11"),
     "statement": checked("present; student text policy, no hidden value", "G13", "G10", "G11"),
     "slots.*.slot": checked("every requested slot, in order", "G13"),
     # each candidate: the why
-    C + "goal": checked("an existing learning goal", "G15"),
+    C + "goal": checked("an existing learning goal; together the chosen questions serve every goal", "G15", "G17"),
     C + "facts_used.*": checked("an existing fact, whose quote was found", "G15", "G14"),
     C + "scenario": checked("author text policy; 'Not possible:' is out", "G10", "G13"),
     # the sim
@@ -55,7 +55,7 @@ FIELDS = {
     C + "setup_instructions": checked("mentions every value; student text policy, no hidden value, no key", "G2", "G7", "G10", "G11"),
     C + "measured_with": checked("a readout or tool on the card", "G1", "G2", "G8"),
     C + "kind": checked("one of predict, experiment, measure, explain", "G1", "G2"),
-    C + "prompt": checked("level (a)'s format; student text policy, no hidden value, no key; not a near-copy", "G2", "G10", "G11", "G12"),
+    C + "prompt": checked("level (a)'s format; student text policy, no hidden value, no key; not a near-copy, nor of another chosen question", "G2", "G10", "G11", "G12", "G18"),
     # a choice question
     C + "choice.options.*.misconception": checked("author text policy; empty only on the keyed option", "G10", "G15"),
     C + "choice.options.*.text": checked("3-5 different options; student text policy", "G2", "G3", "G10"),

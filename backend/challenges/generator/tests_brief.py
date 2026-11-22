@@ -5,7 +5,7 @@ from django.test import SimpleTestCase, TestCase
 from ..models import Challenge, Question, Simulation
 from . import brief
 from .bank import example_for, hidden_values, load_bank
-from .brief import Card, build_brief, check_inputs, default_slots, existing_prompts, pick_examples
+from .brief import Card, build_brief, check_inputs, default_slots, existing_avoid, existing_prompts, pick_examples
 
 
 class ControlsTests(TestCase):
@@ -184,12 +184,18 @@ class BriefTests(TestCase):
     def test_the_topic_is_trimmed_and_sent_as_data(self):
         self.assertEqual(self.build(topic="  Lenz's law  ").payload["request"]["topic"], "Lenz's law")
 
-    def test_questions_already_on_the_sim_go_in_avoid_by_prompt_only(self):
+    def test_titles_and_questions_already_on_the_sim_go_in_avoid(self):
         challenge = Challenge.objects.create(title="Old", simulation_id=2)
         Question.objects.create(challenge=challenge, order=0, answer_type="text", prompt="Why does the bulb light?")
         sim = Simulation.objects.get(pk=2)
         self.assertEqual(existing_prompts(sim), ["Why does the bulb light?"])
-        self.assertEqual(self.build(avoid=existing_prompts(sim)).payload["avoid"], ["Why does the bulb light?"])
+        self.assertEqual(
+            self.build(avoid=existing_avoid(sim)).payload["avoid"],
+            {"titles": ["Old"], "prompts": ["Why does the bulb light?"]},
+        )
+
+    def test_with_nothing_to_avoid_both_lists_are_empty(self):
+        self.assertEqual(self.build().payload["avoid"], {"titles": [], "prompts": []})
 
     def test_the_same_seed_builds_the_same_brief(self):
         self.assertEqual(self.build().payload, self.build().payload)

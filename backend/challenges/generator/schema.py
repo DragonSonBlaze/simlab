@@ -162,3 +162,80 @@ def leaf_paths(schema, prefix="", collapse=("sim_setup",)):
     if schema.get("type") == "array":
         return leaf_paths(schema["items"], f"{prefix}*.", collapse)
     return [prefix.rstrip(".")]
+
+
+# --- OpenAI's strict structured outputs: what the reply schema must stay within ---------------------------
+# The older, stricter published limits (100 object properties, 5 levels of nesting, 500 enum values); later
+# forum posts say they were raised, so these are the safe side. Checked live on 2026-11-23: OpenAI accepted
+# the reply schema of all five sims under strict mode (DESIGN §3 step 2). Each sim's schema has 42-47
+# properties, 5 levels, 19-24 enum values.
+ALLOWED_KEYWORDS = {"type", "properties", "required", "additionalProperties", "items", "enum", "anyOf"}
+MAX_OBJECT_PROPERTIES = 100
+MAX_NESTING = 5
+MAX_ENUM_VALUES = 500
+MAX_SCHEMA_CHARS = 15_000  # property names and enum values, together
+
+
+def measure(node, depth=0):
+    """(deepest object level, object properties, enum values, characters in names and enum values)."""
+    if "anyOf" in node:
+        parts = [measure(branch, depth) for branch in node["anyOf"]]
+        return max(p[0] for p in parts), sum(p[1] for p in parts), sum(p[2] for p in parts), sum(p[3] for p in parts)
+    deepest, properties, enums, chars = depth, 0, 0, 0
+    if "enum" in node:
+        enums += len(node["enum"])
+        chars += sum(len(str(value)) for value in node["enum"])
+    if node.get("type") == "object":
+        deepest = depth + 1
+        for name, sub in node["properties"].items():
+            d, p, e, c = measure(sub, depth + 1)
+            deepest, properties, enums, chars = max(deepest, d), properties + 1 + p, enums + e, chars + len(name) + c
+    if node.get("type") == "array":
+        d, p, e, c = measure(node["items"], depth)
+        deepest, properties, enums, chars = max(deepest, d), properties + p, enums + e, chars + c
+    return deepest, properties, enums, chars
+
+
+def strict_problems(node, path="the reply"):
+    """What strict mode would refuse in this schema: unsupported keywords, an object that isn't strict, an
+    empty enum, or a schema over the limits above. [] when it's fine."""
+    found = []
+
+    def walk(sub, where):
+        extra = set(sub) - ALLOWED_KEYWORDS
+        if extra:
+            found.append(f"{where} uses {', '.join(sorted(extra))}, which strict mode may refuse")
+        if "enum" in sub and not sub["enum"]:
+            found.append(f"{where} has an empty list of allowed values")
+        for branch in sub.get("anyOf", []):
+            walk(branch, where)
+        if sub.get("type") == "object":
+            if sub.get("additionalProperties") is not False or sub.get("required") != list(sub.get("properties", {})):
+                found.append(f"{where} isn't strict: every property must be required and no others allowed")
+            for name, child in sub.get("properties", {}).items():
+                walk(child, f"{where}.{name}")
+        if sub.get("type") == "array":
+            walk(sub.get("items", {}), f"{where}[]")
+
+    walk(node, path)
+    deepest, properties, enums, chars = measure(node)
+    if deepest > MAX_NESTING:
+        found.append(f"the schema nests {deepest} levels deep, over {MAX_NESTING}")
+    if properties > MAX_OBJECT_PROPERTIES:
+        found.append(f"the schema has {properties} properties, over {MAX_OBJECT_PROPERTIES}")
+    if enums > MAX_ENUM_VALUES:
+        found.append(f"the schema has {enums} allowed values, over {MAX_ENUM_VALUES}")
+    if chars > MAX_SCHEMA_CHARS:
+        found.append(f"the schema's names and values are {chars} characters, over {MAX_SCHEMA_CHARS}")
+    return found
+
+
+def card_problems(card):
+    """Why this sim's card can't be used for generation, before any call: nothing to set, nothing to observe,
+    or a reply schema strict mode would refuse (for example, a card with very many controls). [] when fine."""
+    if not card.controls:
+        return ["the card has no controls, so there is nothing to set up"]
+    if not card.observables:
+        return ["the card has no readouts or tools, so nothing can be observed"]
+    return strict_problems(reply_schema(card))
+

@@ -1,4 +1,4 @@
-"""Step 3 of level (b), in code: the gate G1-G16 (DESIGN §3 step 3, GENERATE_CALL §4).
+"""Step 3 of level (b), in code: the gate G1-G18 (DESIGN §3 step 3, GENERATE_CALL §4).
 
 Every check is its own function, so each can be tested alone. A check returns a list of Results: [] when the
 candidate passes, one Result per problem when it doesn't. A Result carries the G-number, its level ("reject":
@@ -106,7 +106,9 @@ def make_context(simulation, slot, plan, *, bank=None, skip=None, existing=()):
     bank = load_bank() if bank is None else bank
     card = Card(simulation)
     known = example_for(bank, card.title)
-    facts = [f for f in plan.get("facts", []) if isinstance(f, dict) and isinstance(f.get("id"), str)]
+    plan = plan if isinstance(plan, dict) else {}  # a malformed reply is G1's to report, not a crash here
+    raw_facts = plan.get("facts") if isinstance(plan.get("facts"), list) else []
+    facts = [f for f in raw_facts if isinstance(f, dict) and isinstance(f.get("id"), str)]
     references = [
         (f"{example['simulation']['title']}, example question {index + 1}", question["prompt"])
         for example, index, question in bank_questions(bank)
@@ -681,7 +683,7 @@ CHECKS = {
     "G14": (g14_facts, g14_candidate),
     "G15": (g15_references,),
     "G16": (g16_derivation,),
-}
+}  # G17 and G18 (between the chosen questions) are added after check_between, at the end of this file
 
 # Blocking G1 problems make the other checks meaningless (a field is missing or has the wrong type);
 # a bad name or an extra field doesn't: the check for that name reports it too.
@@ -716,11 +718,46 @@ def check_plan(reply, slots, ctx):
 
 
 def check_reply(simulation, reply, slots, *, bank=None, existing=()):
-    """The whole gate on a reply: {"plan": results, "slots": [[results of each candidate] per slot]}."""
+    """The whole gate on a reply: {"plan": results, "slots": [[results of each candidate] per slot]}.
+
+    Never raises on a bad reply or a bad card: a card that can't be used is a G13 reject before anything else,
+    and a reply whose plan can't be read (not an object, a field missing or of the wrong type) stops at G1."""
     bank = load_bank() if bank is None else bank
+    problems = schema.card_problems(Card(simulation))
+    if problems:
+        return {"plan": [reject("G13", f"this sim's card can't be used for generation: {p}") for p in problems], "slots": []}
     plan_context = make_context(simulation, slots[0], reply, bank=bank, existing=existing)
     out = {"plan": check_plan(reply, slots, plan_context), "slots": []}
+    if any(issue.kind in BLOCKING for issue in plan_issues(reply, plan_context)):
+        return out  # the plan can't be read, so neither can the slots
     for slot, entry in zip(slots, reply.get("slots", [])):
         context = make_context(simulation, slot, reply, bank=bank, existing=existing)
         out["slots"].append([check_candidate(candidate, context) for candidate in entry.get("candidates", [])])
     return out
+
+
+# --- G17, G18: between the chosen questions --------------------------------------------------------------------
+
+
+def check_between(reply, chosen):
+    """The chosen questions as a set, one per slot, after picking: what code can check between them.
+
+    G17 (warn): every learning goal is served by at least one chosen question.
+    G18 (reject): no chosen question is a near-copy of another; the later one is rejected, so the pick can try
+    that slot's other candidate. Whether the questions fit together beyond this is the evaluate call's job."""
+    found = []
+    chosen = [c if isinstance(c, dict) else {} for c in (chosen if isinstance(chosen, list) else [])]
+    goals = reply.get("learning_goals") if isinstance(reply, dict) else None
+    served = {c.get("goal") for c in chosen}
+    for number in range(1, len(goals) + 1 if isinstance(goals, list) else 1):
+        if number not in served:
+            found.append(warn("G17", f"no question serves learning goal {number}", "learning_goals"))
+    for j, later in enumerate(chosen):
+        for i in range(j):
+            score = novelty.similarity(str(chosen[i].get("prompt", "")), str(later.get("prompt", "")))
+            if score >= novelty.THRESHOLD:
+                found.append(reject("G18", f"slot {j + 1}'s question is a near-copy of slot {i + 1}'s (similarity {score:.2f})", f"slots.{j}"))
+    return found
+
+
+CHECKS["G17"] = CHECKS["G18"] = (check_between,)

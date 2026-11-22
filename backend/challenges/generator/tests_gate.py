@@ -598,7 +598,7 @@ class ResultsTests(GateBase):
         self.assertTrue(str(result).startswith("G5 reject:"))
 
     def test_every_gate_number_has_its_functions(self):
-        self.assertEqual(list(gate.CHECKS), [f"G{n}" for n in range(1, 17)])
+        self.assertEqual(list(gate.CHECKS), [f"G{n}" for n in range(1, 19)])
         for number, functions in gate.CHECKS.items():
             with self.subTest(number):
                 self.assertTrue(functions and all(callable(f) for f in functions))

@@ -62,7 +62,7 @@ Read the PDF's text, screen it like the topic, and use it as the scenario. The t
 
 **With more time, I would have closed the loop:** the generator and the evaluator would go back and forth until the evaluator is satisfied and every hard rule is met.
 - **Round 1** is today's pipeline: generate, the code gate, the blind evaluation.
-- **Each later round** sends the generator only what failed. That is code's list of broken rules (G1–G16, by name) and the evaluator's objections (its blind answer where it disagreed with the key, the weak spots it quoted). The generator rewrites only those questions, and the gate and the evaluator run again on the new versions.
+- **Each later round** sends the generator only what failed. That is code's list of broken rules (G1–G18, by name) and the evaluator's objections (its blind answer where it disagreed with the key, the weak spots it quoted). The generator rewrites only those questions, and the gate and the evaluator run again on the new versions.
 - **It stops when** every question passes the gate and the evaluator agrees with every key and raises no blocking weak spot, or after a fixed number of rounds (say three). It then shows the author what's still open.
 - **The hard rules stay code's.** The evaluator can't overrule the gate, and the generator can't argue a rule away: a question that breaks a rule is rewritten or dropped.
 - **The evaluator stays blind** in every round: it never sees the keys or the generator's reasons, so agreement means two independent routes reached the same answer, not one model persuading the other.
@@ -104,4 +104,26 @@ Generated simulations report their state over `postMessage`, so a headless brows
 **First version.** One call writes the whole challenge: facts, goals and two candidates for each of three questions, each with its reasons, about 7,000 output tokens with reasoning off.
 
 **With more time, and if the eval showed quality dropping on the later questions,** I would have split it: one call for the plan (facts, goals, title, statement), then one call per question slot, run in parallel, each given the plan. Each call is shorter and more focused, and a failed slot can be redone alone; the cost is more calls and the risk that the questions fit together less well. The eval would decide, by comparing pass rates per slot position.
+
+## 16. Thorough LaTeX checks
+
+**First version.** The algebra checks reuse level (a)'s reader and catch the common cases (DESIGN §3 step 3).
+
+**With more time, I would have made them thorough:**
+- **An algebra key leaked in any form:** read every expression-like span in the prompt and set-up steps (after `=` or `:`), turn Unicode Greek into LaTeX, and compare each with the key using the grader's equivalence check, instead of matching the key's exact LaTeX.
+- **A derivation that does work:** require at least one line that isn't already the final answer, so G16 can't be satisfied by restating a wrong key.
+- **Symbols mentioned as maths:** a declared symbol counts as mentioned only next to maths (an `=`, a digit, a backslash) or in the key, so `a` the word and `m` the unit don't count.
+- **The `d` limit** (§11).
+
+## 17. Time to iterate on the prompts
+
+**First version.** I didn't get to tweak the prompts much: I had to make quick calls to finish in the hackathon's time. `generate_challenge_v1` is a first draft, written to the design and checked against the format, but never run on real cases or improved from an eval.
+
+**With more time, I would have iterated on it the way I did for level (a)'s prompts:** run the eval, read every failure, change one thing in a new version folder (`generate_challenge_v2`), and keep the change only if the numbers improve, with each run's notes saying what changed and why.
+
+## 18. A full record of every generation run
+
+**First version.** What the hackathon asks for is there: every call is a row in `LLMCall` (stage, model, tokens, latency, outcome), linked to its run, and the eval's runs are saved in `EvalRun` and `EvalResult` and shown on the Evaluation page.
+
+**With more time, I would have recorded enough to replay any run exactly:** a hash of the prompt folder, the exact input sent, the model and its settings (temperature, seed), and the raw reply, stored with the run. A bad generation could then be reproduced and explained, and real replies could be turned into eval cases. This is beyond what the hackathon needs.
 

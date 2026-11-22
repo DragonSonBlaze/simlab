@@ -40,7 +40,7 @@ What can't be checked by code goes to the evaluate call and to the author.
 | Model | gpt-5.4-mini; gpt-5.5 compared in the eval |
 | Reasoning | `none` |
 | Temperature | 0.7 to start; the eval compares 0.3, 0.7 and 1.0 |
-| Output | strict JSON schema, built per sim (§4) |
+| Output | strict JSON schema, built per sim (§4); within OpenAI's strict-mode limits, checked in code before the call and accepted live for all five sims on 2026-11-23 |
 | `max_output_tokens` | 8,000 (three slots × two candidates, with their explanations) |
 | Deadline | 120 s; it runs in the background, so the author isn't held on one request |
 | Retry | once, only on a malformed reply (`complete_json`, as level (a)) |
@@ -82,7 +82,7 @@ One JSON object, sent as data (the prompt is the instructions; this is the input
     ]
   },
   "examples": ["the sim's own example activity, and one other sim's, each with its meta"],
-  "avoid": ["prompts of questions already on this sim"]
+  "avoid": {"titles": ["titles of challenges already on this sim"], "prompts": ["prompts of questions already on this sim"]}
 }
 ```
 
@@ -91,7 +91,7 @@ One JSON object, sent as data (the prompt is the instructions; this is the input
 - **`examples`** are the example bank's activities in the author API's shape, with their `meta` (`examples/README.md`). They show the format, the tone and the level, not content to copy.
 - **`topic`** is the author's text, screened for injection before it's sent.
 - **Injection protection:** the topic, the examples and `avoid` are values inside this JSON, never part of the prompt text, and the prompt's last part says they are data. Every field the model writes is then checked by code, so an injected instruction can't make anything pass a check. All seven layers are in `DESIGN.md` §0c.
-- **`avoid` holds the prompts of every question already on this sim.** That's fine while there are few; with many, a backend check before the call would replace it (`FUTURE_SCOPE.md` §14).
+- **`avoid` holds the titles and question prompts already on this sim.** That's fine while there are few; with many, a backend check before the call would replace it (`FUTURE_SCOPE.md` §14).
 
 ---
 

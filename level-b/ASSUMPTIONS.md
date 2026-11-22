@@ -39,6 +39,12 @@ Where the task left a choice open, what I assumed, and the limits I know of. Lev
 - **One provider.** The reviewer is a separate, blind call, possibly on a different model, but from the same provider as the generator, so their mistakes may be more alike than two vendors' would be.
 - **Level (a)'s metadata on Save is not one of level (b)'s checks.** It still runs when the author saves a generated challenge, as for any challenge.
 
+## Scale, language and LaTeX
+
+- **Small scale.** I don't expect many questions per sim, so I've left scalability alone on purpose: every existing title and question on a sim goes to the model, and the repeat check compares with all of them (FUTURE_SCOPE §14).
+- **English only.** Questions, topics and answers are in English. The repeat check (G12, G18) compares English words; text in other scripts isn't supported.
+- **LaTeX isn't covered thoroughly.** The algebra checks catch the common cases, not every way LaTeX can be written: an algebra key written into a prompt in another form (`ε = NΦ/t` rather than the key's LaTeX), one-letter symbols that are also English words or units, and a derivation that only restates the key all pass. Details in `DESIGN.md` §3 step 3; future scope §16.
+
 ## Known limits
 
 - **A wrong key that both calls agree on passes.** Choice and algebra keys are compared with an independent blind answer, but two calls can share a mistake. Written answers have no automatic key check: the blind answer is shown to the author next to the references.

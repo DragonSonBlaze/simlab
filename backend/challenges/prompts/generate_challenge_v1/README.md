@@ -29,7 +29,7 @@ Strict JSON, every field required, in the order part 03 lists. The schema is bui
 
 ## What code checks
 
-Every field, by the gate in `level-b/DESIGN.md` §3: the schema (G1), level (a)'s serializer (G2), the answer rules (G3), names, ranges and options (G4–G9), the output guard and leaks (G10–G11), novelty (G12), structure and "Not possible:" (G13), quotes in the card (G14), references and reason–decision agreement (G15), and the derivation (G16). A test fails if a field of the schema has no check.
+Every field, by the gate in `level-b/DESIGN.md` §3: the schema (G1), level (a)'s serializer (G2), the answer rules (G3), names, ranges and options (G4–G9), the output guard and leaks (G10–G11), novelty (G12), structure and "Not possible:" (G13), quotes in the card (G14), references and reason–decision agreement (G15), the derivation (G16), and, between the chosen questions, goal coverage (G17) and no copies of each other (G18). A test fails if a field of the schema has no check. The schema stays within OpenAI's strict-mode limits, checked in code before the call.
 
 ## Word count
 

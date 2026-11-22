@@ -130,6 +130,20 @@ def possible_hidden_numbers(card):
     return {token for token in model - elsewhere if len(token.replace(".", "")) > 1}
 
 
+def existing_titles(simulation):
+    """Titles of the challenges already on this sim (for `avoid`)."""
+    from ..models import Challenge  # here, so this module loads without the database
+
+    found = Challenge.objects.filter(simulation=simulation).exclude(title="").order_by("id")
+    return list(found.values_list("title", flat=True))
+
+
+def existing_avoid(simulation):
+    """What call 1 must not repeat: the titles and the question prompts already on this sim. Every one of
+    them is sent while each sim has few (ASSUMPTIONS); a backend check before the call is FUTURE_SCOPE §14."""
+    return {"titles": existing_titles(simulation), "prompts": existing_prompts(simulation)}
+
+
 def existing_prompts(simulation):
     """Prompts of the questions already on this sim (for `avoid` and the novelty check G12). Prompts only."""
     from ..models import Question  # here, so this module loads without the database
@@ -177,7 +191,7 @@ class Brief:
     seed: int
 
 
-def build_brief(simulation, *, slots, topic="", seed, bank=None, avoid=()):
+def build_brief(simulation, *, slots, topic="", seed, bank=None, avoid=None):
     """The brief for call 1: controls with ranges or options, observables, physics, the request, examples."""
     bank = load_bank() if bank is None else bank
     card = Card(simulation)
@@ -194,6 +208,6 @@ def build_brief(simulation, *, slots, topic="", seed, bank=None, avoid=()):
         },
         "request": {"level": "basic", "topic": (topic or "").strip(), "slots": slots},
         "examples": [example_as_reply(example, card=None, with_patterns=True) for example in examples],
-        "avoid": list(avoid),
+        "avoid": {"titles": list((avoid or {}).get("titles", [])), "prompts": list((avoid or {}).get("prompts", []))},
     }
     return Brief(payload=payload, examples=examples, seed=seed)
