@@ -113,6 +113,24 @@ class ReadTests(SimpleTestCase):
         self.assertEqual(graded("$ $").detail, {"code": "empty"})
         self.assertEqual(graded(r"$\frac{4\pi^2 L}{T^2}$ and $L$").detail["code"], "unreadable")  # only one outer pair
 
+    def test_a_function_takes_only_the_next_symbol(self):
+        from .grading.algebra.compare import equivalent
+        from .grading.algebra.parse import positive
+
+        def same(a, b, names):
+            symbols = {positive(n) for n in names}
+            return bool(equivalent(read(a, set(names)), read(b, set(names)), symbols))
+
+        incline = {"answer": r"g\sin\theta", "symbols": ("g", r"\theta")}
+        for answer in [r"\sin\theta \cdot g", r"\sin\theta g", r"\sin(\theta)g", r"g\sin\theta"]:
+            with self.subTest(answer=answer):
+                self.assertTrue(graded(answer, **incline).is_correct)
+        self.assertTrue(same(r"\cos\theta T", r"T\cos\theta", ["T", "theta"]))
+        self.assertTrue(same(r"\sin 2\theta", r"2\sin\theta\cos\theta", ["theta"]))  # a digit: left as sin(2θ)
+        self.assertTrue(same(r"\sin^2\theta+\cos^2\theta", "1", ["theta"]))
+        self.assertTrue(same(r"\ln x y", r"y\ln x", ["x", "y"]))
+        self.assertTrue(same(r"\frac{v^2 \sin 2\theta}{g}", r"\frac{2v^2\sin\theta\cos\theta}{g}", ["v", "g", "theta"]))
+
     def test_a_cut_off_answer_is_sent_back_not_graded(self):
         # parse_latex drops what it can't read at the end, so these used to be graded as the part before it.
         photo = {"answer": r"\frac{hf-\phi}{e}", "symbols": ("h", "f", r"\phi", "e")}

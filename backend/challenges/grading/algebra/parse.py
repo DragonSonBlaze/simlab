@@ -33,6 +33,19 @@ UNICODE = str.maketrans({
     # Subscript digits, as feedback and the AI prompt show symbols (q₁): q₁ becomes q_1, then a space.
     **{chr(0x2080 + d): f"_{d} " for d in range(10)},
 })
+# parse_latex gives a function everything that follows it: "\\sin\\theta \\cdot g" reads as sin(θg), so a
+# correct g sin θ would be marked wrong. When a function (with an optional power, \\sin^2) is followed directly
+# by ONE symbol (a letter, a Greek command, a subscripted symbol), that symbol is bracketed: \\sin(\\theta).
+# An argument that starts with a digit, a bracket or a brace is left alone: \\sin 2\\theta stays sin(2θ).
+FUNCTIONS = "arcsin|arccos|arctan|sinh|cosh|tanh|sin|cos|tan|sec|csc|cot|ln|log|exp"
+GREEK_COMMANDS = (
+    "varepsilon|vartheta|varphi|alpha|beta|gamma|delta|epsilon|zeta|eta|theta|iota|kappa|lambda|mu|nu|xi|pi|"
+    "rho|sigma|tau|upsilon|phi|chi|psi|omega|ell|Gamma|Delta|Theta|Lambda|Xi|Pi|Sigma|Upsilon|Phi|Psi|Omega"
+)
+ONE_SYMBOL_ARGUMENT = re.compile(
+    r"(\\(?:" + FUNCTIONS + r")(?![A-Za-z])(?:\s*\^\s*(?:\{[^{}]*\}|-?\d|[A-Za-z]))?)"  # \sin, \sin^2, \sin^{-1}
+    r"\s*((?:\\(?:" + GREEK_COMMANDS + r")(?![A-Za-z])|[A-Za-z])(?:\s*_\s*(?:\{[^{}]*\}|[A-Za-z0-9]))?)"  # θ, x, x_1
+)
 # A worked solution pasted in (from notes, Overleaf or a chatbot): line breaks, an environment, an
 # alignment &, a display block or several equations. Only the final expression is checked.
 DERIVATION = re.compile(r"\\\\|\\begin\{|&|\\\[")
@@ -170,7 +183,7 @@ def normalised(text):
         if len(text) > len(opening) + len(closing) and text.startswith(opening) and text.endswith(closing):
             text = text[len(opening):-len(closing)]
             break
-    return text.translate(UNICODE).strip()
+    return ONE_SYMBOL_ARGUMENT.sub(r"\1(\2)", text.translate(UNICODE)).strip()
 
 
 def unboxed(text):
