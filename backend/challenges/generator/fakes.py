@@ -110,7 +110,8 @@ class FakeLLM:
     # --- pass B, honest: every check yes, a grade the checks allow ---------------------------------------------
 
     def audit(self, payload):
-        questions = [self.audited(item) for item in payload["audit"]]
+        views = {c["id"]: c for c in payload["candidates"]}
+        questions = [self.audited(item, views[item["id"]]) for item in payload["audit"]]
         parts = [self.part(name, "choice") for name in criteria.CHALLENGE_PARTS]
         return {"questions": questions, "challenge": {"parts": parts, "pairs": []}}
 
@@ -128,10 +129,10 @@ class FakeLLM:
             "fix": "",
         }
 
-    def audited(self, item):
-        kind = item["answer_type"]
-        q = self.truth(item["slot"])
-        agrees = self.key_is_true(item, q)
+    def audited(self, item, view):
+        kind = view["answer_type"]
+        q = self.truth(view["slot"])
+        agrees = self.key_is_true(item, kind, q)
         comparison = item["comparison"]
         resolution = "agreed" if comparison == "agreed" or (comparison == "in_substance" and agrees) else ("key_right" if agrees else "blind_right")
         options = []
@@ -154,10 +155,10 @@ class FakeLLM:
         }
 
     @staticmethod
-    def key_is_true(item, q):
+    def key_is_true(item, kind, q):
         """Does the question's key match the example's own answer (what an honest auditor finds in the card)?"""
-        if item["answer_type"] == "choice":
+        if kind == "choice":
             return item["options"][item["key"]]["text"] == q["choices"][q["answer"]]
-        if item["answer_type"] == "algebra":
+        if kind == "algebra":
             return item["key"] == q["answer"]
         return item["key"]["references"] == q["answer"]
