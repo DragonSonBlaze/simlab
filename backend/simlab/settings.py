@@ -133,6 +133,23 @@ LLM_STAGES["metadata_algebra"] = {
     "max_output_tokens": 3000,
     "deadline_s": 25,
 }
+# Level (b), the evaluator (challenges/generator/solve.py and audit.py; level-b/EVALUATE_CALL.md): pass A solves every
+# candidate question blind, pass B audits the chosen ones with the answer in front of it. Both gpt-5.4-mini at low
+# effort (LLM_MODEL_SETTINGS), like every stage.
+LLM_STAGES["evaluate_solve"] = {"model": "gpt-5.4-mini", "prompt": "prompts/solve_blind_v1", "max_output_tokens": 6000, "deadline_s": 60}
+LLM_STAGES["evaluate_audit"] = {"model": "gpt-5.4-mini", "prompt": "prompts/audit_challenge_v1", "max_output_tokens": 10000, "deadline_s": 90}
+# What code does with the evaluator's grades (EVALUATE_CALL §5-§6). Recorded with every run.
+# Max, 2026-11-22: decided, not tuned (level-b/DECISIONS.md D.1)
+GENERATOR_EVALUATOR = {
+    "drop_below": 2.5,
+    "strong_from": 7.5,
+    "weak_cap": 6,
+    "disagreed_key_right_cap": 6,
+    "sided_with_blind_cap": 2,
+    "couldnt_compare_cap": 5,
+    "pair_caps_builds_at": 4,
+    "max_empty_slot_share": 0.5,
+}
 # Feedback on a wrong algebra answer that no mistake module names (grading/algebra/explain.py). SymPy has
 # already decided it's wrong; the model only words code's findings. LLM_ALGEBRA_FEEDBACK = False: no call.
 LLM_STAGES["grade_algebra"] = {"model": "gpt-5.4-mini", "prompt": "prompts/grade_algebra_v1", "max_output_tokens": 800}

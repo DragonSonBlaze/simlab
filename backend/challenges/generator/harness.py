@@ -4,12 +4,14 @@ through the gate. Not a test module (its name doesn't start with "test")."""
 import copy
 from unittest import mock
 
-from django.test import TestCase
+from django.test import TestCase, override_settings
 
 from ..models import Simulation
 from . import gate
 from .bank import load_bank
 from .convert import example_as_reply, example_candidate
+from .exampleruns import gate_example
+from .fakes import FakeLLM
 
 STORYLINE = "The questions build on each other, from a prediction to the law behind it."
 
@@ -17,14 +19,17 @@ STORYLINE = "The questions build on each other, from a prediction to the law beh
 class GateTestCase(TestCase):
     fixtures = ["examples"]  # the five PhET sim cards, ids 1 to 5, and one challenge on the pendulum
 
+    # b1 makes no LLM call and no moderation request: any attempt to reach either fails the test. The evaluator's
+    # tests (tests_evaluator.EvaluatorTestCase) narrow this list: they reach a fake client, never OpenAI.
+    blocked = (
+        "challenges.llm.complete_json",
+        "challenges.llm.moderate",
+        "challenges.guardrails.output.moderation_flags",
+        "openai.OpenAI",
+    )
+
     def setUp(self):
-        # b1 makes no LLM call and no moderation request: any attempt to reach either fails the test.
-        for target in (
-            "challenges.llm.complete_json",
-            "challenges.llm.moderate",
-            "challenges.guardrails.output.moderation_flags",
-            "openai.OpenAI",
-        ):
+        for target in self.blocked:
             patcher = mock.patch(target, side_effect=AssertionError(f"{target} was called: b1 must not reach an LLM"))
             patcher.start()
             self.addCleanup(patcher.stop)
@@ -155,3 +160,37 @@ def fit_to_card_sim(reply):
         for candidate in slot["candidates"]:
             candidate.update(sim_setup={"x": 0.5}, controls_used=["x"], observes=["r"], measured_with="t")
     return reply
+
+
+# --- The evaluator's tests: real complete_json, a fake client, nothing else ------------------------------------------
+
+
+@override_settings(LLM_CALLS_IN_TESTS=True)
+class EvaluatorTestCase(GateTestCase):
+    """Reaches llm.complete_json for real, through a fake client (FakeLLM): no test reaches OpenAI. Moderation stays
+    blocked (the evaluator makes no moderation request), and so do level (a)'s grade(), grade_algebra_detailed and
+    explain, which can make an LLM call on a wrong answer: the evaluator must never call them."""
+
+    blocked = (
+        "challenges.llm.moderate",
+        "challenges.guardrails.output.moderation_flags",
+        "challenges.grading.grade",
+        "challenges.grading.algebra.grade_algebra_detailed",
+        "challenges.grading.algebra.explain.explain",
+    )
+
+    def setUp(self):
+        super().setUp()
+        patcher = mock.patch("openai.OpenAI")
+        self.client_class = patcher.start()
+        self.addCleanup(patcher.stop)
+        self.create = self.client_class.return_value.with_options.return_value.responses.create
+        self.fake = FakeLLM()
+        self.create.side_effect = self.fake
+
+    def prepare(self, example, *, per_slot=2, seed=7):
+        """(simulation, reply, slots, gated) for an example activity; the fake model answers from that example."""
+        self.fake.example = example
+        simulation = self.simulation(example)
+        reply, slots, gated = gate_example(simulation, example, per_slot=per_slot)
+        return simulation, reply, slots, gated

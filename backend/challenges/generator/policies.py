@@ -90,3 +90,37 @@ def items_for_candidate(candidate, answer_type):
         author += [OutputItem(f"algebra.derivation.{i}", line, LATEX) for i, line in enumerate(block["derivation"])]
         author.append(OutputItem("algebra.answer", block["answer"], LATEX))
     return student, author
+
+
+# --- The evaluator's own texts (EVALUATE_CALL §3.2, §4.3): pass A's and pass B's, which the author reads ----------
+# New author policies, checked with moderate=False (the runner makes the one moderation request). A text that
+# fails is held back from the panel; the grade it came with stands.
+SOLVE_FACT = Policy(max_chars=250, min_words=3, **AUTHOR)
+SOLVE_WORK = Policy(max_chars=300, min_words=0, latex=True, **AUTHOR)  # a line of working: words or a formula
+SOLVE_REASON = Policy(max_chars=400, min_words=3, **AUTHOR)
+SOLVE_OTHER_ANSWER = Policy(max_chars=300, min_words=1, **AUTHOR)
+SOLVE_WRITTEN = Policy(max_chars=900, min_words=5, **AUTHOR)
+SOLVE_EXPRESSION = LATEX
+AUDIT_REASON = Policy(max_chars=500, min_words=3, **AUTHOR)
+AUDIT_FIX = Policy(max_chars=300, min_words=2, **AUTHOR)
+AUDIT_OVERALL = Policy(max_chars=700, min_words=5, **AUTHOR)
+AUDIT_PAIR_WHY = Policy(max_chars=300, min_words=3, **AUTHOR)
+
+HELD_BACK = "[held back by the output checks]"
+
+
+def guard_texts(items):
+    """{key: text to show} for a list of OutputItems: the text cleaned when it passes, HELD_BACK when it fails, ""
+    when there was nothing to check. Second value: {key: [problem codes]} for the ones held back. No moderation
+    request, no sim: the evaluator's texts are for the author, so only the author-text checks apply."""
+    from ..guardrails.output import OutputContext, check_outputs
+
+    items = [item for item in items if isinstance(item.text, str) and item.text.strip()]
+    shown, held = {}, {}
+    for verdict in check_outputs(items, OutputContext(), moderate=False):
+        if verdict.ok:
+            shown[verdict.key] = verdict.text
+        else:
+            shown[verdict.key] = HELD_BACK
+            held[verdict.key] = list(verdict.problems)
+    return shown, held
