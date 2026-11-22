@@ -1,0 +1,205 @@
+"""The evaluator's report (EVALUATE_CALL §7): one plain dict a run stores (b5), shows the author and counts for the eval.
+
+Per slot: kept or empty, the overall and what set it, why a slot is empty. Per candidate: the gate results, pass A's
+answer, facts (verified or not) and comparison, pass B's resolution and every part (checks with their quotes and
+whether code found them, the reason, the grade as given and after the band and the caps, the confidence, the fix),
+every flag, and the option permutation. The challenge: its parts, the pairs, kept or dropped and why. Counts, which
+the eval's headlines read. The versions: the generator's and both evaluator prompts, the models and their settings,
+the seed, the example bank's hash and the thresholds. JSON-safe throughout.
+"""
+
+import hashlib
+from collections import Counter
+
+from django.conf import settings
+
+from .. import llm
+from . import gate, solve, verdict
+from .bank import EXAMPLES_DIR
+
+GENERATOR_PROMPT = "prompts/generate_challenge_v1"  # call 1's prompt folder (b3 wires the stage that uses it)
+STAGES = ("evaluate_solve", "evaluate_audit")
+
+
+def bank_hash():
+    """A short fingerprint of the example bank (its file names and contents): the same bank, the same hash."""
+    digest = hashlib.sha256()
+    for path in sorted(EXAMPLES_DIR.glob("*.json")):
+        digest.update(path.name.encode("utf-8") + b"\0" + path.read_bytes() + b"\0")
+    return digest.hexdigest()[:16]
+
+
+def prompt_version(path):
+    return str(path).rstrip("/").rsplit("/", 1)[-1]
+
+
+def versions(run):
+    """What produced this report: prompts, models and their settings, the seed, the bank, the thresholds."""
+    stages = {}
+    for stage in STAGES:
+        config = settings.LLM_STAGES[stage]
+        stages[stage] = {
+            "prompt": prompt_version(config["prompt"]),
+            "model": config["model"],
+            "model_settings": llm.model_settings_for(stage, config["model"]),
+            "max_output_tokens": config["max_output_tokens"],
+            "deadline_s": config.get("deadline_s", settings.LLM_DEADLINE_S),
+        }
+    generator = settings.LLM_STAGES.get("generate_challenge", {}).get("prompt", GENERATOR_PROMPT)
+    return {
+        "generator": prompt_version(generator),
+        "solve": stages["evaluate_solve"],
+        "audit": stages["evaluate_audit"],
+        "seed": run.seed,
+        "bank": bank_hash(),
+        "thresholds": dict(run.cfg),
+    }
+
+
+# --- Per candidate --------------------------------------------------------------------------------------------
+
+
+def part_flags(where, part):
+    found = [f"{where}: {flag}" for flag in part["flags"]]
+    found += [f"{where}: the quote for {c['criterion']} isn't in the text" for c in part["checks"] if c["met"] == "no" and c["verified"] is False]
+    return found
+
+
+def verdict_flags(found):
+    """Every flag of one question's verdict: lower than its checks, capped, a quote code couldn't find, a typed
+    option, the weak cap, a text held back."""
+    if not found["evaluated"]:
+        return list(found["flags"])
+    flags = list(found["flags"])
+    for name, part in found["parts"].items():
+        flags += part_flags(name, part)
+    for option in found["options"]:
+        for name, part in option["parts"].items():
+            flags += part_flags(f"{name} of option {option['option']}", part)
+    flags += [f"text held back: {key}" for key in found["held_back"]]
+    return flags
+
+
+def candidate_status(run, cand):
+    found = run.verdicts.get(cand.id)
+    if found is None:
+        return "not_chosen"
+    if not found["evaluated"]:
+        return "not_evaluated"
+    return "dropped" if verdict.is_dropped(found) else "kept"
+
+
+def solve_view(run, cand):
+    """Pass A's entry for a candidate, as stored."""
+    entry = run.solve.entries.get(cand.id) if run.solve is not None else None
+    return None if entry is None else dict(entry)
+
+
+def candidate_report(run, cand):
+    found = run.verdicts.get(cand.id)
+    entry = solve_view(run, cand)
+    flags = verdict_flags(found) if found else []
+    if entry:
+        flags += [f"pass A: the {name} quote isn't in the text" for name in entry["unverified"]]
+        flags += [f"pass A text held back: {key}" for key in entry["held_back"]]
+    return {
+        "id": cand.id,
+        "slot": cand.slot,
+        "index": cand.index,
+        "answer_type": cand.answer_type,
+        "status": candidate_status(run, cand),
+        "gate": {"warnings": list(cand.warnings)},
+        "injection_signals": list(cand.signals),
+        "permutation": list(cand.permutation),
+        "pass_a": entry,
+        "pass_b": found,
+        "flags": flags,
+    }
+
+
+def gate_rejected_report(run):
+    """The candidates the gate rejected: not sent to either pass."""
+    found = []
+    for slot in run.slot_results:
+        found += [{"id": None, "slot": slot["slot"], "index": r["index"], "status": "gate_rejected", "gate": {"rejects": r["reasons"]}} for r in slot["gate_rejected"]]
+    return found
+
+
+# --- Counts ---------------------------------------------------------------------------------------------------
+
+
+def gate_counts(run):
+    """How many times each gate check fired, at each level, over every candidate and the plan."""
+    counts = {"reject": Counter(), "warn": Counter()}
+    outcomes = [r for r in (run.gated.get("plan") if isinstance(run.gated.get("plan"), list) else [])]
+    for slot in run.gated.get("slots", []) if isinstance(run.gated.get("slots"), list) else []:
+        for results in slot if isinstance(slot, list) else []:
+            outcomes += results if isinstance(results, list) else []
+    for result in outcomes:
+        if isinstance(result, gate.Result):
+            counts[result.level][result.check] += 1
+    return {level: dict(sorted(found.items())) for level, found in counts.items()}
+
+
+def part_name(label):
+    """"feedback of option 0" -> "feedback"."""
+    return label.split(" of option ")[0]
+
+
+def counts(run, candidates, calls):
+    verdicts = [c["pass_b"] for c in candidates if c.get("pass_b")]
+    graded = [v for v in verdicts if v["evaluated"]]
+    entries = [c["pass_a"] for c in candidates if c.get("pass_a")]
+    all_parts = [part for v in graded for part in v["parts"].values()]
+    all_parts += [part for v in graded for o in v["options"] for part in o["parts"].values()]
+    all_parts += list(run.challenge.get("parts", {}).values())
+    unverified = sum(1 for part in all_parts for c in part["checks"] if c["met"] == "no" and c["verified"] is False)
+    unverified += sum(len(e["unverified"]) for e in entries)
+    unverified += sum(1 for pair in run.challenge.get("pairs", []) if not pair["verified"])
+    shown = Counter("not_evaluated" if not v["evaluated"] else v["display"].lower() for v in verdicts)
+    return {
+        "gate": gate_counts(run),
+        "comparisons": dict(Counter(e["comparison"] for e in entries)),
+        "resolutions": dict(Counter(v["resolution"] for v in graded)),
+        "questions": {name: shown.get(name, 0) for name in ("strong", "review", "dropped", "not_evaluated")},
+        "drops_by_part": dict(Counter(part_name(name) for v in graded if verdict.is_dropped(v) for name in v["set_by"])),
+        "grades_lower_than_their_checks": sum("lower than its checks" in part["flags"] for part in all_parts),
+        "grades_above_their_band_capped": sum(part["given"] > part["band"][1] for part in all_parts),
+        "grades_capped_by_a_rule": sum(bool(part["capped_by"]) for part in all_parts),
+        "unverified_quotes": unverified,
+        "texts_held_back": sum(len(v["held_back"]) for v in graded) + sum(len(e["held_back"]) for e in entries) + len(run.challenge.get("held_back", [])),
+        "slots": dict(Counter(r["status"] for r in run.slot_results)),
+        "calls": dict(Counter(call["stage"] for call in calls)),
+        "calls_failed": sum(1 for call in calls if not call["ok"]),
+    }
+
+
+def call_list(run):
+    """Every call the run made, in order: pass A once, pass B once or twice."""
+    found = []
+    if run.solve is not None and run.cands:
+        found.append({"stage": "evaluate_solve", "ok": run.solve.ok, "error": run.solve.error, "candidates": [c.id for c in run.cands]})
+    found += [
+        {"stage": "evaluate_audit", "ok": call["result"].ok, "error": call["result"].error, "audited": call["audited"], "chosen": call["chosen"]}
+        for call in run.audits
+    ]
+    return found
+
+
+# --- The report ------------------------------------------------------------------------------------------------
+
+
+def make_report(run):
+    """The plain dict of one evaluator run: see the module's docstring."""
+    cands = [candidate_report(run, cand) for cand in run.cands]
+    calls = call_list(run)
+    return {
+        "status": run.status,
+        "error": run.error,
+        "slots": run.slot_results,
+        "candidates": cands + gate_rejected_report(run),
+        "challenge": run.challenge,
+        "calls": calls,
+        "counts": counts(run, cands, calls),
+        "versions": versions(run),
+    }

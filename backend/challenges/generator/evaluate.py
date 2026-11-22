@@ -17,7 +17,7 @@ kept the better of two rejected candidates "needing attention". A question that 
 from dataclasses import dataclass, field
 
 from ..guardrails.injection import screen
-from . import audit, gate, safety, solve, verdict
+from . import audit, gate, report, safety, solve, verdict
 from .brief import Card
 
 # The run's status
@@ -48,6 +48,11 @@ class Evaluation:
     leaders: dict = field(default_factory=dict)  # slot number -> candidate id (the first audited)
     slot_results: list = field(default_factory=list)
     challenge: dict = field(default_factory=dict)
+
+
+def evaluate_report(simulation, reply, slots, gated, *, seed, challenge=None, eval_run=None):
+    """evaluate(), then its report: the plain dict a run stores (report.py, EVALUATE_CALL §7)."""
+    return report.make_report(evaluate(simulation, reply, slots, gated, seed=seed, challenge=challenge, eval_run=eval_run))
 
 
 def rank_key(cand, entries):
