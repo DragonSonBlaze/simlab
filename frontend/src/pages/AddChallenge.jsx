@@ -276,7 +276,18 @@ export default function AddChallenge() {
           color="error"
           onClick={() => {
             setDeleteError("");
-            setConfirmDelete(true);
+            // Fetch the counts again first: students may have answered since the page loaded, and the
+            // dialog must say how many attempts the delete really removes. If the fetch fails, the
+            // dialog still opens with the counts we have.
+            getAuthorChallenge(id)
+              .then((data) =>
+                setSavedCounts({
+                  questions: data.questions.length,
+                  attempts: data.questions.reduce((sum, q) => sum + (q.attempt_count ?? 0), 0),
+                })
+              )
+              .catch(() => {})
+              .finally(() => setConfirmDelete(true));
           }}
           disabled={!loaded}
         >
