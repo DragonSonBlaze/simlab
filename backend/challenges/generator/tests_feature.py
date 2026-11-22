@@ -323,7 +323,6 @@ class Holes(FeatureBase):
         self.assertEqual(made["challenge"]["between"], ["G17 warn: no question serves learning goal 2 (learning_goals)", "G17 warn: no question serves learning goal 3 (learning_goals)"])
         self.assertFalse(made["challenge"]["dropped"])
 
-    @unittest.expectedFailure  # hole 9: pass B is sent the placeholder as if it were the blind answer
     def test_a_held_back_blind_answer_is_not_sent_to_pass_b_as_text(self):
         def edit(payload, honest):
             next(e for e in honest["candidates"] if e["id"] == "c3")["written"] += " word" * 300
@@ -332,7 +331,8 @@ class Holes(FeatureBase):
         self.fake.edits["evaluate_solve"] = edit
         self.report()
         sent = next(a for a in self.fake.calls_of("evaluate_audit")[0]["audit"] if a["id"] == "c3")
-        self.assertNotIn("held back", json.dumps(sent["blind"]["answer"]))
+        self.assertNotIn("held back", json.dumps(sent["blind"]))
+        self.assertEqual(sent["blind"]["answer"], {"written": "", "withheld": True})
 
     def test_a_missing_criterion_is_unsure_not_malformed(self):
         def edit(payload, honest):

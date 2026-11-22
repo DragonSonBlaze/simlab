@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from django.conf import settings
 
 from .. import llm
-from . import criteria, safety, solve
+from . import criteria, policies, safety, solve
 from . import schema as gschema
 
 STAGE = "evaluate_audit"
@@ -57,10 +57,30 @@ def claims_of(cand, plan):
     return claims
 
 
+def without_placeholders(value):
+    """A copy of `value` with every text pass A's guard held back (policies.HELD_BACK) turned into "", and the dict
+    that held it marked "withheld": true, so pass B never reads the placeholder as the blind student's words."""
+    if isinstance(value, list):
+        return [without_placeholders(item) for item in value]
+    if not isinstance(value, dict):
+        return value
+    out, held = {}, False
+    for key, item in value.items():
+        if item == policies.HELD_BACK:
+            out[key], held = "", True
+        elif isinstance(item, list) and policies.HELD_BACK in item:
+            out[key], held = ["" if text == policies.HELD_BACK else without_placeholders(text) for text in item], True
+        else:
+            out[key] = without_placeholders(item)
+    if held:
+        out["withheld"] = True
+    return out
+
+
 def blind_view(cand, entry):
     """Pass A's result for this question, in the generator's own numbering: what the blind student answered, the
     facts it used (the card quotes code could find), and its three reports. Text pass A's guard held back is
-    not passed on."""
+    not passed on: it is "" with "withheld": true on the part that held it."""
     answer = entry["answer"]
     if cand.answer_type == "choice":
         shown = {"pick": answer["pick"], "text": cand.question["choices"][answer["pick"]]}
@@ -68,13 +88,15 @@ def blind_view(cand, entry):
         shown = {"expression": answer["expression"]}
     else:
         shown = {"written": answer["written"]}
-    return {
-        "answer": shown,
-        "answer_confidence": entry["answer_confidence"],
-        "facts": [{"fact": f["fact"], "source": f["source"], "quote": f["quote"], "quote_found": f["verified"]} for f in entry["facts"]],
-        "work": list(entry["work"]),
-        "reports": entry["reports"],
-    }
+    return without_placeholders(
+        {
+            "answer": shown,
+            "answer_confidence": entry["answer_confidence"],
+            "facts": [{"fact": f["fact"], "source": f["source"], "quote": f["quote"], "quote_found": f["verified"]} for f in entry["facts"]],
+            "work": list(entry["work"]),
+            "reports": entry["reports"],
+        }
+    )
 
 
 def warnings_of(cand, challenge_signals=()):

@@ -148,7 +148,18 @@ class ThePayloadTests(AuditBase):
     def test_text_pass_a_held_back_is_not_passed_on(self):
         self.setup_example()
         self.entries["c1"]["work"] = ["[held back by the output checks]"]
-        self.assertEqual(self.payload()["audit"][0]["blind"]["work"], ["[held back by the output checks]"])
+        blind = self.payload()["audit"][0]["blind"]
+        self.assertEqual((blind["work"], blind["withheld"]), ([""], True))
+        self.assertNotIn("held back", json.dumps(blind))
+
+    def test_a_held_back_blind_answer_is_empty_and_marked_withheld(self):
+        self.setup_example()
+        self.entries["c3"]["answer"]["written"] = "[held back by the output checks]"
+        self.entries["c5"]["answer"]["expression"] = "[held back by the output checks]"
+        items = self.payload()["audit"]
+        self.assertEqual(items[1]["blind"]["answer"], {"written": "", "withheld": True})
+        self.assertEqual(items[2]["blind"]["answer"], {"expression": "", "withheld": True})
+        self.assertNotIn("withheld", items[0]["blind"]["answer"])
 
     def test_the_questions_and_claims_are_data_in_the_payload_not_the_prompt(self):
         self.setup_example()
