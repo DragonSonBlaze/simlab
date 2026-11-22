@@ -86,19 +86,24 @@ def generate(generator, stage, digest, question, simulation, challenge, topics=(
         return stored("failed", *args, error="unexpected")
 
 
-def one_call(generator, stage, question, simulation, challenge, topics=()):
-    """One call, its output guard and the generator's clean(). Raises LLMError or MetadataFailed."""
+def one_call(generator, stage, question, simulation, challenge, topics=(), eval_run=None):
+    """One call, its output guard and the generator's clean(). Raises LLMError or MetadataFailed.
+
+    stage: the settings entry, or the eval's copy with its own prompt and model. eval_run: for the LLMCall rows.
+    """
     result = complete_json(
         generator.STAGE,
         load_prompt(stage["prompt"]),
         generator.payload(question, simulation, list(topics)),
         generator.SCHEMA,
         validate=generator.validator(question),
+        model=stage["model"],
         challenge=challenge,
+        eval_run=eval_run,
     )
     # Every text the model wrote goes through the output guard: code checks, then one moderation request.
     context = context_for(question, simulation)
-    verdicts = check_outputs(generator.output_items(result, question), context, challenge=challenge)
+    verdicts = check_outputs(generator.output_items(result, question), context, challenge=challenge, eval_run=eval_run)
     if unavailable(verdicts):
         raise MetadataFailed("moderation_unavailable")  # fail closed; retried on the next Save
     signals = screen("\n".join(generator.question_texts(question)))

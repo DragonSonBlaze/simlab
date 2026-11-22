@@ -16,7 +16,7 @@ def credits_text(credits):
 
 
 class Command(BaseCommand):
-    help = "Run the eval of an LLM task (e.g. grade_text) against its hand-labelled cases, or delete a run."
+    help = "Run the eval of an LLM task (grade_text, metadata_algebra or grade_algebra) against its hand-labelled cases, or delete a run."
 
     def add_arguments(self, parser):
         parser.add_argument("task", nargs="?")
@@ -48,6 +48,20 @@ class Command(BaseCommand):
     def summary(self, run):
         results = list(run.results.order_by("id"))
         self.stdout.write(f"Run {run.id} ({run.label}): passed {run.passed}/{run.total}")
+        if run.task != "grade_text":
+            from challenges.eval_views import task_metrics
+
+            name = "two calls agree, both right" if run.task == "metadata_algebra" else "step agreement"
+            self.stdout.write(f"{name} {percent(run.score)}")
+            for key, value in task_metrics(run.task, results).items():
+                self.stdout.write(f"{key}: {percent(value) if isinstance(value, float) else value}")
+            for result in results:
+                if not result.passed:
+                    failed = [k for k, ok in (result.output.get("checks") or {}).items() if not ok]
+                    calls = result.output.get("calls") or []
+                    detail = failed or [c.get("model_answer") or c.get("error") for c in calls]
+                    self.stdout.write(f"  {result.case} failed: {detail}")
+            return
         self.stdout.write(f"point agreement {percent(run.score)}")
         self.stdout.write(f"diagnosis agreement {percent(results_diagnosis_agreement(results))}")
         for result in results:

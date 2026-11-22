@@ -432,7 +432,7 @@ class JudgeTests(TestCase):
 
 SUMMARY_KEYS = {
     "id", "task", "label", "notes", "created_at", "prompt", "model", "judge_model", "case_set",
-    "total", "passed", "pass_rate", "score", "metrics", "grading_cost", "judge_cost", "grading_retries",
+    "total", "passed", "pass_rate", "score", "metrics", "grading_cost", "judge_cost", "grading_retries", "task_metrics",
 }
 COST_KEYS = {"calls", "failures", "avg_latency_ms", "max_latency_ms", "avg_input_tokens", "avg_output_tokens", "estimated_cost_usd"}
 

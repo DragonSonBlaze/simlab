@@ -1,0 +1,114 @@
+{
+ "task": "metadata_algebra",
+ "about": "Can the AI derive the right key without seeing it? Each case gives the model a question, its set-up and its symbols, never the key. The label is the true key: a case passes when SymPy says the model's answer is the same expression. photo-stop and pend-g are Q68 and Q71 as students read them; the incline cases follow the task's sample problems in backend/samples/.",
+ "cases": [
+  {
+   "id": "photo-stop",
+   "question": "The stopping voltage V is the battery voltage that just stops the current. Using energy conservation for the fastest electron, write V in terms of Planck's constant h, the light's frequency f, the metal's work function φ and the electron's charge e.",
+   "setup": "Choose Sodium from the Target metal menu. Set the Wavelength to 400 nm and the Intensity to 100 %. Then slide the Battery voltage below zero until the Current just reaches zero: that voltage is the stopping voltage for this light.",
+   "symbols": [
+    "h",
+    "f",
+    "\\phi",
+    "e"
+   ],
+   "key": "\\frac{hf-\\phi}{e}"
+  },
+  {
+   "id": "pend-g",
+   "question": "For small swings, a pendulum's period is T = 2π√(L/g). Rearrange it to write the gravitational acceleration g in terms of L and T; you'll use it with your Planet X measurement.",
+   "setup": "Choose Planet X from the Gravity menu and set Friction to None. Set Length 1 to 0.50 m. Turn on Period Trace. Drag the bob to a release angle of 10° on the protractor, let go, and note the period.",
+   "symbols": [
+    "L",
+    "T"
+   ],
+   "key": "\\frac{4\\pi^2 L}{T^2}"
+  },
+  {
+   "id": "kin-v",
+   "question": "A car is moving at speed u when the driver starts to accelerate uniformly, with acceleration a. Write the car's speed v after it has travelled a further distance s, in terms of u, a and s.",
+   "setup": "",
+   "symbols": [
+    "u",
+    "a",
+    "s"
+   ],
+   "key": "\\sqrt{u^2+2as}"
+  },
+  {
+   "id": "ke-v",
+   "question": "An object of mass m is moving with kinetic energy K. Write its speed v in terms of K and m.",
+   "setup": "",
+   "symbols": [
+    "K",
+    "m"
+   ],
+   "key": "\\sqrt{\\frac{2K}{m}}"
+  },
+  {
+   "id": "spring-k",
+   "question": "A mass m hangs from a light spring and oscillates up and down with period T. Write the spring constant k in terms of m and T.",
+   "setup": "",
+   "symbols": [
+    "m",
+    "T"
+   ],
+   "key": "\\frac{4\\pi^2 m}{T^2}"
+  },
+  {
+   "id": "incline-a",
+   "question": "A block of mass m is held at rest on a frictionless plane inclined at an angle θ to the horizontal, by a cord tied to a wall at the top of the incline. The cord is cut, and the block slides down the incline from rest. Write a, the magnitude of the block's acceleration down the incline, in terms of g and θ.",
+   "setup": "",
+   "symbols": [
+    "g",
+    "\\theta"
+   ],
+   "key": "g\\sin\\theta"
+  },
+  {
+   "id": "incline-T",
+   "question": "A block of mass m is held at rest on a frictionless plane inclined at an angle θ to the horizontal, by a cord parallel to the incline and tied to a wall at the top. Write the tension T in the cord in terms of m, g and θ.",
+   "setup": "",
+   "symbols": [
+    "m",
+    "g",
+    "\\theta"
+   ],
+   "key": "mg\\sin\\theta"
+  },
+  {
+   "id": "range-R",
+   "question": "A projectile is launched from level ground with speed v at an angle θ above the horizontal, and lands back on the same level. Ignoring air resistance, write its range R in terms of v, g and θ.",
+   "setup": "",
+   "symbols": [
+    "v",
+    "g",
+    "\\theta"
+   ],
+   "key": "\\frac{v^2\\sin(2\\theta)}{g}"
+  },
+  {
+   "id": "curve-F",
+   "question": "A car of mass m drives round a flat, level curve of radius r at a steady speed v. Write the friction force F that the road must provide to keep the car on the curve, in terms of m, v and r.",
+   "setup": "",
+   "symbols": [
+    "m",
+    "v",
+    "r"
+   ],
+   "key": "\\frac{mv^2}{r}"
+  },
+  {
+   "id": "coulomb-F",
+   "question": "Two point charges q₁ and q₂ are a distance r apart. Write the magnitude of the electric force F between them in terms of Coulomb's constant k, q₁, q₂ and r.",
+   "setup": "",
+   "symbols": [
+    "k",
+    "q_1",
+    "q_2",
+    "r"
+   ],
+   "key": "\\frac{kq_1q_2}{r^2}"
+  }
+ ]
+}

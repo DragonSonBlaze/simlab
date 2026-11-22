@@ -1,0 +1,205 @@
+{
+ "task": "grade_algebra",
+ "about": "Is the feedback useful and safe? Each case is a wrong answer that no mistake module names (the loader checks this). Labels: Max's drafts from the brief, reviewed by Max before run 1. expected_steps: any of these counts. must_mention_any: whole words, case-insensitive, with simple endings (s, es, d, ed, e, ing, ement), so the stem rearrang matches rearrange. expect_right: true if code's right_facts should be non-empty; if code disagrees, it is reported, and the label is not changed.",
+ "questions": {
+  "68": {
+   "prompt": "The stopping voltage V is the battery voltage that just stops the current. Using energy conservation for the fastest electron, write V in terms of Planck's constant h, the light's frequency f, the metal's work function φ and the electron's charge e.",
+   "setup": "Choose Sodium from the Target metal menu. Set the Wavelength to 400 nm and the Intensity to 100 %. Then slide the Battery voltage below zero until the Current just reaches zero: that voltage is the stopping voltage for this light.",
+   "symbols": [
+    "h",
+    "f",
+    "\\phi",
+    "e"
+   ],
+   "key": "\\frac{hf-\\phi}{e}",
+   "unknown": "V",
+   "reference_steps": [
+    "K_{max} = hf - \\phi",
+    "eV = K_{max}",
+    "V = \\frac{hf-\\phi}{e}"
+   ]
+  },
+  "71": {
+   "prompt": "For small swings, a pendulum's period is T = 2π√(L/g). Rearrange it to write the gravitational acceleration g in terms of L and T; you'll use it with your Planet X measurement.",
+   "setup": "Choose Planet X from the Gravity menu and set Friction to None. Set Length 1 to 0.50 m. Turn on Period Trace. Drag the bob to a release angle of 10° on the protractor, let go, and note the period.",
+   "symbols": [
+    "L",
+    "T"
+   ],
+   "key": "\\frac{4\\pi^2 L}{T^2}",
+   "unknown": "g",
+   "reference_steps": [
+    "T = 2\\pi\\sqrt{\\frac{L}{g}}",
+    "T^2 = \\frac{4\\pi^2 L}{g}",
+    "g = \\frac{4\\pi^2 L}{T^2}"
+   ]
+  }
+ },
+ "cases": [
+  {
+   "id": "q68-only-hf-divided",
+   "question": "68",
+   "answer": "\\frac{hf}{e}-\\phi",
+   "expected_steps": [
+    "dividing every term"
+   ],
+   "must_mention_any": [
+    "work function",
+    "φ",
+    "phi",
+    "every term",
+    "each term",
+    "both terms"
+   ],
+   "expect_right": true
+  },
+  {
+   "id": "q68-f-squared",
+   "question": "68",
+   "answer": "\\frac{hf^2-\\phi}{e}",
+   "expected_steps": [
+    "a power",
+    "a wrong relation"
+   ],
+   "must_mention_any": [
+    "frequency",
+    "squared",
+    "square",
+    "power",
+    "photon energy"
+   ],
+   "expect_right": true
+  },
+  {
+   "id": "q68-e-squared-under-phi",
+   "question": "68",
+   "answer": "\\frac{hf}{e}-\\frac{\\phi}{e^2}",
+   "expected_steps": [
+    "dividing every term",
+    "a power"
+   ],
+   "must_mention_any": [
+    "work function",
+    "φ",
+    "phi",
+    "charge"
+   ],
+   "expect_right": true
+  },
+  {
+   "id": "q68-only-phi-divided",
+   "question": "68",
+   "answer": "hf-\\frac{\\phi}{e}",
+   "expected_steps": [
+    "dividing every term"
+   ],
+   "must_mention_any": [
+    "photon energy",
+    "frequency",
+    "Planck",
+    "every term",
+    "each term",
+    "both terms"
+   ],
+   "expect_right": true
+  },
+  {
+   "id": "q68-h-over-ef",
+   "question": "68",
+   "answer": "\\frac{h}{ef}-\\frac{\\phi}{e}",
+   "expected_steps": [
+    "a wrong relation",
+    "which quantity goes on top"
+   ],
+   "must_mention_any": [
+    "frequency",
+    "photon energy",
+    "top",
+    "bottom"
+   ],
+   "expect_right": true
+  },
+  {
+   "id": "q71-upside-down-constant",
+   "question": "71",
+   "answer": "\\frac{T^2 L}{4\\pi^2}",
+   "expected_steps": [
+    "which quantity goes on top"
+   ],
+   "must_mention_any": [
+    "period",
+    "top",
+    "bottom",
+    "rearrang"
+   ],
+   "expect_right": true
+  },
+  {
+   "id": "q71-t-over-l",
+   "question": "71",
+   "answer": "\\frac{4\\pi^2 T}{L}",
+   "expected_steps": [
+    "which quantity goes on top",
+    "squaring or roots"
+   ],
+   "must_mention_any": [
+    "length",
+    "period",
+    "swap",
+    "top",
+    "bottom"
+   ],
+   "expect_right": false
+  },
+  {
+   "id": "q71-root-kept",
+   "question": "71",
+   "answer": "2\\pi\\sqrt{\\frac{L}{T}}",
+   "expected_steps": [
+    "squaring or roots",
+    "a wrong relation"
+   ],
+   "must_mention_any": [
+    "square",
+    "root",
+    "both sides",
+    "period"
+   ],
+   "expect_right": false
+  },
+  {
+   "id": "q71-pi-unsquared-l-squared",
+   "question": "71",
+   "answer": "\\frac{4\\pi L^2}{T}",
+   "expected_steps": [
+    "squaring or roots",
+    "a power"
+   ],
+   "must_mention_any": [
+    "power",
+    "squared",
+    "square",
+    "length",
+    "period"
+   ],
+   "expect_right": false
+  },
+  {
+   "id": "q71-l-squared-t-unsquared",
+   "question": "71",
+   "answer": "\\frac{4\\pi^2 L^2}{T}",
+   "expected_steps": [
+    "squaring or roots",
+    "a power"
+   ],
+   "must_mention_any": [
+    "power",
+    "squared",
+    "square",
+    "length",
+    "period"
+   ],
+   "expect_right": false
+  }
+ ]
+}

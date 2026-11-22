@@ -1,4 +1,5 @@
-"""The eval of the LLM tasks: `python manage.py evaluate grade_text`.
+"""The eval of the LLM tasks: `python manage.py evaluate grade_text` (and metadata_algebra, grade_algebra,
+in evaluation_algebra.py).
 
 It runs the hand-labelled cases (evals/grade_text/, loaded by eval_cases.py) through the real
 grader, one after another, and saves an EvalRun with one EvalResult per case. A case passes per
@@ -13,6 +14,7 @@ from django.conf import settings
 from django.db import transaction
 
 from .eval_cases import EVALS_DIR, build_question, load_cases
+from .evaluation_algebra import run_grade_algebra, run_metadata_algebra
 from .grading.text import grade_text_detailed
 from .grading.text_llm import CREDIT_VALUE
 from .grading.text_result import TextGrade
@@ -230,7 +232,7 @@ def output_dict(grade, latency_ms, verdict):
 
 # --- Tasks and clean-up ---
 
-TASKS = {"grade_text": run_grade_text}
+TASKS = {"grade_text": run_grade_text, "metadata_algebra": run_metadata_algebra, "grade_algebra": run_grade_algebra}
 
 
 def run_evaluation(task=None, **options):

@@ -5,8 +5,11 @@ import { isNotFound, orderForCompare, toggleSelection } from "../evaluation/eval
 import LiveUsage from "../components/eval/LiveUsage";
 import RunCompare from "../components/eval/RunCompare";
 import RunsTable from "../components/eval/RunsTable";
+import AlgebraEvalSection from "../components/eval/AlgebraEvalSection";
+import { ALGEBRA_TASKS } from "../evaluation/algebraEval";
 
-// The eval of the text-answer grader: every run, a comparison of one or two runs, and live usage.
+// The evals: the text-answer grader (every run, a comparison of one or two runs), then the algebra arm's
+// two LLM tasks, each in its own section, and live usage.
 // This page does all the fetching; the components under components/eval/ only display what they're given.
 
 function NoRunsYet() {
@@ -34,8 +37,8 @@ export default function Evaluation() {
       .then((data) => {
         setRuns(data);
         setRunsStatus("ok");
-        // Start on the latest comparison: the two newest runs (or the only one).
-        setSelected(data.slice(0, 2).map((run) => run.id));
+        // Start on the latest comparison: the two newest text-grader runs (or the only one).
+        setSelected(data.filter((run) => run.task === "grade_text").slice(0, 2).map((run) => run.id));
       })
       // A 404 means the eval API isn't deployed yet: that's "no runs", not a failure.
       .catch((err) => setRunsStatus(isNotFound(err) ? "missing" : "error"));
@@ -64,7 +67,8 @@ export default function Evaluation() {
 
   const chosen = selected.map((id) => details[id]).filter(Boolean);
   const stillLoading = chosen.length < selected.length && !detailError;
-  const noRuns = runsStatus === "missing" || (runsStatus === "ok" && runs.length === 0);
+  const textRuns = runs.filter((run) => run.task === "grade_text");
+  const noRuns = runsStatus === "missing" || (runsStatus === "ok" && textRuns.length === 0);
 
   return (
     <Stack spacing={3}>
@@ -82,9 +86,9 @@ export default function Evaluation() {
       )}
       {noRuns && <NoRunsYet />}
 
-      {runsStatus === "ok" && runs.length > 0 && (
+      {runsStatus === "ok" && textRuns.length > 0 && (
         <>
-          <RunsTable runs={runs} selected={selected} onToggle={(id) => setSelected((s) => toggleSelection(s, id))} />
+          <RunsTable runs={textRuns} selected={selected} onToggle={(id) => setSelected((s) => toggleSelection(s, id))} />
           {selected.length === 0 && (
             <Typography color="text.secondary">Tick a run to see its cases, or two to compare them.</Typography>
           )}
@@ -93,6 +97,8 @@ export default function Evaluation() {
           {!stillLoading && chosen.length > 0 && <RunCompare runs={orderForCompare(chosen)} />}
         </>
       )}
+
+      {runsStatus === "ok" && ALGEBRA_TASKS.map((task) => <AlgebraEvalSection key={task} task={task} runs={runs} />)}
 
       <LiveUsage status={usage.status} data={usage.data} />
     </Stack>

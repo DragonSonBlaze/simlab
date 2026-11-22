@@ -76,7 +76,18 @@ def metrics(results):
     }
 
 
-MALFORMED = ("invalid:", "incomplete", "bad_json")  # llm.py's codes for a reply worth the one retry
+MALFORMED = ("invalid:", "incomplete", "bad_json")
+
+
+def task_metrics(task, results):
+    """The numbers that suit each algebra task (grade_text's are in "metrics")."""
+    from .evaluation_algebra import feedback_metrics, metadata_metrics
+
+    if task == "metadata_algebra":
+        return metadata_metrics(results)
+    if task == "grade_algebra":
+        return feedback_metrics(results)
+    return {}  # llm.py's codes for a reply worth the one retry
 
 
 def run_summary(run, results, calls):
@@ -96,9 +107,11 @@ def run_summary(run, results, calls):
         "pass_rate": run.passed / run.total if run.total else None,
         "score": run.score,
         "metrics": metrics(results),
-        "grading_cost": cost(c for c in calls if c.stage == "grade_text"),
-        # Grading replies that were malformed (e.g. a quote not in the answer): each one used the retry.
-        "grading_retries": sum(1 for c in calls if c.stage == "grade_text" and not c.ok and c.error.startswith(MALFORMED)),
+        # The task's own calls (grade_text, metadata_algebra or grade_algebra); moderation is free and separate.
+        "grading_cost": cost(c for c in calls if c.stage == run.task),
+        # Replies that were malformed (e.g. a quote not in the answer): each one used the retry.
+        "grading_retries": sum(1 for c in calls if c.stage == run.task and not c.ok and c.error.startswith(MALFORMED)),
+        "task_metrics": task_metrics(run.task, results),
         "judge_cost": cost(c for c in calls if c.stage == "judge_feedback"),
     }
 
