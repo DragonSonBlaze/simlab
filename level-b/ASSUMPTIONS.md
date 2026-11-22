@@ -51,3 +51,15 @@ Where the task left a choice open, what I assumed, and the limits I know of. Lev
 - **The symbol `d`.** Level (a)'s LaTeX reader takes `d` followed by a command (`d\sin\theta`) as a differential, so a student's natural answer would be read as a symbol "dsin". I found this while checking the examples. Level (a) is frozen, so level (b) avoids it: the gate rejects algebra keys that use `d`, and the wave example calls the separation `s`.
 - **Similarity to the examples is measured on the text.** A question that copies an example's idea in new words passes the novelty check; the review and the author catch that.
 - **Generation runs in a background thread.** A server restart loses a running generation; it's marked failed after 5 minutes, and the author starts it again.
+- **Quotes must be real quotes.** A fact's quote must be at least 3 words (one or two words match almost anywhere on a card and prove nothing), start and end on whole words, and come from one card field. Typography doesn't matter: curly or straight quotes, dashes, the minus sign, odd spaces and punctuation around the quote are all tolerated.
+- **Smaller gaps the b1 review found, left as they are** (none is a crash; every crash exits gracefully, `DESIGN.md` §3 step 3):
+  - the copy check (G12) compares whole prompts, so an example's first sentence plus a new one, or the same sentences reordered, can pass;
+  - a slot's two versions aren't compared with each other, and challenge titles aren't compared with existing ones (only sent to the model to avoid);
+  - G10 doesn't use level (a)'s "a term from another sim" check (it fired wrongly on two good examples), and an option must be at least 3 words, so a one-word option like "Doubles" is rejected;
+  - the "possibly hidden number" warning, for a sim with no example file, only looks at the prompt and set-up steps;
+  - a control with only a minimum or only a maximum on its card is treated as having no range (a warning, not a reject);
+  - G6 accepts any word from the control's description ("Planet" for "Planet X"), as the design words it;
+  - a rubric point with a line break in it becomes two rubric lines;
+  - a question that lists no controls or nothing observed passes;
+  - the Wave Interference example has no question serving its first learning goal, so G17 warns on it.
+

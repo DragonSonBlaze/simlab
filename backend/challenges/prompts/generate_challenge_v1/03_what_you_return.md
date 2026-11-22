@@ -5,7 +5,7 @@ Return the fields in this order. Every reason comes before the decision it suppo
 - title, then statement.
 - slots: one entry per requested slot, with slot and exactly 2 candidates. Each candidate, in this order:
   - goal (the number of the learning goal it serves), facts_used (fact ids), scenario (why this set-up shows the idea);
-  - controls_used, observes, sim_setup (control name: starting value), setup_instructions (the steps the student follows, naming each control by its label and stating every sim_setup value), measured_with (a tool or readout, or "");
+  - controls_used, observes, sim_setup (one entry for every control in the simulation: the starting value for a control this question sets, and null for every control it does not set), setup_instructions (the steps the student follows, naming each control by its label and stating every sim_setup value), measured_with (a tool or readout, or "");
   - kind (predict, experiment, measure or explain), then prompt;
   - one answer block for the slot's answer_type; the other two are null:
     - choice: options (3 to 5, each with misconception, text, feedback; misconception is empty for the right option only), then why_right (naming fact ids), then answer (the right option's index, from 0);

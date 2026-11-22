@@ -33,4 +33,4 @@ Every field, by the gate in `level-b/DESIGN.md` §3: the schema (G1), level (a)'
 
 ## Word count
 
-Parts 01–05 joined: about 600 words (605 in draft 1), as for level (a)'s prompts.
+Parts 01–05 joined: about 600 words (629 in draft 1, after adding the sim_setup null rule and titles in `avoid`), as for level (a)'s prompts.

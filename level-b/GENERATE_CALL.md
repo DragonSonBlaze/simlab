@@ -40,7 +40,7 @@ What can't be checked by code goes to the evaluate call and to the author.
 | Model | gpt-5.4-mini; gpt-5.5 compared in the eval |
 | Reasoning | `none` |
 | Temperature | 0.7 to start; the eval compares 0.3, 0.7 and 1.0 |
-| Output | strict JSON schema, built per sim (§4); within OpenAI's strict-mode limits, checked in code before the call and accepted live for all five sims on 2026-11-23 |
+| Output | strict JSON schema, built per sim (§4); within OpenAI's strict-mode limits, checked in code before the call and accepted by OpenAI for all five sims in a one-off manual check on 2026-11-22 (a script run once by hand, not part of the code or the tests) |
 | `max_output_tokens` | 8,000 (three slots × two candidates, with their explanations) |
 | Deadline | 120 s; it runs in the background, so the author isn't held on one request |
 | Retry | once, only on a malformed reply (`complete_json`, as level (a)) |
