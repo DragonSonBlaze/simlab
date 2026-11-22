@@ -8,6 +8,11 @@ The checks run on one candidate at a time (check_candidate), plus the plan once 
 title, statement). No LLM and no moderation request: check_outputs is called with moderate=False. The one
 request to moderation per run belongs to the runner (b5).
 
+Never a crash (DESIGN §3 step 3): every public entry point (check_reply, check_plan, check_candidate,
+check_between) answers a bad reply, a bad card or a bad request with a reject, never an exception. The known
+failures are handled where they happen; the try/except at the entry points is the last-resort net (safety.py),
+off while tests run so that a bug still fails its test.
+
 Level (a) is used as a library, read-only: ChallengeWriteSerializer (G2), check_setup (G7),
 check_leaked_answers (G11), read / symbol_name (G3), steps_hold (G16), check_outputs / context_for (G10, G11).
 """
@@ -20,10 +25,12 @@ from ..checks import check_leaked_answers, check_setup, is_number, number_tokens
 from ..grading.algebra.derivation import steps_hold
 from ..grading.algebra.parse import Unreadable, read, read_relation, symbol_name
 from ..guardrails.output import check_outputs, context_for
-from . import novelty, policies, schema
+from . import brief, novelty, policies, safety, schema
 from .bank import bank_questions, example_for, hidden_values, load_bank
 from .brief import Card, possible_hidden_numbers
 from .convert import ANSWER_BLOCKS, question_payload
+from .folding import fold, fold_quote
+from .safety import INTERNAL
 
 REJECT, WARN = "reject", "warn"
 MIN_QUOTE_WORDS = 3  # a quote shorter than this proves nothing about the card
@@ -64,6 +71,23 @@ def fired(results, level=REJECT):
     return {r.check for r in results if r.level == level}
 
 
+def crash(where, exc, level=REJECT):
+    """The Result for an exception the net caught: logged with its traceback, and treated as a failure."""
+    safety.log_crash(where, exc)
+    return Result(INTERNAL, level, f"{where} crashed ({safety.describe(exc)}), so it is treated as rejected", where)
+
+
+def card_reject(ctx):
+    """One G13 reject per problem of the card, [] when it is usable. Checked before level (a)'s code is called."""
+    return [reject("G13", f"this sim's card can't be used for generation: {p}", "card") for p in ctx.card.problems]
+
+
+def goals_of(plan):
+    """The plan's learning goals, [] when the plan or the field isn't what it should be (G1 reports that)."""
+    goals = plan.get("learning_goals") if isinstance(plan, dict) else None
+    return goals if isinstance(goals, list) else []
+
+
 # --- What a check needs to know ---------------------------------------------------------------------
 
 
@@ -86,15 +110,21 @@ class GateContext:
 
 
 def fact_problems(facts, card):
-    """{fact id: reason} for every fact whose quote is not on the card word for word (G14)."""
-    text = normal(card.text())
+    """{fact id: reason} for every fact whose quote is not on the card word for word (G14).
+
+    Both sides are folded first (folding.fold): case, spacing, curly quotes, dashes, ligatures, superscripts and
+    invisible characters don't matter. A quote has to sit inside one text of the card (a description, the physics,
+    a label, a note ...), starting and ending at a word boundary; the punctuation around it is not part of it,
+    and an ellipsis inside it is not allowed (that is two quotes)."""
     found = {}
     for fact in facts:
-        quote = normal(fact.get("quote"))
+        quote = fold_quote(fact.get("quote"))
         if len(quote.split()) < MIN_QUOTE_WORDS:
             found[fact["id"]] = f"the quote of {fact['id']} is too short to check"
-        elif quote not in text:
-            found[fact["id"]] = f"the quote of {fact['id']} isn't on the card"
+        else:
+            pattern = re.compile(r"(?<!\w)" + re.escape(quote) + r"(?!\w)")
+            if not any(pattern.search(segment) for segment in card.folded_segments()):
+                found[fact["id"]] = f"the quote of {fact['id']} isn't on the card"
     return found
 
 
@@ -107,6 +137,7 @@ def make_context(simulation, slot, plan, *, bank=None, skip=None, existing=()):
     card = Card(simulation)
     known = example_for(bank, card.title)
     plan = plan if isinstance(plan, dict) else {}  # a malformed reply is G1's to report, not a crash here
+    existing = [prompt for prompt in existing if isinstance(prompt, str)] if isinstance(existing, (list, tuple)) else []
     raw_facts = plan.get("facts") if isinstance(plan.get("facts"), list) else []
     facts = [f for f in raw_facts if isinstance(f, dict) and isinstance(f.get("id"), str)]
     references = [
@@ -133,8 +164,8 @@ def make_context(simulation, slot, plan, *, bank=None, skip=None, existing=()):
 
 
 def normal(text):
-    """Lower case, whitespace collapsed: the way a quote is compared with the card."""
-    return " ".join(str(text or "").lower().split())
+    """The way two option texts are compared (G3): folded, so "doesn't" and "doesn’t" are the same."""
+    return fold(text)
 
 
 def setup_of(candidate):
@@ -209,7 +240,8 @@ def plan_issues(reply, ctx):
         for i, fact_id in enumerate(ids):
             if isinstance(fact_id, str) and not FACT_ID.fullmatch(fact_id):
                 found.append(schema.Issue(f"facts.{i}.id", "format", f"{fact_id!r} isn't an id like f1"))
-        if len(set(ids)) != len(ids):
+        text_ids = [i for i in ids if isinstance(i, str)]  # a non-text id is a type issue already (and may not be hashable)
+        if len(set(text_ids)) != len(text_ids):
             found.append(schema.Issue("facts", "format", "two facts have the same id"))
     low, high = schema.LIMITS["slots.*.candidates"]
     for i, slot in enumerate(reply.get("slots") if isinstance(reply.get("slots"), list) else []):
@@ -299,7 +331,10 @@ def symbol_in_text(symbol, text):
     """Does the question's text mention this LaTeX symbol? "\\Phi" counts as Φ, "m_1" as m_1, m1 or m₁."""
     symbol = symbol.strip()
     if symbol.startswith("\\"):
-        command = re.match(r"\\([A-Za-z]+)", symbol).group(1)  # a subscript on a Greek letter is not looked for
+        found = re.match(r"\\([A-Za-z]+)", symbol)
+        if not found:
+            return False  # "\\," or "\\1": a backslash with no command name
+        command = found.group(1)  # a subscript on a Greek letter is not looked for
         return f"\\{command}" in text or any(ch in text for ch in GREEK.get(command, ""))
     base, _, sub = symbol.partition("_")
     sub = sub.strip("{} ")
@@ -507,8 +542,8 @@ def g11_leaks(candidate, ctx, guard=None):
     found = [r for r in guard if r.check == "G11"]
     question = {**question_payload(candidate, ctx.answer_type), "wrong_answers": []}
     data = {
-        "statement": ctx.plan.get("statement", ""),
-        "learning_goals": list(ctx.plan.get("learning_goals", [])),
+        "statement": ctx.plan.get("statement") if isinstance(ctx.plan.get("statement"), str) else "",
+        "learning_goals": [g for g in goals_of(ctx.plan) if isinstance(g, str)],
         "questions": [question],
     }
     found += [reject("G11", p["message"], p["field"]) for p in check_leaked_answers(data)]
@@ -598,7 +633,7 @@ def g14_candidate(candidate, ctx):
 def g15_references(candidate, ctx):
     found = []
     goal, facts_used = candidate["goal"], candidate["facts_used"]
-    goals = len(ctx.plan.get("learning_goals", []))
+    goals = len(goals_of(ctx.plan))
     if not 1 <= goal <= goals:
         found.append(reject("G15", f"goal {goal} isn't one of the {goals} learning goals", "goal"))
     if not facts_used:
@@ -691,49 +726,77 @@ BLOCKING = {"type", "missing"}
 
 
 def check_candidate(candidate, ctx):
-    """G1 to G16 for one candidate, as a list of Results."""
-    issues = candidate_issues(candidate, ctx)
-    results = g1_candidate(candidate, ctx, issues)
-    if any(issue.kind in BLOCKING for issue in issues):
+    """G1 to G16 for one candidate, as a list of Results. Never raises (see safety.py for the last resort)."""
+    results = []
+    try:
+        if ctx.card.problems:
+            return card_reject(ctx)  # level (a)'s code is never called with a card it can't read
+        issues = candidate_issues(candidate, ctx)
+        results = g1_candidate(candidate, ctx, issues)
+        if any(issue.kind in BLOCKING for issue in issues):
+            return results
+        guard = guard_candidate(candidate, ctx)
+        results += g2_serializer(candidate, ctx) + g3_answer_rules(candidate, ctx)
+        for check in (g4_names, g5_ranges, g6_options, g7_steps, g8_observables, g9_numbers):
+            results += check(candidate, ctx)
+        results += g10_text_policy(candidate, ctx, guard) + g11_leaks(candidate, ctx, guard)
+        for check in (g12_novelty, g13_candidate, g14_candidate, g15_references, g16_derivation):
+            results += check(candidate, ctx)
         return results
-    guard = guard_candidate(candidate, ctx)
-    results += g2_serializer(candidate, ctx) + g3_answer_rules(candidate, ctx)
-    for check in (g4_names, g5_ranges, g6_options, g7_steps, g8_observables, g9_numbers):
-        results += check(candidate, ctx)
-    results += g10_text_policy(candidate, ctx, guard) + g11_leaks(candidate, ctx, guard)
-    for check in (g12_novelty, g13_candidate, g14_candidate, g15_references, g16_derivation):
-        results += check(candidate, ctx)
-    return results
+    except Exception as exc:
+        if not safety.net_on():
+            raise
+        return results + [crash("the candidate", exc)]
 
 
 def check_plan(reply, slots, ctx):
     """The checks on the plan: G1 (fields, facts, slots), G13 (title, statement, goals, slots), G14 (quotes),
     and the guard on the title, statement, goals, storyline and facts. A reject here fails the run (G13)
-    or drops a fact (G14)."""
-    issues = plan_issues(reply, ctx)
-    results = g1_plan(reply, ctx, issues)
-    if any(issue.kind in BLOCKING for issue in issues):
-        return results  # a field is missing or has the wrong type: nothing else can be read
-    return results + g13_plan(reply, slots) + g14_facts(reply, ctx) + guard_plan(reply, ctx)
+    or drops a fact (G14). Never raises."""
+    results = []
+    try:
+        if ctx.card.problems:
+            return card_reject(ctx)
+        issues = plan_issues(reply, ctx)
+        results = g1_plan(reply, ctx, issues)
+        if any(issue.kind in BLOCKING for issue in issues):
+            return results  # a field is missing or has the wrong type: nothing else can be read
+        results += g13_plan(reply, slots)
+        results += g14_facts(reply, ctx)
+        results += guard_plan(reply, ctx)
+        return results
+    except Exception as exc:
+        if not safety.net_on():
+            raise
+        return results + [crash("the plan", exc)]
 
 
 def check_reply(simulation, reply, slots, *, bank=None, existing=()):
     """The whole gate on a reply: {"plan": results, "slots": [[results of each candidate] per slot]}.
 
-    Never raises on a bad reply or a bad card: a card that can't be used is a G13 reject before anything else,
-    and a reply whose plan can't be read (not an object, a field missing or of the wrong type) stops at G1."""
-    bank = load_bank() if bank is None else bank
-    problems = schema.card_problems(Card(simulation))
-    if problems:
-        return {"plan": [reject("G13", f"this sim's card can't be used for generation: {p}") for p in problems], "slots": []}
-    plan_context = make_context(simulation, slots[0], reply, bank=bank, existing=existing)
-    out = {"plan": check_plan(reply, slots, plan_context), "slots": []}
-    if any(issue.kind in BLOCKING for issue in plan_issues(reply, plan_context)):
-        return out  # the plan can't be read, so neither can the slots
-    for slot, entry in zip(slots, reply.get("slots", [])):
-        context = make_context(simulation, slot, reply, bank=bank, existing=existing)
-        out["slots"].append([check_candidate(candidate, context) for candidate in entry.get("candidates", [])])
-    return out
+    Never raises on a bad reply, a bad card or a bad request: a request or a card that can't be used is a G13
+    reject before anything else, and a reply whose plan can't be read (not an object, a field missing or of the
+    wrong type) stops at G1. A crash inside one candidate costs that candidate only (check_candidate)."""
+    try:
+        bank = load_bank() if bank is None else bank
+        bad = brief.slot_problems(slots)
+        if bad:
+            return {"plan": [reject("G13", "the request can't be used: " + "; ".join(bad), "request")], "slots": []}
+        problems = schema.card_problems(Card(simulation))
+        if problems:
+            return {"plan": [reject("G13", f"this sim's card can't be used for generation: {p}", "card") for p in problems], "slots": []}
+        plan_context = make_context(simulation, slots[0], reply, bank=bank, existing=existing)
+        out = {"plan": check_plan(reply, slots, plan_context), "slots": []}
+        if any(issue.kind in BLOCKING for issue in plan_issues(reply, plan_context)):
+            return out  # the plan can't be read, so neither can the slots
+        for slot, entry in zip(slots, reply.get("slots", [])):
+            context = make_context(simulation, slot, reply, bank=bank, existing=existing)
+            out["slots"].append([check_candidate(candidate, context) for candidate in entry.get("candidates", [])])
+        return out
+    except Exception as exc:
+        if not safety.net_on():
+            raise
+        return {"plan": [crash("the reply", exc)], "slots": []}
 
 
 # --- G17, G18: between the chosen questions --------------------------------------------------------------------
@@ -744,20 +807,26 @@ def check_between(reply, chosen):
 
     G17 (warn): every learning goal is served by at least one chosen question.
     G18 (reject): no chosen question is a near-copy of another; the later one is rejected, so the pick can try
-    that slot's other candidate. Whether the questions fit together beyond this is the evaluate call's job."""
-    found = []
-    chosen = [c if isinstance(c, dict) else {} for c in (chosen if isinstance(chosen, list) else [])]
-    goals = reply.get("learning_goals") if isinstance(reply, dict) else None
-    served = {c.get("goal") for c in chosen}
-    for number in range(1, len(goals) + 1 if isinstance(goals, list) else 1):
-        if number not in served:
-            found.append(warn("G17", f"no question serves learning goal {number}", "learning_goals"))
-    for j, later in enumerate(chosen):
-        for i in range(j):
-            score = novelty.similarity(str(chosen[i].get("prompt", "")), str(later.get("prompt", "")))
-            if score >= novelty.THRESHOLD:
-                found.append(reject("G18", f"slot {j + 1}'s question is a near-copy of slot {i + 1}'s (similarity {score:.2f})", f"slots.{j}"))
-    return found
+    that slot's other candidate. Whether the questions fit together beyond this is the evaluate call's job.
+    Never raises: anything unexpected is one INTERNAL warning."""
+    try:
+        found = []
+        chosen = [c if isinstance(c, dict) else {} for c in (chosen if isinstance(chosen, list) else [])]
+        goals = reply.get("learning_goals") if isinstance(reply, dict) else None
+        served = {c.get("goal") for c in chosen if type(c.get("goal")) is int}
+        for number in range(1, len(goals) + 1 if isinstance(goals, list) else 1):
+            if number not in served:
+                found.append(warn("G17", f"no question serves learning goal {number}", "learning_goals"))
+        for j, later in enumerate(chosen):
+            for i in range(j):
+                score = novelty.similarity(str(chosen[i].get("prompt", "")), str(later.get("prompt", "")))
+                if score >= novelty.THRESHOLD:
+                    found.append(reject("G18", f"slot {j + 1}'s question is a near-copy of slot {i + 1}'s (similarity {score:.2f})", f"slots.{j}"))
+        return found
+    except Exception as exc:
+        if not safety.net_on():
+            raise
+        return [crash("the checks between questions", exc, level=WARN)]
 
 
 CHECKS["G17"] = CHECKS["G18"] = (check_between,)

@@ -1,6 +1,7 @@
 """Shared set-up for the generator's tests: the five sim cards from the fixture, and the example bank run
 through the gate. Not a test module (its name doesn't start with "test")."""
 
+import copy
 from unittest import mock
 
 from django.test import TestCase
@@ -59,3 +60,98 @@ class GateTestCase(TestCase):
         context = gate.make_context(simulation, self.slot(example, index), reply, bank=bank, skip=skip, existing=existing)
         plan_results = gate.check_plan(reply, self.slots(example), context)
         return plan_results, gate.check_candidate(candidate, context)
+
+
+# --- Shared by the crash tests (tests_malformed, tests_never_crash, tests_convert) -------------------------------
+
+DELETE = object()  # the operation "remove the key or list item", as a value in the lists below
+
+
+def hostile_values():
+    """The values every field is broken with, in this order (a fresh list each time, because a test may keep one)."""
+    return [
+        None, "", "x", "‮\u0000", 0, -1, 1.5, 10**30, float("nan"), True, [], {}, [None], [[]], [{}], {"a": 1},
+    ]
+
+
+def card_fields(**overrides):
+    """The fields of a small, usable card; `overrides` replace some. A value of DELETE removes the field."""
+    fields = {
+        "title": "Cart",
+        "description": "A cart on a track.",
+        "physics_model": "Newton's second law: F = m a",
+        "parameters": [{"name": "x", "label": "X", "unit": "m", "min": 0, "max": 1, "control": "slider"}],
+        "readouts": [{"name": "r", "label": "R", "unit": "m", "note": "n"}],
+        "tools": [{"name": "t", "label": "T", "reads": "length in cm"}],
+    }
+    fields.update(overrides)
+    return {key: value for key, value in fields.items() if value is not DELETE}
+
+
+def card_sim(**overrides):
+    """An unsaved Simulation with those fields (not saved: a bad card in the database would be read by level
+    (a)'s guard for every other sim, and some values, like NaN, can't be stored as JSON anyway)."""
+    return Simulation(**card_fields(**overrides))
+
+
+def request_variants():
+    """Slots that can't be used as a request."""
+    good = {"slot": 1, "pattern": "p", "answer_type": "choice"}
+    return [
+        [], None, "x", 5, {}, [None], [{}], [{"slot": 1}],
+        [{"slot": 1, "pattern": "p", "answer_type": "numeric"}],
+        [{"slot": "1", "pattern": "p", "answer_type": "choice"}],
+        [{"slot": 2, "pattern": "p", "answer_type": "choice"}],
+        [{"slot": True, "answer_type": "choice"}],
+        [{**good, "slot": n} for n in range(1, 7)],
+        [{"slot": 1, "pattern": ["x"], "answer_type": "choice"}],
+    ]
+
+
+def unusable_card_variants():
+    """(label, unsaved Simulation) for cards that can't be used for generation: a G13 reject, never a crash."""
+    base, found = card_fields(), []
+    groups = ("parameters", "readouts", "tools")
+    for group in groups:
+        for value in ("abc", 5, {"a": 1}, [5], ["x"], [[]], [None]):
+            found.append((f"{group} = {value!r}", card_sim(**{group: value})))
+        for name in (5, ["a"], {}, True, "has space", "é", "5x", "a" * 65):
+            found.append((f"{group} item name {name!r}", card_sim(**{group: [{**base[group][0], "name": name}]})))
+    found.append(("duplicate control", card_sim(parameters=base["parameters"] * 2)))
+    found.append(("duplicate readout", card_sim(readouts=base["readouts"] * 2)))
+    found.append(("a tool named like a readout", card_sim(tools=[{**base["tools"][0], "name": "r"}])))
+    for group, fields in (("parameters", ("label", "unit", "control")), ("readouts", ("label", "unit", "note")), ("tools", ("label", "reads"))):
+        for field in fields:
+            for value in (5, 1.5, [], {}, True, 0):
+                found.append((f"{group}.{field} = {value!r}", card_sim(**{group: [{**base[group][0], field: value}]})))
+    for field in ("description", "physics_model"):
+        for value in (5, [], {}, True, 0):
+            found.append((f"{field} = {value!r}", card_sim(**{field: value})))
+    return found
+
+
+def clean_card_variants():
+    """(label, unsaved Simulation) for cards with odd but harmless values: no G13, everything still works."""
+    base, found = card_fields(), []
+    for field in ("min", "max", "default"):
+        for value in ("0", [], float("nan"), None, True):
+            found.append((f"{field} = {value!r}", card_sim(parameters=[{**base["parameters"][0], field: value}])))
+    for group, fields in (("parameters", ("label", "unit", "control")), ("readouts", ("label", "unit", "note")), ("tools", ("label", "reads"))):
+        for field in fields:
+            found.append((f"{group}.{field} = None", card_sim(**{group: [{**base[group][0], field: None}]})))
+    for name in (None, ""):
+        found.append((f"an item named {name!r}", card_sim(parameters=base["parameters"] + [{"name": name, "label": "?"}])))
+    found.append(("readouts = None", card_sim(readouts=None)))
+    found.append(("tools = None", card_sim(tools=None)))
+    found.append(("description and physics_model None", card_sim(description=None, physics_model=None)))
+    return found
+
+
+def fit_to_card_sim(reply):
+    """The reply with its candidates rewritten to the names of card_fields()'s sim (x, r, t), so the checks go on
+    past G1 and reach level (a)'s code. Choice, text and algebra questions keep their own blocks."""
+    reply = copy.deepcopy(reply)
+    for slot in reply["slots"]:
+        for candidate in slot["candidates"]:
+            candidate.update(sim_setup={"x": 0.5}, controls_used=["x"], observes=["r"], measured_with="t")
+    return reply

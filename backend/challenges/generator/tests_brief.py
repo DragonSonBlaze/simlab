@@ -130,7 +130,8 @@ class InputsTests(SimpleTestCase):
 
     def test_the_number_of_questions_is_one_to_five(self):
         self.assertTrue(check_inputs("", default_slots(0)))
-        self.assertTrue(check_inputs("", default_slots(6)))
+        six = default_slots(5) + [{"slot": 6, "pattern": "predict", "answer_type": "choice"}]  # default_slots stops at 5
+        self.assertTrue(check_inputs("", six))
         self.assertEqual(check_inputs("", default_slots(5)), [])
 
     def test_numeric_answers_stay_frozen(self):

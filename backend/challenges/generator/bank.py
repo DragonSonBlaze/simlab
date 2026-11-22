@@ -27,7 +27,7 @@ def example_for(bank, title):
     """The example activity of the simulation with this card title, or None. Matched on the title, because
     database ids differ between machines."""
     for example in bank:
-        if example["simulation"]["title"] == title:
+        if isinstance(example, dict) and (example.get("simulation") or {}).get("title") == title:
             return example
     return None
 

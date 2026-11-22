@@ -8,6 +8,7 @@ from ..author_serializers import ChallengeWriteSerializer
 from ..models import Simulation
 from .bank import load_bank
 from .brief import Card
+from .harness import hostile_values
 from .convert import challenge_payload, example_as_reply, example_candidate, question_payload, without_unset
 
 # What the author API takes: an example's question without its meta and why.
@@ -102,6 +103,16 @@ class RoundTripTests(TestCase):
                 serializer = ChallengeWriteSerializer(data=challenge_payload(sim.pk, plan, chosen))
                 self.assertTrue(serializer.is_valid(), serializer.errors)
 
+    def test_every_bank_file_loads_and_converts(self):
+        bank = load_bank()
+        self.assertEqual(len(bank), 5)
+        for example in bank:
+            title = example["simulation"]["title"]
+            with self.subTest(title):
+                card = Card(Simulation.objects.get(title=title))
+                reply = example_as_reply(example, card, candidates_per_slot=2)
+                self.assertEqual(len(reply["slots"]), len(example["challenge"]["questions"]))
+
 
 class ReplyIntoTheAuthorsPayloadTests(SimpleTestCase):
     def setUp(self):
@@ -142,3 +153,80 @@ class ReplyIntoTheAuthorsPayloadTests(SimpleTestCase):
         self.assertEqual((payload["simulation"], payload["title"]), (3, self.example["challenge"]["title"]))
         self.assertEqual(payload["learning_goals"], self.example["challenge"]["learning_goals"])
         self.assertEqual([q["answer_type"] for q in payload["questions"]], ["choice", "text", "algebra"])
+
+
+QUESTION_KEYS = set(API_FIELDS)
+
+
+class ConvertersAreTotalTests(TestCase):
+    """question_payload and challenge_payload accept anything: a rejected candidate may still be kept (D5)."""
+
+    fixtures = ["examples"]
+
+    def setUp(self):
+        self.example = next(e for e in load_bank() if e["simulation"]["title"].startswith("Faraday"))
+        self.card = Card(Simulation.objects.get(title=self.example["simulation"]["title"]))
+        self.good = example_candidate(self.example, 0, self.card)
+
+    def candidates(self):
+        """None, strings, empty objects, a good candidate with each top-level field set to each hostile value, and
+        with each of choice, text and algebra set to None, [], "x" and {}."""
+        yield None
+        yield "x"
+        yield {}
+        for field in self.good:
+            for value in hostile_values():
+                found = copy.deepcopy(self.good)
+                found[field] = value
+                yield found
+        for block in ("choice", "text", "algebra"):
+            for value in (None, [], "x", {}):
+                found = copy.deepcopy(self.good)
+                found[block] = value
+                yield found
+
+    def assertQuestion(self, question):
+        self.assertIsInstance(question, dict)
+        self.assertEqual(set(question), QUESTION_KEYS)
+        for field in ("choices", "choice_feedback", "symbols"):
+            self.assertIsInstance(question[field], list, field)
+        self.assertIsInstance(question["rubric"], str)
+        self.assertIsInstance(question["sim_setup"], dict)
+
+    def test_a_question_is_made_of_any_candidate(self):
+        for candidate in self.candidates():
+            for answer_type in ("choice", "text", "algebra", "numeric", None):
+                self.assertQuestion(question_payload(candidate, answer_type))
+
+    def test_the_input_is_not_changed(self):
+        candidate = copy.deepcopy(self.good)
+        question_payload(candidate, "choice")
+        self.assertEqual(candidate, self.good)
+
+    def test_a_bad_choice_answer_is_none_not_a_bool_or_a_text(self):
+        for answer in (True, "1", 1.0, None, [1]):
+            candidate = copy.deepcopy(self.good)
+            candidate["choice"]["answer"] = answer
+            self.assertIsNone(question_payload(candidate, "choice")["answer"], answer)
+        self.assertEqual(question_payload(self.good, "choice")["answer"], 2)
+
+    def test_an_unknown_answer_type_has_no_answer(self):
+        question = question_payload(self.good, "numeric")
+        self.assertEqual((question["answer"], question["choices"], question["rubric"], question["symbols"]), (None, [], "", []))
+
+    def test_a_challenge_is_made_of_any_plan_and_any_choice_of_questions(self):
+        plans = [None, "x", 5, [], {}] + [{"title": v, "statement": v, "learning_goals": v} for v in hostile_values()]
+        plans.append({"title": "T", "statement": "S", "learning_goals": [1, "g", None]})
+        for plan in plans:
+            for chosen in ([(self.good, "choice")], None, [None], ["x"], [(1,)], 5, [(self.good, "choice", 3)], [[self.good, "text"]]):
+                payload = challenge_payload(1, plan, chosen)
+                self.assertIsInstance(payload["questions"], list)
+                self.assertTrue(all(isinstance(g, str) for g in payload["learning_goals"]))
+                self.assertIsInstance(payload["title"], str)
+                for question in payload["questions"]:
+                    self.assertQuestion(question)
+        self.assertEqual(len(challenge_payload(1, {}, [(self.good, "choice"), None])["questions"]), 2)
+
+    def test_without_unset_of_a_non_object_is_empty(self):
+        for value in (None, "x", 5, [], [1]):
+            self.assertEqual(without_unset(value), {})

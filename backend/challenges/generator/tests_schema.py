@@ -76,8 +76,8 @@ class BuiltFromTheCardTests(TestCase):
 
     def test_a_card_with_nothing_to_observe_is_refused(self):
         bare = Simulation.objects.create(title="Bare", parameters=[{"name": "x", "label": "X", "unit": "m"}])
-        with self.assertRaises(ValueError):
-            schema.candidate_schema(Card(bare))
+        schema.candidate_schema(Card(bare))  # must not raise: an empty enum, refused by card_problems
+        self.assertTrue(any("nothing can be observed" in p for p in schema.card_problems(Card(bare))))
 
     def test_only_keywords_the_structured_output_api_accepts(self):
         allowed = {"type", "properties", "required", "additionalProperties", "items", "enum", "anyOf"}

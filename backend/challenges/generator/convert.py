@@ -5,7 +5,8 @@
    shows these to the model, and the seeded-defect tests start from them.
 2. reply candidate -> the author API's question, which level (a)'s serializer checks (G2) and the editor opens.
 
-No LLM, no database.
+No LLM, no database. The reply -> question converters are total (they accept anything); the example ->
+reply ones read the bundled bank only, so a broken example raises: that is a developer error.
 """
 
 import copy
@@ -89,8 +90,22 @@ def example_as_reply(example, card=None, with_patterns=False, candidates_per_slo
     }
 
 
+def _d(value):
+    return value if isinstance(value, dict) else {}
+
+
+def _l(value):
+    return value if isinstance(value, list) else []
+
+
+def _s(value):
+    return value if isinstance(value, str) else ""
+
+
 def without_unset(candidate):
-    """The candidate with the controls the model left null removed from sim_setup (a copy)."""
+    """The candidate with the controls the model left null removed from sim_setup (a copy). Not an object: {}."""
+    if not isinstance(candidate, dict):
+        return {}
     found = copy.deepcopy(candidate)
     if isinstance(found.get("sim_setup"), dict):
         found["sim_setup"] = {key: value for key, value in found["sim_setup"].items() if value is not None}
@@ -102,15 +117,19 @@ def question_payload(candidate, answer_type):
 
     choice: options become choices and choice_feedback; text: points become the rubric, one per line, and the
     references become the answer; algebra: symbols and answer carry over. Misconceptions, facts, scenario,
-    why_right and the derivation stay out: they go to the run's report."""
+    why_right and the derivation stay out: they go to the run's report.
+
+    Total: whatever the candidate holds, the result has these eleven keys with a field of the right kind
+    (empty where the candidate has nothing usable). A rejected candidate may still be kept, marked "needs
+    attention" (D5), so a malformed one has to turn into a question too."""
     candidate = without_unset(candidate)
     out = {
-        "kind": candidate["kind"],
+        "kind": _s(candidate.get("kind")),
         "answer_type": answer_type,
-        "prompt": candidate["prompt"],
-        "setup_instructions": candidate["setup_instructions"],
-        "sim_setup": candidate["sim_setup"],
-        "measured_with": candidate["measured_with"],
+        "prompt": _s(candidate.get("prompt")),
+        "setup_instructions": _s(candidate.get("setup_instructions")),
+        "sim_setup": _d(candidate.get("sim_setup")),
+        "measured_with": _s(candidate.get("measured_with")),
         "answer": None,
         "choices": [],
         "choice_feedback": [],
@@ -118,28 +137,34 @@ def question_payload(candidate, answer_type):
         "symbols": [],
     }
     if answer_type == "choice":
-        block = candidate["choice"]
-        out["answer"] = block["answer"]
-        out["choices"] = [option["text"] for option in block["options"]]
-        out["choice_feedback"] = [option["feedback"] for option in block["options"]]
+        block = _d(candidate.get("choice"))
+        answer = block.get("answer")
+        out["answer"] = answer if isinstance(answer, int) and not isinstance(answer, bool) else None
+        options = _l(block.get("options"))
+        out["choices"] = [_s(_d(option).get("text")) for option in options]
+        out["choice_feedback"] = [_s(_d(option).get("feedback")) for option in options]
     elif answer_type == "text":
-        block = candidate["text"]
-        out["answer"] = list(block["references"])
-        out["rubric"] = "\n".join(row["point"] for row in block["points"])
-    else:
-        block = candidate["algebra"]
-        out["answer"] = block["answer"]
-        out["symbols"] = list(block["symbols"])
+        block = _d(candidate.get("text"))
+        out["answer"] = [ref for ref in _l(block.get("references")) if isinstance(ref, str)]
+        out["rubric"] = "\n".join(_s(_d(row).get("point")) for row in _l(block.get("points")))
+    elif answer_type == "algebra":
+        block = _d(candidate.get("algebra"))
+        out["answer"] = _s(block.get("answer"))
+        out["symbols"] = [symbol for symbol in _l(block.get("symbols")) if isinstance(symbol, str)]
     return out
 
 
 def challenge_payload(simulation_id, plan, chosen):
     """The author API's challenge payload: `plan` is the reply's title, statement and goals; `chosen` is one
-    (candidate, answer_type) per question, in order."""
+    (candidate, answer_type) per question, in order. Total, like question_payload."""
+    plan = _d(plan)
+    pairs = []
+    for item in chosen if isinstance(chosen, (list, tuple)) else []:
+        pairs.append(tuple(item) if isinstance(item, (list, tuple)) and len(item) == 2 else ({}, ""))
     return {
         "simulation": simulation_id,
-        "title": plan["title"],
-        "statement": plan["statement"],
-        "learning_goals": list(plan["learning_goals"]),
-        "questions": [question_payload(candidate, answer_type) for candidate, answer_type in chosen],
+        "title": _s(plan.get("title")),
+        "statement": _s(plan.get("statement")),
+        "learning_goals": [_s(goal) for goal in _l(plan.get("learning_goals"))],
+        "questions": [question_payload(candidate, answer_type) for candidate, answer_type in pairs],
     }

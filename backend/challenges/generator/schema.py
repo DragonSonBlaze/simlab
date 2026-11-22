@@ -13,6 +13,8 @@ every control of the card, each a number, a text, or null for "not set". `conver
 nulls before anything else reads it.
 """
 
+from . import safety
+
 CANDIDATES_PER_SLOT = 2  # decision D4
 KINDS = ("predict", "experiment", "measure", "explain")
 
@@ -45,9 +47,7 @@ def nullable(schema):
 
 def candidate_schema(card):
     controls = [c["name"] for c in card.controls]
-    observables = [o["name"] for o in card.observables]
-    if not observables:
-        raise ValueError("The card has no readouts or tools, so nothing can be observed.")
+    observables = [o["name"] for o in card.observables]  # a card with none has an empty enum: card_problems refuses it
     return obj(
         goal={"type": "integer"},
         facts_used=array(string()),
@@ -166,9 +166,9 @@ def leaf_paths(schema, prefix="", collapse=("sim_setup",)):
 
 # --- OpenAI's strict structured outputs: what the reply schema must stay within ---------------------------
 # The older, stricter published limits (100 object properties, 5 levels of nesting, 500 enum values); later
-# forum posts say they were raised, so these are the safe side. Checked live on 2026-11-23: OpenAI accepted
-# the reply schema of all five sims under strict mode (DESIGN §3 step 2). Each sim's schema has 42-47
-# properties, 5 levels, 19-24 enum values.
+# forum posts say they were raised, so these are the safe side. A one-off manual check on 2026-11-22 (a script
+# run once by hand, not part of the code or the tests): OpenAI accepted the reply schema of all five sims under
+# strict mode (DESIGN §3 step 2). Each sim's schema has 42-47 properties, 5 levels, 19-24 enum values.
 ALLOWED_KEYWORDS = {"type", "properties", "required", "additionalProperties", "items", "enum", "anyOf"}
 MAX_OBJECT_PROPERTIES = 100
 MAX_NESTING = 5
@@ -231,11 +231,20 @@ def strict_problems(node, path="the reply"):
 
 
 def card_problems(card):
-    """Why this sim's card can't be used for generation, before any call: nothing to set, nothing to observe,
-    or a reply schema strict mode would refuse (for example, a card with very many controls). [] when fine."""
-    if not card.controls:
-        return ["the card has no controls, so there is nothing to set up"]
-    if not card.observables:
-        return ["the card has no readouts or tools, so nothing can be observed"]
-    return strict_problems(reply_schema(card))
-
+    """Why this sim's card can't be used for generation, before any call: an entry that can't be read (the card's
+    own problems), nothing to set, nothing to observe, or a reply schema strict mode would refuse (for example,
+    a card with very many controls). [] when fine. Never raises."""
+    try:
+        found = list(card.problems)
+        if not card.controls:
+            found.append("the card has no controls, so there is nothing to set up")
+        if not card.observables:
+            found.append("the card has no readouts or tools, so nothing can be observed")
+        if not found:
+            found = strict_problems(reply_schema(card))
+        return found
+    except Exception as exc:
+        if not safety.net_on():
+            raise
+        safety.log_crash("the card check", exc)
+        return [f"the card couldn't be read ({safety.describe(exc)})"]

@@ -1,8 +1,9 @@
 """Call 1's reply schema stays within what OpenAI's strict structured outputs accept, for every sim, and a card
 that would break it is refused in code before any call (schema.strict_problems, schema.card_problems).
 
-The limits are the older, stricter published ones. On 2026-11-23 the reply schema of all five sims was also
-sent to OpenAI once each under strict mode, and all five were accepted (DESIGN §3 step 2)."""
+The limits are the older, stricter published ones. A one-off manual check on 2026-11-22 (a script run once by
+hand, not part of the code or the tests): OpenAI accepted the reply schema of all five sims under strict mode
+(DESIGN §3 step 2)."""
 
 from django.test import SimpleTestCase, TestCase
 
