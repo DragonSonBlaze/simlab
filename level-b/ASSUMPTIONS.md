@@ -1,0 +1,46 @@
+# Level (b): assumptions and known limits
+
+Where the task left a choice open, what I assumed, and the limits I know of. Level (a)'s own assumptions are in the root `ASSUMPTIONS.md` and still hold for everything level (a) does.
+
+## Scope
+
+- **Level (b) is separate from level (a).** Level (a) is frozen on `submission-manav`. Level (b) builds on the same code on its own branch, reads level (a)'s code as a library, and changes none of its behaviour; the few additive touch points are in `DESIGN.md` §0.
+- **This is a research and design stage.** No level (b) code exists yet. The examples are the first real artefact, because the design depends on them.
+- **No problem PDFs in this version.** The author can give a topic. The three sample PDFs (a block on an incline, a block sliding down an incline, vector addition) match none of the five PhET sims, so there is nothing to test PDF-guided generation on until level (c) adds sims for them.
+- **Question types: multiple choice, written and algebra.** Numeric stays frozen, as in level (a). A question that uses a measurement is written the level (a) way: the student derives the formula, then uses it with their own measurement (like "Gravity on Planet X").
+- **Basic level.** Every example is an introductory activity (late high school or first-year college), so generated challenges are too. A level picker waits until there are examples at other levels.
+
+## The examples
+
+- **Each simulation has one example activity of three questions** (a prediction, a written explanation, an algebra derivation). With a larger bank I would pick the best few per sim; with three per sim, all of them are used.
+- **Pendulum and Photoelectric use my level (a) challenges, unchanged.** Faraday, Wave Interference and Charges and Fields are new, drafted for this branch with Claude. All 15 pass level (a)'s checks. I still need to try the 9 new ones in the live sims before they're used as examples.
+- **An example's metadata is written once, by hand**, not extracted by a model on every run. Ranges are never stored in it: code reads them from the sim card each time.
+
+## The sim card is the ground truth
+
+- **Physics:** the card's `physics_model` is the only physics source the checks trust. Generated keys are checked against it by a blind second call and by code, not against outside sources.
+- **"The simulation can show every scenario" is checked against the card, not the running sim.** PhET sims are black boxes: the page can't read or set them. So code checks that every control, readout and tool named is on the card, every value is in range or is an option the control describes, and every number a question needs comes from something that shows numbers. The author then tries the set-ups in the live sim that sits next to the editor. A card that's wrong or incomplete would pass the code checks.
+- **Menu options are read from the control's own description.** A text value counts as valid if it appears word for word in that control's `control` text ("Planet X" in "preset menu (Earth, Moon, Jupiter, Planet X, Custom)"). This needs no change to the cards, and it works for any sim whose card lists its options.
+- **Controls without a range** (release angle, loops, the charges) can't be range-checked; a value there gets a warning, not a silent pass.
+- **Hidden values** (Planet X's gravity, the Mystery metal's work function) are listed per sim in its example file. For a sim without an example file, any number in `physics_model` that isn't shown elsewhere on the card is treated as possibly hidden and gets a warning in student text.
+
+## The author
+
+- **"Before students see it" means until the author presses Save.** A generated challenge is stored as a generation run, not a `Challenge`, so no student page can return it. It opens in the level (a) editor, unsaved; Save is level (a)'s Save. An author who leaves without saving can reopen the generated version from the run.
+- **The author is the last check.** The design shows them what was checked and where the weak spots are, but it doesn't replace their judgement, and they can change anything.
+- **The topic is untrusted text:** at most 200 characters, screened for injection, and sent to the model as data, never as instructions.
+
+## The model calls
+
+- **Several LLM calls per generated challenge are fine.** I checked this with Sailesh. Generation is author-time work, done once per challenge, not per student answer, so a few calls and a minute or so of waiting are acceptable. The design still keeps it to two: a creative one that writes two candidates per question, and a careful, blind one that answers them without the keys. A repair call for a failed question is future scope.
+- **Explaining makes the model more careful, but an explanation isn't proof.** Call 1 writes the facts it uses and every reason before its decision, because a model that must explain its choice makes fewer mistakes. A model's explanation can also sound right without being why it answered, so code checks the parts it can (quotes from the card, derivations, reason and decision agreeing). The rest goes to the evaluate call and the author.
+- **Temperature needs reasoning off.** gpt-5.4-mini rejects `temperature` at reasoning effort `low` and accepts it at `none` (checked with tiny calls on 2026-11-22; gpt-5.5 and gpt-4.1-mini accept it too). So the creative call runs with reasoning off, and the careful one with reasoning on and no temperature.
+- **One provider.** The reviewer is a separate, blind call, possibly on a different model, but from the same provider as the generator, so their mistakes may be more alike than two vendors' would be.
+- **Level (a)'s metadata on Save is not one of level (b)'s checks.** It still runs when the author saves a generated challenge, as for any challenge.
+
+## Known limits
+
+- **A wrong key that both calls agree on passes.** Choice and algebra keys are compared with an independent blind answer, but two calls can share a mistake. Written answers have no automatic key check: the blind answer is shown to the author next to the references.
+- **The symbol `d`.** Level (a)'s LaTeX reader takes `d` followed by a command (`d\sin\theta`) as a differential, so a student's natural answer would be read as a symbol "dsin". I found this while checking the examples. Level (a) is frozen, so level (b) avoids it: the gate rejects algebra keys that use `d`, and the wave example calls the separation `s`.
+- **Similarity to the examples is measured on the text.** A question that copies an example's idea in new words passes the novelty check; the review and the author catch that.
+- **Generation runs in a background thread.** A server restart loses a running generation; it's marked failed after 5 minutes, and the author starts it again.

@@ -1,0 +1,81 @@
+# Level (b): future scope
+
+What I would build after the first version of level (b), and how. Level (a)'s future scope is in the root `FUTURE_SCOPE.md`.
+
+## 1. Ask the author what kind of question they want, and pick the examples at run time
+
+**First version.** Every request gets the same mix (a prediction, an explanation, a derivation), and the examples are the sim's one activity plus another sim's.
+
+**With more time, I would have asked the author first.** Once the bank has many examples per sim, the Generate form would ask what they want: which pattern (predict, observe and explain, derive, derive then measure, find a hidden value), which concept or control, which answer type, how hard. Code would then pick the examples whose metadata matches (pattern, concepts, controls), so the few-shot examples are the closest ones rather than the same three every time. Matching would start as plain tag overlap in code; embeddings only if tags stop being enough. When the bank has nothing close, I would generate one or two examples on the spot, check them with the same gate and review, and only then use them as examples.
+
+## 1b. Richer metadata for each question
+
+**First version.** Each example and each generated question carries a small description: its pattern, topic, concepts, the controls it uses, what the student observes, the misconception behind each wrong option, and difficulty `basic`. Call 1 adds the facts it rests on and the goal it serves.
+
+**With more time, I would have described every question in much more detail**, because each piece is either something code can check, something that helps choose examples, or something that helps a teacher. What could be recorded:
+
+| Group | What | How it's filled | What it's for |
+|---|---|---|---|
+| **The experiment** | independent variable (the control changed), dependent variable (what's observed), controlled variables (what's held fixed), the number of set-up steps | the model proposes; **code checks** every name against the card, and that the changed control isn't also listed as held fixed | checks that a question is a fair test; picks examples by what they vary |
+| **The sim** | controls and values, observables, tools, the precision of each reading, hidden values used | code, from the set-up and the card | feasibility checks; tolerances if numeric questions return |
+| **The physics** | the relations used (in LaTeX), constants, the answer's unit, where a relation holds (small angles, above the threshold frequency) | the model proposes; **SymPy and code check** | derive keys instead of only comparing them; catch a right formula used in the wrong range |
+| **Knowledge components** | the specific skills needed ("relate photon energy to wavelength", "rearrange for a variable"), and the skills it assumes | the model proposes, the author confirms | a skills-by-questions table (a Q-matrix) shows which skills a sim's bank covers and which it misses; research finds LLM tags only moderately match people's, so the author's confirmation matters |
+| **Cognitive level** | Bloom's level (remember, understand, apply, analyse…), the number of reasoning steps, the kind of thinking (predict, observe, explain, derive, measure) | the model proposes, the author confirms | balance a challenge; ask for "an analyse-level question" (FUTURE_SCOPE §1). Research finds models often imitate the verbs of a level rather than reach it, so this is a request to check, not a guarantee |
+| **Representations** | what the student reads or makes: a number, a graph, a pattern, words, a formula | the model proposes; code checks against the observables | variety across a challenge |
+| **Curriculum** | the topic, the subtopic, the standard it supports (an AP Physics learning objective or an NGSS performance expectation), prerequisites | the model proposes, the author confirms | finding questions by syllabus; ordering a sequence |
+| **Misconceptions** | the misconception behind each wrong option or rubric point, and its source (a known list, the model, a teacher) | the model proposes, with its source | richer feedback; prefer well-known misconceptions over invented ones |
+| **Difficulty** | predicted, then measured: % correct, how well it separates strong and weak students, time taken, attempts | predicted by the model; **measured by code** from attempts (the Results page already counts them) | replace guesses with data; rank examples |
+| **Language** | reading level, length, unusual words | code | keep basic questions readable |
+| **Provenance** | the model, prompt version, examples used, temperature, seed, the checks passed, the author's edits | code | reproduce a run; measure what authors change |
+
+Code-checkable fields would be required in call 1's reply, with a validator each. Fields only people can judge (skills, Bloom's level, standards) would be suggestions the author confirms, and they'd feed example selection (§1) only after confirmation.
+
+## 2. Level (a)'s metadata as a second check
+
+**First version.** Level (b) has its own blind review. Level (a)'s Save-time metadata (a blind key check for choice, a blind derivation for algebra checked by SymPy, misconceptions and hints for written answers) only runs when the author saves.
+
+**With more time, I would have run it on each chosen question before the author opens the editor**, and shown the result in the report: a second, independent answer for every choice and algebra key, and wrong forms and hints the author can see before publishing. It's already built and evaluated for algebra, so it would mostly be wiring, plus a second cost per question.
+
+## 3. A bigger, curated example bank
+
+**With more time, I would have grown the bank to 10–20 examples per sim**, written by teachers, and picked the best few by evidence: how much an author changed a generated question before saving it, and once students answer, the Results page's numbers (questions nearly everyone gets right or wrong teach least). Generated questions that authors save with few changes would become candidates for the bank, after a person reviews them.
+
+## 4. Measurement questions with keys computed by code
+
+**With more time, I would have reopened numeric questions for generated challenges only**, with the key never written by the model: the model picks the relation and the set-up, and code computes the value (for example, the stopping voltage for calcium at 250 nm, 1240/250 − 2.87 = 2.09 V), with a tolerance from the tool's precision. The level (a) numeric grader already handles tolerance, common wrong answers and half credit.
+
+## 5. A structured version of the card's physics
+
+**With more time, I would have turned each card's `physics_model` into data once per sim:** its relations in LaTeX, its constants and hidden values, each with a quote from the card that code checks word for word, and each relation checked by SymPy. Then code could derive an algebra key from the relations a question cites, instead of only comparing it with a blind answer, which closes the "both calls make the same mistake" gap.
+
+## 6. A draft status
+
+**With more time, I would have added `draft` to `Challenge`**, so an author could save a half-reviewed generated challenge without publishing it. It needs every student view to skip drafts, and a test that proves it; I kept it out of the first version so level (a)'s model and views don't change.
+
+## 7. Problem PDFs
+
+Read the PDF's text, screen it like the topic, and use it as the scenario. The three sample PDFs fit level (c)'s generated sims rather than the PhET ones, so I would build this together with level (c).
+
+## 8. A repair call
+
+For a slot where neither candidate passes, one more call given only code's list of problems, then the same gate and review again. The eval would show whether it's worth the extra call compared with simply asking for three candidates.
+
+## 9. Claim-level checking
+
+Split each generated question into small claims ("a 650 nm photon carries about 1.9 eV") and check each against the card, with the quote it rests on, in the style of FActScore. The first version's weak-spot list is a lighter version of this.
+
+## 10. Hints that get more specific
+
+The generated feedback is one hint per option or rubric point. A ladder (a nudge, then a pointer to the sim, then the idea) would come from the same call, checked by the same guard.
+
+## 11. Fix level (a)'s `d` limit
+
+Treat a declared single-letter symbol `d` as a symbol, not a differential, in level (a)'s LaTeX reader, so `d\sin\theta` reads as d·sin θ. Level (b) avoids `d` until then.
+
+## 12. A judge for pedagogy, tuned on my labels
+
+An LLM judge with yes/no questions (tests the stated goal; can be done in the sim alone; one defensible answer; plausible wrong options), kept fixed across runs and trusted only once it agrees with my labels.
+
+## 13. Check set-ups in the running sim (level (c))
+
+Generated simulations report their state over `postMessage`, so a headless browser could apply each question's set-up and confirm the readouts change as the question claims. This is the real version of "the simulation can show every scenario"; PhET sims can't be checked this way.

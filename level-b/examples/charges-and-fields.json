@@ -1,0 +1,146 @@
+{
+  "simulation": {
+    "id": 5,
+    "title": "Charges and Fields"
+  },
+  "source": "Drafted for level (b) with Claude, 2026-11-22. To be checked by Max in the live sim before it's used as a few-shot example.",
+  "hidden_values": [],
+  "challenge": {
+    "title": "How Fast Does the Field Fade?",
+    "statement": "A single tiny charge sits on an empty sheet. Its electric field points out in every direction and gets weaker further away. Use the E-field sensor to find out how quickly it fades, and what happens when a second charge joins it.",
+    "learning_goals": [
+      "Describe the direction of the electric field around positive and negative charges.",
+      "Find how the field of a point charge changes when the distance doubles.",
+      "Rearrange E = kq/r² to find a charge from a field measurement."
+    ],
+    "questions": [
+      {
+        "kind": "predict",
+        "answer_type": "choice",
+        "prompt": "The E-field sensor reads about 9 V/m at 1 m from a single +1 nC charge. Predict what it reads at 2 m from the same charge.",
+        "setup_instructions": "Tick Electric Field, Values and Grid. From the Charges box, drag one +1 nC charge onto the middle of the grid. Place an E-field sensor 1 m to its right and read the field. Make your prediction, then move the sensor to 2 m from the charge and read it again.",
+        "sim_setup": {
+          "charges": 1
+        },
+        "measured_with": "sensor",
+        "answer": 3,
+        "choices": [
+          "About 4.5 V/m, because the field halves when the distance doubles.",
+          "About 9 V/m, because the charge itself hasn't changed.",
+          "About 18 V/m, because the field spreads over a bigger region and adds up.",
+          "About 2.25 V/m, because the field falls with the square of the distance."
+        ],
+        "choice_feedback": [
+          "Halving would be right if the field spread out along a line. Move the sensor from 1 m to 2 m and read it: is it half, or less than half?",
+          "The charge is the same, but the sensor is further away. Watch the arrow at the sensor as you drag it from 1 m to 2 m: does its length change?",
+          "The field of one charge gets weaker with distance, not stronger. Drag the sensor slowly away from the charge and watch the reading.",
+          "Right. The field of a point charge falls with the square of the distance, E = kq/r², so twice as far gives a quarter of the field: about 9 V/m becomes about 2.25 V/m."
+        ],
+        "rubric": "",
+        "symbols": [],
+        "meta": {
+          "pattern": "predict",
+          "topic": "inverse-square field",
+          "concepts": [
+            "E = kq/r²",
+            "doubling r quarters E"
+          ],
+          "controls_used": [
+            "charges",
+            "display"
+          ],
+          "observes": [
+            "sensor",
+            "grid"
+          ],
+          "misconceptions": [
+            "field proportional to 1/r",
+            "field doesn't depend on distance",
+            "field grows with distance"
+          ],
+          "difficulty": "basic",
+          "source": "new"
+        }
+      },
+      {
+        "kind": "explain",
+        "answer_type": "text",
+        "prompt": "Place a +1 nC and a −1 nC charge 2 m apart. Describe the direction of the field arrows at the point halfway between them, and explain it using the field of each charge.",
+        "setup_instructions": "Tick Electric Field and Grid. From the Charges box, drag a +1 nC charge onto the grid and a −1 nC charge 2 m to its right. Look at the field arrows at the point halfway between them. Put an E-field sensor there to see the direction more clearly.",
+        "sim_setup": {},
+        "measured_with": "",
+        "answer": [
+          "At the midpoint the arrows pointed from the +1 nC charge towards the −1 nC charge. The positive charge's field points away from it, so at the midpoint it points towards the negative charge. The negative charge's field points towards it, which is the same direction there. The two fields add, so the field at the midpoint is from + to − and stronger than either charge's field alone.",
+          "The arrows halfway between point from positive to negative. Field lines leave a positive charge and end on a negative one, so both charges' fields point the same way at that point, and they add up."
+        ],
+        "choices": [],
+        "choice_feedback": [],
+        "rubric": "Cites what was seen: at the midpoint the arrows point from the positive charge towards the negative charge\nThe field of the positive charge points away from it, which at the midpoint is towards the negative charge\nThe field of the negative charge points towards it, which at the midpoint is the same direction\nThe two fields add (superposition), so the field at the midpoint points from + to − and is stronger than either one alone",
+        "symbols": [],
+        "meta": {
+          "pattern": "observe_explain",
+          "topic": "field between opposite charges",
+          "concepts": [
+            "field direction around + and − charges",
+            "superposition of fields"
+          ],
+          "controls_used": [
+            "charges",
+            "display"
+          ],
+          "observes": [
+            "field_arrows",
+            "sensor"
+          ],
+          "misconceptions": [
+            "the two fields cancel at the midpoint",
+            "field points from − to +"
+          ],
+          "difficulty": "basic",
+          "source": "new"
+        }
+      },
+      {
+        "kind": "measure",
+        "answer_type": "algebra",
+        "prompt": "The sensor reads a field of size E at a distance r from a single charge q. Using E = kq/r², write q in terms of E, r and k. Keep them as symbols: don't put in numbers. Write your answer as q = …",
+        "setup_instructions": "Tick Electric Field, Values and Grid. From the Charges box, drag one +1 nC charge onto the grid. Place an E-field sensor 1.5 m from it and note the field it reads; you can check the distance with the tape measure.",
+        "sim_setup": {
+          "charges": 1
+        },
+        "measured_with": "sensor",
+        "answer": "\\frac{Er^2}{k}",
+        "choices": [],
+        "choice_feedback": [],
+        "rubric": "",
+        "symbols": [
+          "E",
+          "r",
+          "k"
+        ],
+        "meta": {
+          "pattern": "derive_then_measure",
+          "topic": "a charge from a field reading",
+          "concepts": [
+            "E = kq/r²",
+            "rearranging for q"
+          ],
+          "controls_used": [
+            "charges",
+            "display"
+          ],
+          "observes": [
+            "sensor",
+            "tape_measure"
+          ],
+          "misconceptions": [
+            "forgetting to square r",
+            "multiplying by k instead of dividing"
+          ],
+          "difficulty": "basic",
+          "source": "new"
+        }
+      }
+    ]
+  }
+}

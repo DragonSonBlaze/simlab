@@ -1,0 +1,98 @@
+{
+  "simulation": {"id": 2, "title": "Faraday's Electromagnetic Lab: Pickup Coil"},
+  "source": "Drafted for level (b) with Claude, 2026-11-22. To be checked by Max in the live sim before it's used as a few-shot example.",
+  "hidden_values": [],
+  "challenge": {
+    "title": "What Makes the Bulb Light?",
+    "statement": "A coil of wire is connected to a light bulb, with no battery anywhere. Yet with the bar magnet nearby, the bulb can light up. Use the simulation to find out what you have to do with the magnet to make a current flow, and what makes that current bigger.",
+    "learning_goals": [
+      "Find out that a current flows in the coil only while the magnetic field through it is changing.",
+      "Identify what makes the induced current bigger: faster motion, more loops and a stronger magnet.",
+      "Connect the induced emf to how fast the magnetic flux through the coil changes."
+    ],
+    "questions": [
+      {
+        "kind": "predict",
+        "answer_type": "choice",
+        "prompt": "The magnet sits still in the middle of the coil at full strength. What does the bulb do, and why?",
+        "setup_instructions": "Set the Indicator to the light bulb, the Bar magnet strength to 100 % and the Loops to 3. Drag the magnet into the middle of the coil and let go of it. Make your prediction before you watch the bulb, then test it.",
+        "sim_setup": {"indicator": "light bulb", "magnet_strength": 100, "loops": 3},
+        "measured_with": "",
+        "answer": 2,
+        "choices": [
+          "It glows steadily, because the coil sits in a strong magnetic field.",
+          "It flickers, because the field inside a magnet keeps changing on its own.",
+          "It stays dark, because a magnet that isn't moving doesn't change the field through the coil.",
+          "It glows steadily, because current flows out of the magnet's north pole into the wire."
+        ],
+        "choice_feedback": [
+          "The field inside the coil is strong, but it isn't changing. Leave the magnet still for a few seconds and watch the bulb, then drag the magnet out of the coil and compare.",
+          "A bar magnet's field stays the same while the magnet stays put. Turn on the Magnetic Field arrows and watch them while the magnet is still: do they change?",
+          "Right. A current is induced only while the magnetic field through the coil changes. A still magnet gives a strong but steady field, so the bulb stays dark however strong the magnet is. Move the magnet and the bulb lights.",
+          "A magnet isn't a battery: nothing flows out of its poles. Drag the magnet slowly out of the coil and watch the electrons in the wire: when do they start to move?"
+        ],
+        "rubric": "",
+        "symbols": [],
+        "meta": {
+          "pattern": "predict",
+          "topic": "a still magnet induces nothing",
+          "concepts": ["induction needs a changing magnetic flux", "a steady field gives no emf"],
+          "controls_used": ["indicator", "magnet_strength", "loops"],
+          "observes": ["bulb_brightness"],
+          "misconceptions": ["a strong field alone drives a current", "a magnet's field changes by itself", "a magnet is a source of current, like a battery"],
+          "difficulty": "basic",
+          "source": "new"
+        }
+      },
+      {
+        "kind": "experiment",
+        "answer_type": "text",
+        "prompt": "Drag the magnet slowly through the coil, then drag it back quickly. Describe what the voltmeter needle did each time, and explain why.",
+        "setup_instructions": "Set the Indicator to the voltmeter, the Bar magnet strength to 75 % and the Loops to 2. Turn on Lock to Axis. Start with the magnet to the left of the coil. Drag it slowly to the right, all the way through the coil, and watch the needle. Then drag it quickly back to the left and watch again.",
+        "sim_setup": {"indicator": "voltmeter", "magnet_strength": 75, "loops": 2},
+        "measured_with": "",
+        "answer": [
+          "The needle only moved while the magnet was moving; when the magnet stopped, it went back to zero. On the quick drag it swung much further than on the slow one. A current is induced in the coil only while the magnetic field through it is changing. Moving the magnet faster changes the field through the coil faster, so the induced emf, and the current the needle shows, is bigger.",
+          "The needle swung a little during the slow drag and a lot during the fast one, and stayed at zero whenever the magnet was still. The induced emf depends on how fast the magnetic flux through the loops changes, not on how strong the field is, so a faster drag gives a bigger reading."
+        ],
+        "choices": [],
+        "choice_feedback": [],
+        "rubric": "Cites what was seen: the needle moved only while the magnet was moving, and swung further when the magnet moved quickly\nA current is induced only while the magnetic field (flux) through the coil is changing; a still magnet induces nothing\nMoving the magnet faster changes the field through the coil faster, which induces a bigger emf and current",
+        "symbols": [],
+        "meta": {
+          "pattern": "observe_explain",
+          "topic": "faster motion, bigger emf",
+          "concepts": ["induction needs a changing magnetic flux", "emf depends on the rate of change of flux"],
+          "controls_used": ["indicator", "magnet_strength", "loops", "magnet_position"],
+          "observes": ["voltmeter"],
+          "misconceptions": ["the strength of the field, not its change, sets the current"],
+          "difficulty": "basic",
+          "source": "new"
+        }
+      },
+      {
+        "kind": "experiment",
+        "answer_type": "algebra",
+        "prompt": "When you pull the magnet out of the coil, the magnetic flux through each loop drops from Φ to zero in a time t. Using Faraday's law, write the size of the average emf ε across the whole coil of N loops in terms of N, Φ and t. Keep them as symbols: don't put in numbers. Write your answer as ε = …",
+        "setup_instructions": "Set the Indicator to the light bulb, the Bar magnet strength to 100 % and the Loops to 1. Put the magnet in the middle of the coil, then pull it out quickly and watch the bulb. Set the Loops to 2 and pull it out again at the same speed: compare the brightness.",
+        "sim_setup": {"indicator": "light bulb", "magnet_strength": 100, "loops": 1},
+        "measured_with": "",
+        "answer": "\\frac{N\\Phi}{t}",
+        "choices": [],
+        "choice_feedback": [],
+        "rubric": "",
+        "symbols": ["N", "\\Phi", "t"],
+        "meta": {
+          "pattern": "derive",
+          "topic": "Faraday's law for N loops",
+          "concepts": ["emf = N ΔΦ / Δt", "each loop adds the same emf"],
+          "controls_used": ["indicator", "magnet_strength", "loops", "magnet_position"],
+          "observes": ["bulb_brightness"],
+          "misconceptions": ["forgetting the number of loops", "emf proportional to the time taken"],
+          "difficulty": "basic",
+          "source": "new"
+        }
+      }
+    ]
+  }
+}

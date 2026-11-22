@@ -1,0 +1,166 @@
+{
+  "simulation": {
+    "id": 3,
+    "title": "Photoelectric Effect: Experiment"
+  },
+  "source": "Max's level (a) challenge 24, copied unchanged from backend/challenges/fixtures/submission.json",
+  "hidden_values": [
+    {
+      "name": "Mystery metal work function",
+      "value": 3.63,
+      "unit": "eV"
+    }
+  ],
+  "challenge": {
+    "title": "What Frees an Electron?",
+    "statement": "Shine light on a metal plate and sometimes electrons fly off it and a current flows. Sometimes nothing happens at all, however bright the light. Use the simulation to find out what decides whether electrons escape, and how much energy they leave with.",
+    "learning_goals": [
+      "Find out which property of light decides whether electrons leave a metal.",
+      "Tell apart what changing the intensity does and what changing the wavelength does.",
+      "Use the stopping voltage to measure how much energy the electrons leave with."
+    ],
+    "questions": [
+      {
+        "kind": "predict",
+        "answer_type": "choice",
+        "prompt": "Red light shines on a sodium plate and the battery is at 0 V. You slowly raise the intensity from 0 % to 100 %. What will the Current reading show, and why?",
+        "setup_instructions": "Choose Sodium from the Target metal menu. Set the Wavelength to 650 nm (red light) and the Battery voltage to 0 V. Start with the Intensity at 0 %. Make your prediction before you move the Intensity slider, then test it.",
+        "sim_setup": {
+          "target": "Sodium",
+          "voltage": 0,
+          "intensity": 0,
+          "wavelength": 650
+        },
+        "measured_with": "",
+        "answer": 2,
+        "choices": [
+          "Zero at first, then a current once the light is bright enough to give the electrons the energy they need to escape.",
+          "A current from the start that grows with intensity, because brighter light frees more electrons whatever its colour.",
+          "Zero the whole time, because each photon of red light carries too little energy to free an electron from sodium.",
+          "Zero the whole time, because with the battery at 0 V nothing pushes the electrons across the tube."
+        ],
+        "choice_feedback": [
+          "Brighter light sends more photons, not stronger ones: at 650 nm each photon still carries only about 1.9 eV. An electron takes in one photon at a time, so raise the intensity to 100 % and watch whether the Current ever moves.",
+          "More light frees more electrons only once each photon has enough energy. Keep the intensity at 100 % and slide the Wavelength down from 650 nm: watch for the colour at which a current first appears.",
+          "Right. A 650 nm photon carries about 1.9 eV (E = 1240 / wavelength in nm), less than the roughly 2.5 eV it takes to free an electron from sodium, so none escapes at any brightness. Intensity sets how many photons arrive; colour sets the energy of each.",
+          "Set the Wavelength to 450 nm and leave the battery at 0 V: a current flows. The light frees the electrons; the battery only speeds them up or slows them down. Then go back to 650 nm and try +8 V."
+        ],
+        "rubric": "",
+        "symbols": [],
+        "meta": {
+          "pattern": "predict",
+          "topic": "threshold frequency",
+          "concepts": [
+            "photon energy depends on wavelength",
+            "intensity sets the number of photons",
+            "work function"
+          ],
+          "controls_used": [
+            "target",
+            "wavelength",
+            "voltage",
+            "intensity"
+          ],
+          "observes": [
+            "current"
+          ],
+          "misconceptions": [
+            "brighter light gives each electron more energy",
+            "any light frees electrons if bright enough",
+            "the battery makes the current"
+          ],
+          "difficulty": "basic",
+          "source": "level (a) challenge 24, question 59 (shipped, unchanged)"
+        }
+      },
+      {
+        "kind": "explain",
+        "answer_type": "text",
+        "prompt": "Red light at full intensity freed no electrons from sodium, but dim blue light did. Explain why, using what you saw in the simulation.",
+        "setup_instructions": "Keep Sodium as the Target metal and the Battery voltage at 0 V. Shine red light (650 nm) at 100 % intensity and watch the Current. Then set the Wavelength to 450 nm (blue) and the Intensity to 10 %, and watch the Current and the ejected electrons again.",
+        "sim_setup": {
+          "target": "Sodium",
+          "voltage": 0,
+          "intensity": 10,
+          "wavelength": 450
+        },
+        "measured_with": "",
+        "answer": [
+          "Each photon's energy depends on the light's colour, not on its brightness. A red photon has less energy than sodium's work function, so no electron can escape however many red photons arrive: turning up the intensity only sends more photons of the same weak energy. A blue photon has more energy than the work function, so even dim blue light frees some electrons. In the simulation, red light at full intensity gave zero current, while blue light at low intensity gave a small current.",
+          "Brightness only changes how many photons there are; colour sets the energy of each photon. Red photons are below sodium's threshold and blue ones are above it, which is why full-brightness red gave no current but dim blue did."
+        ],
+        "choices": [],
+        "choice_feedback": [],
+        "rubric": "Each photon's energy depends on the light's colour (its frequency), not on its brightness\nRaising the intensity only increases the number of photons that arrive\nAn electron is freed only when a single photon has at least the metal's work function: red photons have less than sodium needs, blue photons have more\nCites an observation from the simulation (what was changed and what was seen)",
+        "symbols": [],
+        "meta": {
+          "pattern": "observe_explain",
+          "topic": "colour versus brightness",
+          "concepts": [
+            "photon energy E = hf",
+            "one photon frees one electron",
+            "work function"
+          ],
+          "controls_used": [
+            "target",
+            "wavelength",
+            "voltage",
+            "intensity"
+          ],
+          "observes": [
+            "current",
+            "electrons"
+          ],
+          "misconceptions": [
+            "brightness sets the energy of each electron"
+          ],
+          "difficulty": "basic",
+          "source": "level (a) challenge 24, question 63 (shipped, unchanged)"
+        }
+      },
+      {
+        "kind": "measure",
+        "answer_type": "algebra",
+        "prompt": "The stopping voltage V is the battery voltage that just stops the current. Using energy conservation for the fastest electron, write V in terms of Planck's constant h, the light's frequency f, the metal's work function φ and the electron's charge e. Take V as a positive number (the size of the stopping voltage). Write your answer as V = …",
+        "setup_instructions": "Choose Sodium from the Target metal menu. Set the Wavelength to 400 nm and the Intensity to 100 %. Then slide the Battery voltage below zero until the Current just reaches zero: that voltage is the stopping voltage for this light.",
+        "sim_setup": {
+          "target": "Sodium",
+          "intensity": 100,
+          "wavelength": 400
+        },
+        "measured_with": "",
+        "answer": "\\frac{hf-\\phi}{e}",
+        "choices": [],
+        "choice_feedback": [],
+        "rubric": "",
+        "symbols": [
+          "h",
+          "f",
+          "\\phi",
+          "e"
+        ],
+        "meta": {
+          "pattern": "derive_then_measure",
+          "topic": "stopping voltage",
+          "concepts": [
+            "energy conservation",
+            "KE_max = hf − φ",
+            "eV = KE_max"
+          ],
+          "controls_used": [
+            "target",
+            "wavelength",
+            "intensity"
+          ],
+          "observes": [
+            "current",
+            "battery_voltage"
+          ],
+          "misconceptions": [],
+          "difficulty": "basic",
+          "source": "level (a) challenge 24, question 68 (shipped, unchanged)"
+        }
+      }
+    ]
+  }
+}

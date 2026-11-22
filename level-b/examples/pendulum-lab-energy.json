@@ -1,0 +1,164 @@
+{
+  "simulation": {
+    "id": 1,
+    "title": "Pendulum Lab: Energy"
+  },
+  "source": "Max's level (a) challenge 27, copied unchanged from backend/challenges/fixtures/submission.json",
+  "hidden_values": [
+    {
+      "name": "Planet X gravity",
+      "value": 14.2,
+      "unit": "m/s^2"
+    }
+  ],
+  "challenge": {
+    "title": "Gravity on Planet X",
+    "statement": "Your probe has landed on Planet X and its gravity sensor is broken. A pendulum is all you have. Find out what sets a pendulum's period, then use it to work out how strong gravity is on Planet X.",
+    "learning_goals": [
+      "Find out which changes affect a pendulum's period and which don't.",
+      "Explain, using forces, why the bob's mass doesn't change the period.",
+      "Rearrange the period formula and use a measurement to find gravity on Planet X."
+    ],
+    "questions": [
+      {
+        "kind": "predict",
+        "answer_type": "choice",
+        "prompt": "You make the pendulum's string four times longer. What happens to its period?",
+        "setup_instructions": "Set Gravity to Earth and Friction to None. Set Length 1 to 0.25 m and turn on Period Trace. Drag the bob to a release angle of 10° on the protractor, let go and note the period. Make your prediction, then stop the bob, change Length 1 to 1.00 m and test it.",
+        "sim_setup": {
+          "length": 0.25,
+          "gravity": "Earth",
+          "friction": "None",
+          "release_angle": 10
+        },
+        "measured_with": "",
+        "answer": 1,
+        "choices": [
+          "It stays the same, because the bob still falls under the same gravity.",
+          "It doubles, because the period grows with the square root of the length.",
+          "It becomes four times longer, because the bob has four times as far to travel.",
+          "It halves, because a longer string lets the bob build up more speed."
+        ],
+        "choice_feedback": [
+          "Gravity is the same, but the bob now swings along a much longer arc. Release it from the same small angle at 0.25 m and at 1.00 m and compare the two Period Trace readings.",
+          "Right. The period grows with the square root of the length, so four times the length gives twice the period: about 1.0 s at 0.25 m and about 2.0 s at 1.00 m on Earth.",
+          "The path is four times longer, but on a longer string the bob also moves faster. Compare the two Period Trace readings: is the second really four times the first?",
+          "A longer string does let the bob build up more speed, but it also has much further to go. Compare the Period Trace at 0.25 m and at 1.00 m: which swing takes longer?"
+        ],
+        "rubric": "",
+        "symbols": [],
+        "meta": {
+          "pattern": "predict",
+          "topic": "what sets a pendulum's period",
+          "concepts": [
+            "period depends on length",
+            "T grows with the square root of L"
+          ],
+          "controls_used": [
+            "length",
+            "gravity",
+            "friction",
+            "release_angle"
+          ],
+          "observes": [
+            "period_trace"
+          ],
+          "misconceptions": [
+            "gravity alone sets the period",
+            "period is proportional to the path length",
+            "a longer string means more speed, so a shorter period"
+          ],
+          "difficulty": "basic",
+          "source": "level (a) challenge 27, question 69 (shipped, unchanged)"
+        }
+      },
+      {
+        "kind": "explain",
+        "answer_type": "text",
+        "prompt": "Compare the periods you measured for the light bob and the heavy bob. Explain what you found, using the forces on the bob.",
+        "setup_instructions": "Set Gravity to Earth and Friction to None. Set Length 1 to 0.70 m and Mass 1 to 0.50 kg. Turn on Period Trace. Drag the bob to a release angle of 10° on the protractor, let go, and note the period. Stop the bob, change Mass 1 to 1.50 kg, release it again from 10° and note the period.",
+        "sim_setup": {
+          "mass": 0.5,
+          "length": 0.7,
+          "gravity": "Earth",
+          "friction": "None",
+          "release_angle": 10
+        },
+        "measured_with": "",
+        "answer": [
+          "Both bobs had the same period on the Period Trace, so the mass made no difference. The heavier bob is pulled down by a bigger gravitational force, in proportion to its mass. But it also has more inertia, so it needs a proportionally bigger force to speed up by the same amount (a = F/m). The bigger pull and the bigger inertia cancel. Both bobs have the same acceleration at every point of the swing, so each swing takes the same time. The period depends only on the length and on gravity.",
+          "The two periods matched. The force along the swing is m g sin θ. Dividing by the mass to get the acceleration gives g sin θ, which has no m in it. The heavier bob is pulled harder but is just as much harder to accelerate, so it moves exactly like the light one. The period depends only on the length and on gravity."
+        ],
+        "choices": [],
+        "choice_feedback": [],
+        "rubric": "Cites the measurement from the simulation: the Period Trace showed the same period for the light bob and the heavy bob. Saying only that mass doesn't matter, or that the period stays the same, without saying it was measured or seen, is not enough.\nThe heavier bob is pulled by a bigger gravitational force: the pull that drives the swing is proportional to the mass.\nThe heavier bob also has more inertia, so it needs a proportionally bigger force for the same acceleration (a = F/m).\nThe bigger pull and the bigger inertia cancel, so the acceleration, and so the period, doesn't depend on mass; only length and gravity set it.",
+        "symbols": [],
+        "meta": {
+          "pattern": "observe_explain",
+          "topic": "mass doesn't change the period",
+          "concepts": [
+            "gravitational force proportional to mass",
+            "inertia, a = F/m",
+            "the two cancel"
+          ],
+          "controls_used": [
+            "mass",
+            "length",
+            "gravity",
+            "friction",
+            "release_angle"
+          ],
+          "observes": [
+            "period_trace"
+          ],
+          "misconceptions": [
+            "heavier objects swing or fall faster"
+          ],
+          "difficulty": "basic",
+          "source": "level (a) challenge 27, question 70 (shipped, unchanged)"
+        }
+      },
+      {
+        "kind": "measure",
+        "answer_type": "algebra",
+        "prompt": "For small swings, a pendulum's period is T = 2π√(L/g). Rearrange it to write the gravitational acceleration g in terms of L and T; you'll use it with your Planet X measurement. Keep L and T as symbols: don't put in your numbers.",
+        "setup_instructions": "Choose Planet X from the Gravity menu and set Friction to None. Set Length 1 to 0.50 m. Turn on Period Trace. Drag the bob to a release angle of 10° on the protractor, let go, and note the period.",
+        "sim_setup": {
+          "length": 0.5,
+          "gravity": "Planet X",
+          "friction": "None",
+          "release_angle": 10
+        },
+        "measured_with": "",
+        "answer": "\\frac{4\\pi^2 L}{T^2}",
+        "choices": [],
+        "choice_feedback": [],
+        "rubric": "",
+        "symbols": [
+          "L",
+          "T"
+        ],
+        "meta": {
+          "pattern": "derive_then_measure",
+          "topic": "measuring g with a pendulum",
+          "concepts": [
+            "T = 2π√(L/g)",
+            "rearranging for g"
+          ],
+          "controls_used": [
+            "length",
+            "gravity",
+            "friction",
+            "release_angle"
+          ],
+          "observes": [
+            "period_trace"
+          ],
+          "misconceptions": [],
+          "difficulty": "basic",
+          "source": "level (a) challenge 27, question 71 (shipped, unchanged)"
+        }
+      }
+    ]
+  }
+}

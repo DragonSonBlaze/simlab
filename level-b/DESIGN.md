@@ -1,0 +1,308 @@
+# Level (b) design: generating a challenge from a simulation
+
+**Status: design only; nothing here is built yet.** Each section ends with what's still open, if anything. The open decisions are collected in §14.
+
+The task (aiPlato's README): the author picks a simulation, optionally with a topic or a problem PDF; the system generates the challenge from the sim card (statement, learning goals, questions, set-up steps and answer keys); the author reviews and edits it before students see it; it works for any simulation with a sim card, without code changes. Check that every answer is correct and that the simulation can show every scenario, say how, and say how many problems passed. Grade the answers.
+
+**The rule I keep from level (a): what code can do, code does.** The LLM writes language and makes choices inside a frame that code builds, and code checks everything it returns before an author sees it. The only judgement code can't make here (is this a good, unambiguous question?) goes to a second, blind call and then to the author.
+
+**Two requests per challenge:** one generates (call 1, specified in full in [`GENERATE_CALL.md`](GENERATE_CALL.md)), and one evaluates what was generated without seeing the keys (call 2). Everything else is code.
+
+**The rule for the prompts: explain, then decide.** A model that has to explain its decision is less likely to get it wrong. So call 1 states the facts it uses (quoted from the card) and the learning goals first, and writes every reason before the decision it supports: the misconception before the option, the derivation before the key. The reply is strict JSON, in that order, and code validates every field of it. Explanations are checked where code can check them (quotes, derivations, agreement between reason and decision), never trusted as proof.
+
+---
+
+## 0. How level (b) relates to level (a)
+
+Level (b) is a separate design on a separate branch. It **reads** level (a)'s code; it doesn't change what level (a) does.
+
+**Reused as it is (read-only):**
+
+| From level (a) | Used for |
+|---|---|
+| `ChallengeWriteSerializer` (`author_serializers.py`) | a dry run on every candidate: the same format rules as an author's question (no save) |
+| `check_challenge()` (`checks.py`) | the same warnings as an author gets: set-up values in range, steps that mention every value, leaked answers |
+| The LaTeX reader and `grade()` for algebra (`grading/algebra/`) | every algebra key must read; a blind answer is compared with the key the same way a student's answer is |
+| The derivation check (`grading/algebra/derivation.py`) | call 1's derivation for an algebra key must hold line by line and end at the key (G16) |
+| The output guard (`guardrails/output.py`: `Policy`, `check_outputs()`, `context_for(hidden=…)`) | every student-visible text the model writes; level (b) defines its own policies in its own module |
+| The injection screen (`guardrails/injection.py`) | the author's topic, which is untrusted text |
+| `complete_json()` (`llm.py`) | both calls: structured output, one deadline, one retry on malformed output, a row in `LLMCall` |
+| The editor (`/author/new`, `fromAuthorChallenge`, the reducer) | the author reviews and edits a generated challenge exactly as their own |
+| `grade()` | students' answers to generated questions; nothing new |
+
+**Additive touch points in level (a) files** (each a new line or a new branch; no existing behaviour changes, and level (a)'s 366 backend and 161 frontend tests must still pass):
+- `challenges/urls.py`: include the generator's URLs.
+- `simlab/settings.py`: two new entries in `LLM_STAGES` (`generate_challenge`, `review_challenge`).
+- `evaluation.py`: one new entry in `TASKS` (`generate_challenge`).
+- `models.py` + a migration: a new `GenerationRun` table, and a nullable `generation_run` link on `LLMCall` (the README asks for every call to be linked to its challenge or eval run; a generation's calls happen before there is a challenge). `complete_json()` gains an optional `generation_run=` argument; existing callers don't pass it.
+- Frontend: a route `/author/generate`, a **Generate** button on the author list, and in `AddChallenge.jsx` one more starting state (`?generated=<id>`, next to the existing `?sample=1`) plus a read-only report panel.
+
+**Not used:** level (a)'s question metadata on Save (the blind key check, AI hints, wrong forms) is not part of level (b)'s checks; using it as a second check is future scope. It still runs when the author presses Save on a generated challenge, because from then on it's an ordinary challenge.
+
+---
+
+## 1. Inputs
+
+| Input | From | Default | Checked by code |
+|---|---|---|---|
+| Simulation | author | required | exists |
+| Topic | author | empty | at most 200 characters; injection screen; sent as data, never as instructions |
+| Number of questions | author | 3 | 1–5 |
+| Question mix | author | predict (choice) → explain (written) → derive (algebra), the shape of every example activity | answer types choice, text or algebra only (numeric stays frozen, as in level (a)) |
+| The sim card | database | – | parsed into the brief (§3) |
+| Examples | the example bank | the sim's own activity + one from another sim | §2 |
+| Questions already on this sim | database | – | used for the novelty check |
+| Seed | code | recorded | which examples and which other sim |
+
+Not in this version: a problem PDF (ASSUMPTIONS), a difficulty or level picker (every example is basic, so the output is too), and choosing the kind of question from a menu (FUTURE_SCOPE §1).
+
+---
+
+## 2. The example bank (few-shot data)
+
+Details and the format are in [`examples/README.md`](examples/README.md). In short:
+- **One basic activity per simulation, three questions each** (a prediction, a written explanation, an algebra derivation), 15 questions in all. Pendulum and Photoelectric are my level (a) challenges, unchanged. Faraday, Wave Interference and Charges and Fields are new.
+- **Each question carries its metadata**, written once by hand rather than extracted by a model on every run: `pattern`, `topic`, `concepts`, `controls_used`, `observes`, `misconceptions` (one per wrong option), `difficulty`, `source`. The ranges are *not* in the metadata: code reads them from the sim card every time, so they can't go stale.
+- **Every example passes level (a)'s own checks** (the serializer with no errors, `check_challenge()` with no warnings, every algebra key graded correct against itself). Getting the new ones there took six fixes (one unreadable key, five set-up texts), listed in `RESEARCH.md` §4.
+- **Hidden values** (Planet X's gravity, the Mystery metal's work function) are listed per sim in the example file, for the leak check.
+
+**Which examples go into a call (code, from a recorded seed):** the simulation's own activity (all three questions), plus the activity of one other simulation picked by the seed. The second one shows the format without anchoring every question to the same sim. A simulation with no examples gets two other sims' activities, so generation still works "for any sim with a card".
+
+**Why examples and not only instructions.** The examples carry what instructions describe badly: the tone of the feedback, how specific the set-up steps are, what a rubric line looks like, how a prediction's wrong options each target one misconception. The risk is copying, which the novelty check (G12) and the second candidate per slot handle.
+
+---
+
+## 3. Step by step
+
+### Step 1 (code): the brief
+
+From the sim card, with no LLM:
+- **Controls:** each parameter's `name`, `label`, `unit`, and either its numeric range (`min`, `max`) or, for a text control, its own `control` description (the options are written there: "preset menu (Earth, Moon, Jupiter, Planet X, Custom)"). A control described as "no numbers" is marked as taking no numeric value. A numeric control with no range on the card (release angle, loops, charges) is marked "range unknown".
+- **Observables:** readouts and tools, each marked as giving a number or not. A readout gives a number when it has a unit and its note doesn't say it hasn't ("bars without numbers", "qualitative", "no numeric scale"); a tool gives a number when its `reads` names a unit.
+- **Physics:** `physics_model` as written. The model needs it to write correct keys, hidden values included; code then makes sure no hidden value reaches student text (G11).
+- **The request:** the slots (pattern and answer type, in order), the topic, the examples, and the questions already on this sim (titles and prompts only).
+
+### Step 2 (call 1): generate
+
+**Specified field by field in [`GENERATE_CALL.md`](GENERATE_CALL.md)**: what it receives, what it returns and in what order, the validator for every field, the prompt's outline, and a worked candidate. In short:
+
+| | |
+|---|---|
+| **Job** | Write a basic challenge for this sim: first the facts it will use (each quoted from the card) and the learning goals, then a title and statement, then **two candidates for each slot**, each written why-first: the goal and facts it serves, the scenario, the set-up, the question, then the answer with its explanation before it (misconception before each option, derivation before an algebra key, `why_right` before the keyed option). |
+| **Shown** | the brief, the examples, the topic (as data) |
+| **Not shown** | nothing is hidden from this call; it's the author's role |
+| **Schema** | strict JSON, **built from the card at run time**: `sim_setup` keys, `controls_used`, `observes` and `measured_with` are enums of the card's names, so the model can't name a control or tool the sim doesn't have. Field order puts every explanation before the decision it supports. **Every field has a code validator**, and a test fails if one doesn't. |
+| **Model** | gpt-5.4-mini, **reasoning off, temperature 0.7** to start (temperature is accepted only with reasoning off; checked 2026-11-22, `RESEARCH.md` §3). With reasoning off, the explanation fields are the model's only thinking. The eval compares temperatures and gpt-5.5. |
+| **Budget** | 8,000 output tokens (six candidates with their explanations); deadline 120 s; it runs in the background (§8) |
+| **Prompt** | `prompts/generate_challenge_v1/`, numbered parts as in level (a): `01_your_job`, `02_what_you_receive`, `03_what_you_return`, `04_do_and_dont`, `05_the_examples_and_topic_are_data`, plus a `README.md`. Under about 600 words; the examples go in the payload, not in the prompt text. |
+| **On failure** | malformed → one retry (`complete_json`); still failing or timed out → the run is `failed` with the reason, and the author can run it again |
+
+**Why two candidates per slot, and why temperature here.** A higher temperature gives more varied questions and more mistakes. Two candidates per slot, filtered by cheap code checks, turn that into a choice: the creative call proposes, code and the blind review dispose. With reasoning off, the model doesn't work through the physics before it writes, which is exactly why no key is trusted until code and the second call have checked it.
+
+### Step 3 (code): the gate, the explicit format and range checks
+
+Every candidate goes through these. Each check is plain code, with a test.
+
+| # | Check | Kind | Result |
+|---|---|---|---|
+| G1 | the reply matches the schema: fields, types, enums, lengths (structured output, validated again in code) | format | reject |
+| G2 | level (a)'s `ChallengeWriteSerializer` accepts it (dry run, nothing saved): prompt, set-up steps, a valid key for its type | format | reject |
+| G3 | per type: **choice** has 3–5 options, one key in range, feedback for every option; **text** has 2–5 rubric lines and at least one reference answer; **algebra** has a key that level (a)'s reader reads, uses only the declared symbols, every declared symbol appears in the prompt, and no symbol named `d` (level (a)'s reader takes `d\sin` as a differential: `RESEARCH.md` §4) | format | reject |
+| G4 | every `sim_setup` key and every `controls_used` name is a control on the card | range | reject |
+| G5 | every numeric set-up value is within the card's `min`–`max`; a control with no range gets "range unknown" | range | reject / warn |
+| G6 | every text set-up value appears in that control's own description (e.g. "Planet X" in the Gravity control); a "no numbers" control gets no number | range | reject |
+| G7 | the set-up steps mention every set-up value (level (a)'s `check_setup`) | range | warn |
+| G8 | every `observes` and `measured_with` name is a readout or tool on the card | range | reject |
+| G9 | a question that needs a number from the sim (`derive_then_measure`) observes something that gives a number | range | reject |
+| G10 | every student-visible text the model wrote passes the output guard with level (b)'s policies (length, markup, tone, no "Right" in a wrong option's feedback, no backstage words) | content | reject |
+| G11 | no hidden value in student-visible text; the key doesn't appear in the prompt or the steps (level (a)'s `check_leaked_answers`) | content | reject |
+| G12 | not a near-copy of an example or of a question already on this sim (normalised text similarity above a threshold the eval sets) | novelty | reject |
+| G13 | the challenge as a whole: a title, a statement, 1–4 goals, every slot filled in the requested order; a candidate whose `scenario` starts "Not possible:" is out, with the model's reason | structure | run fails if not / reject |
+| G14 | every fact's `quote` is found in the card word for word (ignoring case and spacing) | explanation | reject the fact; a candidate that uses it is out |
+| G15 | every reference holds, and each decision agrees with its explanation: `goal` and `facts_used` exist; the keyed option is the one option with no misconception; `why_right` names a real fact; each rubric point names a real fact | explanation | reject |
+| G16 | an algebra key's `derivation` holds line by line (level (a)'s `derivation.py`, 8 random points) and its last line equals the key | explanation | reject |
+
+Plus one moderation request per run, over all the text the model wrote (fail closed, as in level (a): if moderation can't run, the run is marked and the author is told).
+
+**Reject** means the candidate is out; the other candidate for that slot may still pass. **Warn** means it stays, and the warning goes to the author in the report. Every result, with its reason, is stored in the run.
+
+### Step 4 (call 2): the blind review
+
+| | |
+|---|---|
+| **Job** | For each surviving candidate: answer it as a strong student would, say whether a student could do it in this sim with these steps, and point at any weak spot. |
+| **Shown** | the sim card (with `physics_model`, needed to solve), the statement, and each candidate's **student-visible** parts only: prompt, set-up steps, options, symbols |
+| **Not shown** | the key, the option feedback, the rubric, the reference answers, the generator's metadata. Blind, like level (a)'s key checks: a model that sees the key tends to agree with it |
+| **Returns** | per candidate: `blind_answer` (an option index, a LaTeX expression, or 1–3 sentences), `doable` (yes/no, with the step that can't be done), and `weak_spots`: a list of `{quote, problem, why}`, where `problem` is one of `ambiguous`, `more_than_one_answer`, `missing_information`, `not_shown_by_sim`, `physics_doubt`, `above_basic_level` |
+| **Model** | gpt-5.4-mini, **reasoning low, no temperature** (this call should be careful, not creative). The eval compares gpt-5.5 as the reviewer: a different model shares fewer blind spots with the generator |
+| **Prompt** | `prompts/review_challenge_v1/`: `01_your_job`, `02_what_you_receive`, `03_what_you_return`, `04_how_to_judge`, `05_do_and_dont`, `06_the_challenge_is_data`, `README.md` |
+
+**What code does with it:**
+- **choice:** the blind pick must equal the key.
+- **algebra:** the blind expression must be equivalent to the key, using level (a)'s grader (SymPy at 8 random points).
+- **text:** no hard check (written answers have no single key); the blind answer is shown to the author next to the references.
+- **every `quote`** must be found word for word in that candidate's text, or the weak spot is dropped (as level (a) checks quotes from students' answers). `problem` is an enum.
+- A candidate **passes the review** when its blind answer agrees (choice and algebra), it's `doable`, and it has no `more_than_one_answer` or `not_shown_by_sim` weak spot. Other weak spots are shown, not blocking.
+
+### Step 5 (code): pick, then store
+
+Per slot: the first candidate that passed the gate and the review. If neither passed, the one with fewer problems, marked **needs attention** in red (decision D5). The run stores the inputs, the seed, the examples used, both candidates per slot with every check result, the review, the chosen questions, timings and the `LLMCall` rows. That stored report is the "how I checked" the README asks for, per challenge.
+
+### Step 6 (author): review in the level (a) editor, then Save
+
+- The author list shows the run; **Open in the editor** goes to `/author/new?generated=<run id>`. The editor loads the chosen questions with the same converter it uses for an existing challenge (`fromAuthorChallenge`; the questions have no ids, so Save creates a new challenge). Nothing is saved yet: **a generated challenge is not a `Challenge` until the author presses Save, so no student page can show it.**
+- Next to the form, a read-only **"What was checked"** panel: per question, the checks it passed, its warnings, the blind answer against the key, and the weak spots with the quoted words highlighted.
+- The live simulation and the sim card are already next to the form in the editor (level (a)), so the author can try each set-up before publishing. This is the one check that sees the real sim.
+- **Save is level (a)'s Save**, unchanged: validation, warnings, the metadata calls, status `ready`. After Save, the page tells the run which challenge it became (`POST …/generations/<id>/saved/`), so the eval can measure how much the author changed.
+
+**Why not a `draft` status on `Challenge`.** It would change level (a)'s model and every student view (each would have to filter drafts). An unsaved, prefilled editor gives "the author reviews before students see it" with no change to level (a) at all. The cost: an author can't save half-reviewed work as a hidden draft; the run keeps the generated version, so they can reopen it. A real draft status is FUTURE_SCOPE §6.
+
+---
+
+## 4. Hints: not a separate step
+
+**Decision: the generator writes the hints in its one call, as ordinary author fields; there's no separate hint call.**
+- The examples already carry feedback for every option and a rubric for every written question, so the model writes them in the same style, in the same call, at no extra cost.
+- They're author fields: the author reads and edits them in the editor before Save, and code checks them first (G3: every option has feedback; G10: a wrong option's feedback doesn't confirm it or name the right option; G11: no leaked key).
+- After Save, level (a)'s metadata adds its AI suggestions as it does for any challenge; a level (b) hint step would duplicate it.
+- One call less, and one eval less.
+
+A hint ladder (hints that get more specific on later tries) is FUTURE_SCOPE §10.
+
+---
+
+## 5. How "every answer is correct" is checked
+
+| Answer type | Check 1 (code) | Check 2 (independent) | Check 3 |
+|---|---|---|---|
+| choice | one key, in range, feedback per option (G3) | the blind review's pick must match | the author, with the sim next to the form |
+| algebra | the key reads, uses only declared symbols (G3), and is the end of a derivation that holds line by line (G16) | the blind review's expression must be equivalent (SymPy) | the author |
+| text | 2–5 rubric lines, references present (G3) | the blind answer shown next to the references (no automatic verdict) | the author |
+
+Honest limit: a key the generator and the reviewer get wrong in the same way passes both. Deriving keys from a structured version of the card's physics would close part of that gap (FUTURE_SCOPE §5).
+
+## 6. How "the simulation can show every scenario" is checked
+
+PhET simulations are black boxes (the page can't read or set them), so code checks against the sim card, never against the running sim:
+- every control, readout and tool named exists (G4, G8; the schema already prevents others);
+- every set-up value is reachable: in range (G5), or one of the options the control describes (G6), and never a number on a control with no numbers (G6);
+- every set-up value is in the written steps a student follows (G7);
+- every number a question needs can be read from something that shows numbers (G9);
+- the blind review says whether a student could do it with these steps (`doable`, `not_shown_by_sim`);
+- the author tries it in the live sim next to the editor before Save.
+
+Known gap: a card that's wrong or incomplete passes. Controls without a range are warned, not passed silently.
+
+---
+
+## 7. Data
+
+A new table, `GenerationRun`:
+
+| Field | Holds |
+|---|---|
+| `simulation` | the sim |
+| `status` | `queued → running → done`, or `failed` |
+| `request` | topic, number of questions, mix |
+| `seed`, `examples` | which example activities went in |
+| `candidates` | both candidates per slot, each with its gate results and its review |
+| `chosen` | the questions that open in the editor, in the author API's shape |
+| `report` | counts per check, warnings, what failed and why |
+| `error` | a short reason when `failed` |
+| `challenge` | set after the author saves (nullable) |
+| timestamps | for latency |
+
+`LLMCall` gains a nullable link to the run (§0). Nothing about `Challenge`, `Question` or `Attempt` changes.
+
+## 8. API and background work
+
+- `POST /api/author/generations/` → validates the inputs, creates a `queued` run, starts it in a background thread (the starter's `start_generation` idea), returns its id. The author isn't held on one long request.
+- `GET /api/author/generations/<id>/` → status, then the chosen questions and the report. The Generate page polls every 3 seconds, like the student page does for a generating challenge.
+- `POST /api/author/generations/<id>/saved/` → links the run to the challenge the author saved.
+- A run still `running` after 5 minutes is marked `failed` on the next read (a thread dies with the server). Author permissions and throttling as level (a)'s author API.
+
+## 9. Planned code layout
+
+```
+backend/challenges/generator/
+  brief.py      card → controls (ranges, options), observables; example selection   (pure code)
+  examples/     the example bank, one JSON file per sim (moved from level-b/examples/)
+  generate.py   call 1; the schema built from the card
+  gate.py       G1–G16                                                                (pure code)
+  validate.py   one validator per field of call 1's reply, and the coverage table     (pure code)
+  review.py     call 2; the comparisons                                               (code + call)
+  pick.py       candidate choice and the report                                       (pure code)
+  policies.py   output-guard policies for generated text
+  runner.py     the background run; generation.py's stubs delegate here
+  views.py      the generations API
+backend/challenges/prompts/generate_challenge_v1/, review_challenge_v1/
+backend/challenges/evals/generate_challenge/   cases.json, seeded_defects.json, labels/
+frontend/src/pages/GenerateChallenge.jsx
+frontend/src/components/author/GenerationReport.jsx
+```
+
+Tests fake the client, as in level (a): no unit test reaches OpenAI.
+
+---
+
+## 10. The eval: `manage.py evaluate generate_challenge`
+
+**Cases.** Each of the 5 sims with two requests (no topic; one topic from the case file) = 10 runs, 30 chosen questions from 60 candidates. Plus 5 **cold-start** runs, one per sim, with that sim's own examples left out, to test "any sim with a card".
+
+**Per question, automatic: passed = every reject-level gate check passed, and the blind review passed (§3 step 4).** The headline the README asks for: **"x of 30 generated questions passed every check"**, with a breakdown by check and by sim, and how many challenges had every question pass.
+
+**Seeded defects (no API call, every run).** Each of the 15 examples, broken on purpose in one known way: a wrong key, a value out of range, an option the control doesn't have, a tool the sim doesn't have, a number asked of a readout with no numbers, a hidden value in the prompt, an undeclared symbol in the key, a symbol named `d`, a near-copy; and for call 1's explanation fields, a fact quote that isn't in the card, a misconception on the keyed option, a derivation that doesn't reach the key. **Every broken one must be rejected, and every original must pass.** This measures the checker itself, for free.
+
+**My labels.** For one run, I mark each of the 30 questions pass or fail with one line of why. Agreement between the automatic verdict and mine is the real test of the checks; the number that matters most is **questions the checks passed that I say are wrong** (false accepts).
+
+**Comparisons**, each a run with notes saying what changed:
+- **temperature** 0.3 / 0.7 / 1.0 for call 1: pass rate against novelty (similarity to the examples) and variety (how many different controls and topics). This is how the temperature gets chosen;
+- gpt-5.4-mini against gpt-5.5 as the generator, and as the reviewer.
+
+**The bar is set before the first run** (decision D6), as I did for level (a)'s evals.
+
+Later: how much the author changed (the generated version against the saved one).
+
+## 11. Cost and time (estimates, to be measured by the eval)
+
+| Call | Input | Output | gpt-5.4-mini | Time |
+|---|---|---|---|---|
+| 1 generate | ~5,000 tokens (card, examples, request) | ~7,000 (with explanations) | about 3.5 cents | 40–70 s |
+| 2 review | ~4,000 | ~2,000 | about 1 cent | 10–20 s |
+| moderation | – | – | free | < 1 s |
+
+About 5 cents and one to one and a half minutes per challenge on mini; about 7× the cost with gpt-5.5. The explanation fields roughly double call 1's output; that's the price of "explain, then decide", and the eval can measure whether it pays. Prices from `LLM_PRICES_PER_1M` in level (a)'s settings.
+
+---
+
+## 12. Build steps (one commit each, on `level-b`)
+
+| Step | What | Reaches OpenAI? |
+|---|---|---|
+| b1 | Brief, gate (G1–G16) and the field validator table with its coverage test, as pure code, with the seeded-defect tests on the example bank | no |
+| b2 | `GenerationRun`, the `LLMCall` link, migration | no |
+| b3 | Call 1: schema from the card, `generate_challenge_v1` prompt | faked in tests |
+| b4 | Call 2: `review_challenge_v1`, the comparisons, the pick | faked in tests |
+| b5 | Runner and API | faked in tests |
+| b6 | Frontend: Generate page, `?generated=` in the editor, the report panel | no |
+| b7 | The eval, first real runs | yes, small |
+| b8 | Docs updated with the results | no |
+
+b1 first: it's what everything else is measured against, and it can be built and tested on the examples before any prompt exists.
+
+## 13. Where this design came from
+
+My first notes reused level (a)'s Save-time metadata as the key check and added a draft status to `Challenge`. I changed both to keep level (b) separate from level (a): the key check is level (b)'s own blind call, and review happens in the unsaved editor. Using level (a)'s metadata as a second check is in FUTURE_SCOPE §2.
+
+## 14. Open decisions
+
+| # | Decision | Proposal |
+|---|---|---|
+| D1 | The question mix and patterns | predict (choice) → explain (written) → derive (algebra), as in every example; numeric stays frozen |
+| D2 | Temperature and model for call 1 | gpt-5.4-mini, reasoning off, 0.7; the eval's temperature sweep decides |
+| D3 | Reviewer model | gpt-5.4-mini at low effort; compare gpt-5.5 |
+| D4 | Candidates per slot | 2 |
+| D5 | A slot where no candidate passes | keep the better one, marked "needs attention", rather than leaving the slot empty |
+| D6 | The eval's bar, set before the first run | e.g. at least 24 of 30 questions pass, every seeded defect caught, every example passes, and no false accepts in my labels |
+| D7 | The novelty threshold (G12) | set from the examples: no two examples are that similar |
+| D8 | The topic input | free text, screened; a list of each sim's topics from the example metadata as suggestions |

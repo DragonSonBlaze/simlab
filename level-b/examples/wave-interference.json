@@ -1,0 +1,155 @@
+{
+  "simulation": {
+    "id": 4,
+    "title": "Wave Interference: Interference"
+  },
+  "source": "Drafted for level (b) with Claude, 2026-11-22. To be checked by Max in the live sim before it's used as a few-shot example.",
+  "hidden_values": [],
+  "challenge": {
+    "title": "Where Do the Waves Cancel?",
+    "statement": "Two sources tap the water at the same rate, and their ripples overlap. Along some lines the water hardly moves; along others it rises and falls strongly. Use the simulation to find out where the waves cancel, and what changes the pattern.",
+    "learning_goals": [
+      "Recognise the nodal (cancellation) lines and the reinforcement lines in a two-source pattern.",
+      "Predict how changing the frequency changes the number of nodal lines.",
+      "Use the path difference to explain where the waves cancel, and relate the pattern to the wavelength."
+    ],
+    "questions": [
+      {
+        "kind": "predict",
+        "answer_type": "choice",
+        "prompt": "Both sources are on and the pattern has settled. You raise the Frequency. What happens to the number of nodal (cancellation) lines?",
+        "setup_instructions": "Set the Wave type to water. Set the Separation to 3 cm and the Frequency slider about halfway. Turn on both sources and wait for the pattern to fill the tank, then count the nodal lines on one side. Make your prediction, then move the Frequency slider close to max and count again.",
+        "sim_setup": {
+          "wave_type": "water",
+          "separation": 3
+        },
+        "measured_with": "",
+        "answer": 0,
+        "choices": [
+          "More nodal lines, because a higher frequency gives a shorter wavelength, so the waves fall out of step at more angles.",
+          "Fewer nodal lines, because higher-frequency waves carry more energy and fill in the gaps.",
+          "The same number, because only the separation of the sources sets the pattern.",
+          "The same number, but the lines move further apart because the waves travel faster."
+        ],
+        "choice_feedback": [
+          "Right. In water the waves travel at the same speed, so a higher frequency means a shorter wavelength. The path difference from the two sources reaches half a wavelength, and one and a half, at more angles, so there are more places where the waves cancel.",
+          "Frequency changes the wavelength, not how much the waves fill in. Count the nodal lines on one side at the lower frequency, then again near max: which count is bigger?",
+          "Separation does change the pattern, but it isn't the only thing. Keep the Separation at 3 cm, raise the Frequency and count the nodal lines again.",
+          "In the same water, waves travel at the same speed whatever the frequency. Watch the ripples near one source as you raise the Frequency: what happens to the distance between crests?"
+        ],
+        "rubric": "",
+        "symbols": [],
+        "meta": {
+          "pattern": "predict",
+          "topic": "frequency and the number of nodal lines",
+          "concepts": [
+            "λ = v / f",
+            "cancellation where the path difference is a half-wavelength"
+          ],
+          "controls_used": [
+            "wave_type",
+            "separation",
+            "frequency",
+            "sources"
+          ],
+          "observes": [
+            "pattern"
+          ],
+          "misconceptions": [
+            "higher frequency fills in the pattern",
+            "only separation matters",
+            "frequency changes wave speed"
+          ],
+          "difficulty": "basic",
+          "source": "new"
+        }
+      },
+      {
+        "kind": "explain",
+        "answer_type": "text",
+        "prompt": "Find a nodal line, where the water stays almost flat. Explain why the water there barely moves, even though both sources are making waves.",
+        "setup_instructions": "Set the Wave type to water. Set the Separation to 3 cm and turn on both sources. Wait for the pattern to settle, then look for a line running out from between the sources where the water stays nearly flat. Turn one source off and watch what happens along that line, then turn it back on.",
+        "sim_setup": {
+          "wave_type": "water",
+          "separation": 3
+        },
+        "measured_with": "",
+        "answer": [
+          "Along the nodal line the water hardly moved, but when I turned one source off it started moving again, so each wave on its own does reach that spot. There, the distance to one source is half a wavelength longer than the distance to the other, so a crest from one source always arrives with a trough from the other. The two waves cancel, which is destructive interference, and the water stays almost flat.",
+          "With both sources on, the water on that line stayed flat; with one off, it moved. On that line the path difference to the two sources is half a wavelength (or one and a half, two and a half … wavelengths), so the waves arrive out of step, crest on trough, and cancel."
+        ],
+        "choices": [],
+        "choice_feedback": [],
+        "rubric": "Cites what was seen: along the nodal line the water stays almost flat with both sources on, but moves again when one source is turned off\nAt those points a crest from one source arrives together with a trough from the other: the two waves are out of step\nThis happens where the distances to the two sources differ by half a wavelength (or one and a half, two and a half …)\nThe two waves cancel there (destructive interference), so the water barely moves",
+        "symbols": [],
+        "meta": {
+          "pattern": "observe_explain",
+          "topic": "why nodal lines exist",
+          "concepts": [
+            "superposition",
+            "path difference",
+            "destructive interference"
+          ],
+          "controls_used": [
+            "wave_type",
+            "separation",
+            "sources"
+          ],
+          "observes": [
+            "pattern"
+          ],
+          "misconceptions": [
+            "no wave reaches the nodal line",
+            "the waves block each other"
+          ],
+          "difficulty": "basic",
+          "source": "new"
+        }
+      },
+      {
+        "kind": "measure",
+        "answer_type": "algebra",
+        "prompt": "Far from the sources, the n-th reinforcement line makes an angle θ with the centre line, where s sin θ = nλ and s is the separation of the sources. Rearrange it to write the wavelength λ in terms of s, θ and n. Keep them as symbols: don't put in numbers. Write your answer as λ = …",
+        "setup_instructions": "Set the Wave type to water and set the Separation to 4 cm. Turn on both sources and wait for the pattern to settle. Find the centre line and the first reinforcement line next to it; you can use the tape measure to measure distances in the tank.",
+        "sim_setup": {
+          "wave_type": "water",
+          "separation": 4
+        },
+        "measured_with": "tape_measure",
+        "answer": "\\frac{s\\sin\\theta}{n}",
+        "choices": [],
+        "choice_feedback": [],
+        "rubric": "",
+        "symbols": [
+          "s",
+          "\\theta",
+          "n"
+        ],
+        "meta": {
+          "pattern": "derive_then_measure",
+          "topic": "wavelength from the reinforcement lines",
+          "concepts": [
+            "s sin θ = nλ (usually written d sin θ = nλ)",
+            "rearranging for λ"
+          ],
+          "controls_used": [
+            "wave_type",
+            "separation",
+            "sources"
+          ],
+          "observes": [
+            "pattern",
+            "tape_measure"
+          ],
+          "misconceptions": [
+            "multiplying by n instead of dividing",
+            "using cos θ"
+          ],
+          "difficulty": "basic",
+          "source": "new",
+          "note": "The separation is called s, not the usual d: level (a)'s LaTeX reader treats d before a letter as a differential, so a student's d\\sin\\theta would be read as a symbol 'dsin'."
+        }
+      }
+    ]
+  }
+}
