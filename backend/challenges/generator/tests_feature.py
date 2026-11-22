@@ -69,6 +69,7 @@ class F1CleanEndToEnd(FeatureBase):
         self.assertEqual((made["status"], made["error"]), ("evaluated", ""))
         self.assertEqual(self.shape(made), [(1, "kept", "c1", "Strong", 9), (2, "kept", "c3", "Strong", 9), (3, "kept", "c5", "Strong", 9)])
         self.assertEqual((made["challenge"]["display"], made["challenge"]["grade"], made["challenge"]["dropped"], made["challenge"]["evaluated"]), ("Kept", 9, False, True))
+        self.assertEqual(made["challenge"]["between"], [])
         self.assertEqual([c["stage"] for c in made["calls"]], ["evaluate_solve", "evaluate_audit"])
         self.assertEqual(len(self.fake.calls), 2)
         counts = made["counts"]
@@ -188,6 +189,7 @@ class F5HiddenValueThroughSimSetup(FeatureBase):
             self.assertIn("the plan can't be used", slot["reasons"][0])
             self.assertIn("G11", slot["reasons"][0])
         self.assertEqual((made["challenge"]["evaluated"], made["challenge"]["dropped"]), (False, True))
+        self.assertEqual(made["challenge"]["between"], [])
 
     def test_a_gibberish_statement_stops_the_run(self):
         words = ["qzx", "vbnm", "plk", "wrt", "zzq", "hgf", "xcv", "mnb"]
@@ -291,7 +293,6 @@ class F8CountsMatchWhatHappened(FeatureBase):
 
 
 class Holes(FeatureBase):
-    @unittest.expectedFailure  # hole 4: G17/G18 are never run by the evaluator, so the report can't show them
     def test_a_near_copy_between_two_chosen_questions_is_in_the_report(self):
         first = self.reply["slots"][0]["candidates"]
         for candidate in self.reply["slots"][1]["candidates"]:
@@ -300,7 +301,17 @@ class Holes(FeatureBase):
         self.assertEqual([r for r in gate.rejected(self.gated["slots"][1][0])], [])
         made = self.report()
         self.assertEqual([s["chosen"] for s in made["slots"]][:2], ["c1", "c3"])
-        self.assertTrue(any("G18" in line for line in made["challenge"]["between"]))
+        self.assertTrue(any("G18 reject" in line and "slot 2's question is a near-copy of slot 1's" in line for line in made["challenge"]["between"]))
+        self.assertFalse(made["challenge"]["dropped"])  # reported only: no swap, no drop
+        self.assertEqual(len(self.fake.calls), 2)
+
+    def test_an_unserved_goal_is_in_the_report_as_a_warning(self):
+        for slot in self.reply["slots"]:
+            for candidate in slot["candidates"]:
+                candidate["goal"] = 1
+        self.regate()
+        made = self.report()
+        self.assertEqual(made["challenge"]["between"], ["G17 warn: no question serves learning goal 2 (learning_goals)", "G17 warn: no question serves learning goal 3 (learning_goals)"])
         self.assertFalse(made["challenge"]["dropped"])
 
     @unittest.expectedFailure  # hole 9: pass B is sent the placeholder as if it were the blind answer
