@@ -112,19 +112,21 @@ class CompleteJsonTests(TestCase):
     def test_a_stage_can_override_its_models_settings(self):
         from .llm import model_settings_for
 
-        # The algebra metadata stage runs gpt-5.5 at medium effort; every other gpt-5.5 stage keeps low.
-        self.assertEqual(model_settings_for("metadata_algebra", "gpt-5.5"), {"reasoning": {"effort": "medium"}})
-        self.assertEqual(model_settings_for("grade_algebra", "gpt-5.5"), {"reasoning": {"effort": "low"}})
-        self.assertEqual(model_settings_for("judge_feedback", "gpt-5.5"), {"reasoning": {"effort": "low"}})
-        # Another model (an eval's --model) gets only its own settings, never the stage's.
-        self.assertEqual(model_settings_for("metadata_algebra", "gpt-5.4-mini"), {"reasoning": {"effort": "low"}})
-        with mock.patch("openai.OpenAI") as client_class:
-            create = client_class.return_value.with_options.return_value.responses.create
-            create.side_effect = [reply()]
-            complete_json("metadata_algebra", "x", {}, SCHEMA)
-        sent = create.call_args.kwargs
-        self.assertEqual((sent["model"], sent["reasoning"], sent["max_output_tokens"]), ("gpt-5.5", {"effort": "medium"}, 4000))
-        self.assertTrue(39 < client_class.return_value.with_options.call_args.kwargs["timeout"] <= 40)
+        stages = {**settings.LLM_STAGES, "grade_text": {**settings.LLM_STAGES["grade_text"], "model_settings": {"reasoning": {"effort": "medium"}}}}
+        with override_settings(LLM_STAGES=stages):
+            # Only this stage changes; another stage on the same model keeps the model's own settings.
+            self.assertEqual(model_settings_for("grade_text", "gpt-5.4-mini"), {"reasoning": {"effort": "medium"}})
+            self.assertEqual(model_settings_for("metadata_choice", "gpt-5.4-mini"), {"reasoning": {"effort": "low"}})
+            # Another model (an eval's --model) gets only its own settings, never the stage's.
+            self.assertEqual(model_settings_for("grade_text", "gpt-5.5"), {"reasoning": {"effort": "low"}})
+            self.call(reply())
+        self.assertEqual(self.create.call_args.kwargs["reasoning"], {"effort": "medium"})
+
+    def test_every_stage_but_the_judge_uses_mini(self):
+        for stage, config in settings.LLM_STAGES.items():
+            with self.subTest(stage=stage):
+                self.assertEqual(config["model"], "gpt-5.5" if stage == "judge_feedback" else "gpt-5.4-mini")
+                self.assertNotIn("model_settings", config)
 
     def test_timeout_is_the_time_left(self):
         self.call(reply())
