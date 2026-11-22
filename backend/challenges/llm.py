@@ -41,6 +41,18 @@ def load_prompt(relative_path):
     return path.read_text(encoding="utf-8")
 
 
+def model_settings_for(stage, model):
+    """The request options for `model` in `stage`: the model's own (LLM_MODEL_SETTINGS), with the stage's
+    model_settings merged over them only when the model is the stage's own. So one stage can change its
+    reasoning effort without changing every stage on that model, and an eval run with --model gets that
+    model at its normal settings."""
+    found = dict(settings.LLM_MODEL_SETTINGS.get(model, {}))
+    config = settings.LLM_STAGES.get(stage, {})
+    if model == config.get("model"):
+        found.update(config.get("model_settings", {}))
+    return found
+
+
 def complete_json(stage, instructions, payload, schema, *, validate=None, model=None, challenge=None, eval_run=None):
     """One structured-output call for `stage`. Returns the parsed dict or raises LLMError.
 
@@ -60,7 +72,7 @@ def complete_json(stage, instructions, payload, schema, *, validate=None, model=
         "input": json.dumps(payload, ensure_ascii=False),
         "text": {"format": {"type": "json_schema", "name": stage, "schema": schema, "strict": True}},
         "max_output_tokens": settings.LLM_STAGES[stage]["max_output_tokens"],
-        **settings.LLM_MODEL_SETTINGS.get(model, {}),
+        **model_settings_for(stage, model),
     }
 
     for _ in range(2):  # the first request and at most one retry

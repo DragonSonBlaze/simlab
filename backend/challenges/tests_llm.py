@@ -109,6 +109,23 @@ class CompleteJsonTests(TestCase):
         self.assertTrue(sent["text"]["format"]["strict"])
         self.assertEqual(sent["max_output_tokens"], 2000)
 
+    def test_a_stage_can_override_its_models_settings(self):
+        from .llm import model_settings_for
+
+        # The algebra metadata stage runs gpt-5.5 at medium effort; every other gpt-5.5 stage keeps low.
+        self.assertEqual(model_settings_for("metadata_algebra", "gpt-5.5"), {"reasoning": {"effort": "medium"}})
+        self.assertEqual(model_settings_for("grade_algebra", "gpt-5.5"), {"reasoning": {"effort": "low"}})
+        self.assertEqual(model_settings_for("judge_feedback", "gpt-5.5"), {"reasoning": {"effort": "low"}})
+        # Another model (an eval's --model) gets only its own settings, never the stage's.
+        self.assertEqual(model_settings_for("metadata_algebra", "gpt-5.4-mini"), {"reasoning": {"effort": "low"}})
+        with mock.patch("openai.OpenAI") as client_class:
+            create = client_class.return_value.with_options.return_value.responses.create
+            create.side_effect = [reply()]
+            complete_json("metadata_algebra", "x", {}, SCHEMA)
+        sent = create.call_args.kwargs
+        self.assertEqual((sent["model"], sent["reasoning"], sent["max_output_tokens"]), ("gpt-5.5", {"effort": "medium"}, 4000))
+        self.assertTrue(39 < client_class.return_value.with_options.call_args.kwargs["timeout"] <= 40)
+
     def test_timeout_is_the_time_left(self):
         self.call(reply())
         timeout = self.client_class.return_value.with_options.call_args.kwargs["timeout"]

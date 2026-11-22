@@ -27,7 +27,7 @@ from .grading.algebra.derivation import steps_hold
 from .grading.algebra.explain import STEPS
 from .grading.algebra.mistakes import classify
 from .grading.algebra.parse import Unreadable, positive, read, symbol_name
-from .llm import LLMError
+from .llm import LLMError, model_settings_for
 from .metadata import algebra as algebra_metadata
 from .metadata import one_call
 from .metadata.common import MetadataFailed
@@ -142,7 +142,7 @@ def new_run(task, label, notes, prompt, model, cases, rows, limit):
         config={
             "prompt": prompt,
             "model": model,
-            "model_settings": settings.LLM_MODEL_SETTINGS.get(model, {}),
+            "model_settings": model_settings_for(task, model),
             "max_output_tokens": settings.LLM_STAGES[task]["max_output_tokens"],
             "case_files": sorted({c["file"] for c in cases}),
             "case_set": case_set_hash(rows),

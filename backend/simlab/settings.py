@@ -124,15 +124,24 @@ LLM_STAGES["metadata_text"] = {
     "deadline_s": 25,
 }
 # An algebra question: a blind reference solution, likely wrong answers, and a key when the author gave none.
+# gpt-5.5, not mini: algebra is the hard part, and an AI-written key grades students (Max's decision,
+# 2026-11-22). Measured with this key: 3.9–5.3 s per blind derivation, against 2.6 s for mini.
+# model_settings is merged over LLM_MODEL_SETTINGS for this stage only (llm.model_settings_for).
 LLM_STAGES["metadata_algebra"] = {
-    "model": "gpt-5.4-mini",
+    "model": "gpt-5.5",
     "prompt": "prompts/metadata_algebra_v1",
-    "max_output_tokens": 3000,
-    "deadline_s": 25,
+    "max_output_tokens": 4000,
+    "deadline_s": 40,
+    "model_settings": {"reasoning": {"effort": "medium"}},
 }
 # Feedback on a wrong algebra answer that no mistake module names (grading/algebra/explain.py). SymPy has
 # already decided it's wrong; the model only words code's findings. LLM_ALGEBRA_FEEDBACK = False: no call.
-LLM_STAGES["grade_algebra"] = {"model": "gpt-5.4-mini", "prompt": "prompts/grade_algebra_v1", "max_output_tokens": 800}
+LLM_STAGES["grade_algebra"] = {
+    "model": "gpt-5.5",  # at gpt-5.5's own low reasoning effort (LLM_MODEL_SETTINGS)
+    "prompt": "prompts/grade_algebra_v1",
+    "max_output_tokens": 1200,
+    "deadline_s": 15,
+}
 LLM_ALGEBRA_FEEDBACK = True
 # Question metadata is made by the LLM when the author saves (challenges/metadata/). LLM_METADATA_ON_SAVE=0
 # in the environment turns it off. Always off under `manage.py test`, so no test can reach OpenAI by accident.
@@ -142,6 +151,7 @@ LLM_METADATA_ON_SAVE = os.environ.get("LLM_METADATA_ON_SAVE", "1") == "1" and no
 LLM_PRICES_PER_1M = {
     "gpt-5.4-mini": {"input": 0.75, "output": 4.50},  # standard tier
     "gpt-4.1-mini": {"input": 0.40, "output": 1.60},  # standard tier; used in the model comparison
+    "gpt-5.5": {"input": 5.00, "output": 30.00},  # standard tier, under 272K input tokens; the algebra stages
     "omni-moderation-latest": {"input": 0, "output": 0},  # the moderation check is free
 }
 # The moderation check (llm.moderate, used by guardrails/): one request per graded answer or per metadata call.

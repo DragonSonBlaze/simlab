@@ -98,7 +98,7 @@ After the call with Sailesh, LLM-made metadata on each question is the default, 
 - **On by default; `LLM_METADATA_ON_SAVE=0` turns it off** (metadata `{"status": "off"}`). It is always off under `manage.py test`, so no unit test can reach OpenAI. The end-to-end test does make a real call.
 - **The multiple-choice prompt in use is `metadata_choice_v1`,** a first draft I wrote with Claude. My own `metadata_choice_v2` is saved next to it and is the next version; it needs a blind check in front of it and a different output shape, so it isn't wired in yet. The written-answer prompts (`grade_text_v1`, `metadata_text_v1`) are mine.
 - **With metadata turned off, Save keeps stored metadata** while it still fits the question (same change hash); a question that changed gets `{"status": "off"}`.
-- **The model is gpt-5.4-mini.** gpt-4.1-mini was timed on the same question at about the same speed (about 3.5 s a call for both), and tended to link every control on the sim card, not just the ones the question uses.
+- **The model is gpt-5.4-mini, except for algebra.** Both algebra stages (the blind derivation on Save and the feedback code can't word) use gpt-5.5, the metadata call at medium reasoning effort: algebra is the hard part, and an AI-written key grades students. It's slower (3.9–5.3 s per derivation against 2.6 s) and costs more, and the evals compare it with mini. For the rest, gpt-4.1-mini was timed on the same question at about the same speed (about 3.5 s a call for both), and tended to link every control on the sim card, not just the ones the question uses.
 
 ## Guardrails and review
 

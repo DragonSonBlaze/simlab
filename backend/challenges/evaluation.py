@@ -19,7 +19,7 @@ from .grading.text import grade_text_detailed
 from .grading.text_llm import CREDIT_VALUE
 from .grading.text_result import TextGrade
 from .guardrails import GRADING_FAILED
-from .llm import CHALLENGES_DIR, LLMError, complete_json, load_prompt
+from .llm import CHALLENGES_DIR, LLMError, complete_json, load_prompt, model_settings_for
 from .models import EvalResult, EvalRun, LLMCall
 
 JUDGE_PROMPT = "evals/judges/feedback_v1.md"  # optional: the judge runs only with --judge
@@ -112,7 +112,7 @@ def run_grade_text(*, prompt=None, model=None, label="", notes="", judge=False, 
         config={
             "prompt": prompt,
             "model": model,
-            "model_settings": settings.LLM_MODEL_SETTINGS.get(model, {}),
+            "model_settings": model_settings_for("grade_text", model),
             "judge_model": settings.LLM_STAGES["judge_feedback"]["model"] if judge else None,
             "case_files": sorted({c["file"] for c in cases}),
             # Two runs are comparable only if they ran the same cases with the same answers.
