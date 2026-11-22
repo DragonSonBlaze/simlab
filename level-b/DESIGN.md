@@ -119,7 +119,7 @@ Every candidate goes through these. Each check is plain code, with a test.
 | G12 | not a near-copy of an example or of a question already on this sim (normalised text similarity above a threshold the eval sets) | novelty | reject |
 | G13 | the challenge as a whole: a title, a statement, 1–4 goals, every slot filled in the requested order; a candidate whose `scenario` starts "Not possible:" is out, with the model's reason | structure | run fails if not / reject |
 | G14 | every fact's `quote` is found in the card word for word (ignoring case and spacing) | explanation | reject the fact; a candidate that uses it is out |
-| G15 | every reference holds, and each decision agrees with its explanation: `goal` and `facts_used` exist; the keyed option is the one option with no misconception; `why_right` names a real fact; each rubric point names a real fact | explanation | reject |
+| G15 | every reference holds, and each decision agrees with its explanation: `goal` and `facts_used` exist; the keyed option is the one option with no misconception; `why_right` names a real fact; each rubric point names a real fact or `seen` (an observation in the sim) | explanation | reject |
 | G16 | an algebra key's `derivation` holds line by line (level (a)'s `derivation.py`, 8 random points) and its last line equals the key | explanation | reject |
 
 Plus one moderation request per run, over all the text the model wrote (fail closed, as in level (a): if moderation can't run, the run is marked and the author is told).
@@ -279,9 +279,9 @@ About 5 cents and one to one and a half minutes per challenge on mini; about 7×
 
 | Step | What | Reaches OpenAI? |
 |---|---|---|
-| b1 | Brief, gate (G1–G16) and the field validator table with its coverage test, as pure code, with the seeded-defect tests on the example bank | no |
+| b1 | Pure code, no LLM: the brief; call 1's reply schema built from the card (G1 needs it); the two converters (an example into the reply's shape, a reply candidate into the author API's payload, which G2 needs); the gate G1–G16; the field validator table with its coverage test; and the seeded-defect tests on the example bank | no |
 | b2 | `GenerationRun`, the `LLMCall` link, migration | no |
-| b3 | Call 1: schema from the card, `generate_challenge_v1` prompt | faked in tests |
+| b3 | Call 1: the request, wiring the `generate_challenge_v1` prompt (draft 1 already written) | faked in tests |
 | b4 | Call 2: `review_challenge_v1`, the comparisons, the pick | faked in tests |
 | b5 | Runner and API | faked in tests |
 | b6 | Frontend: Generate page, `?generated=` in the editor, the report panel | no |

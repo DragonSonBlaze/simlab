@@ -1,7 +1,32 @@
 {
-  "simulation": {"id": 2, "title": "Faraday's Electromagnetic Lab: Pickup Coil"},
+  "simulation": {
+    "id": 2,
+    "title": "Faraday's Electromagnetic Lab: Pickup Coil"
+  },
   "source": "Drafted for level (b) with Claude, 2026-11-22. To be checked by Max in the live sim before it's used as a few-shot example.",
   "hidden_values": [],
+  "facts": [
+    {
+      "id": "f1",
+      "quote": "A stationary magnet gives no emf, however strong it is.",
+      "fact": "A magnet that isn't moving induces no emf, however strong it is."
+    },
+    {
+      "id": "f2",
+      "quote": "Faster motion, more loops (N), larger loop area (A) and a stronger magnet all increase the emf",
+      "fact": "Faster motion, more loops, a larger loop area and a stronger magnet all give a bigger emf."
+    },
+    {
+      "id": "f3",
+      "quote": "emf = -N dPhi/dt with Phi = B A through each loop",
+      "fact": "The emf is the number of loops times how fast the flux through one loop changes."
+    },
+    {
+      "id": "f4",
+      "quote": "The induced current is proportional to the emf.",
+      "fact": "A bigger emf drives a bigger current, so a brighter bulb or a bigger needle swing."
+    }
+  ],
   "challenge": {
     "title": "What Makes the Bulb Light?",
     "statement": "A coil of wire is connected to a light bulb, with no battery anywhere. Yet with the bar magnet nearby, the bulb can light up. Use the simulation to find out what you have to do with the magnet to make a current flow, and what makes that current bigger.",
@@ -16,7 +41,11 @@
         "answer_type": "choice",
         "prompt": "The magnet sits still in the middle of the coil at full strength. What does the bulb do, and why?",
         "setup_instructions": "Set the Indicator to the light bulb, the Bar magnet strength to 100 % and the Loops to 3. Drag the magnet into the middle of the coil and let go of it. Make your prediction before you watch the bulb, then test it.",
-        "sim_setup": {"indicator": "light bulb", "magnet_strength": 100, "loops": 3},
+        "sim_setup": {
+          "indicator": "light bulb",
+          "magnet_strength": 100,
+          "loops": 3
+        },
         "measured_with": "",
         "answer": 2,
         "choices": [
@@ -36,12 +65,33 @@
         "meta": {
           "pattern": "predict",
           "topic": "a still magnet induces nothing",
-          "concepts": ["induction needs a changing magnetic flux", "a steady field gives no emf"],
-          "controls_used": ["indicator", "magnet_strength", "loops"],
-          "observes": ["bulb_brightness"],
-          "misconceptions": ["a strong field alone drives a current", "a magnet's field changes by itself", "a magnet is a source of current, like a battery"],
+          "concepts": [
+            "induction needs a changing magnetic flux",
+            "a steady field gives no emf"
+          ],
+          "controls_used": [
+            "indicator",
+            "magnet_strength",
+            "loops"
+          ],
+          "observes": [
+            "bulb_brightness"
+          ],
+          "misconceptions": [
+            "a strong field alone drives a current",
+            "a magnet's field changes by itself",
+            "a magnet is a source of current, like a battery"
+          ],
           "difficulty": "basic",
           "source": "new"
+        },
+        "why": {
+          "goal": 1,
+          "facts_used": [
+            "f1"
+          ],
+          "scenario": "A strong magnet sitting still inside the coil leaves the bulb dark. Students expect a strong field to light it.",
+          "why_right": "f1: a still magnet gives no emf, so no current flows and the bulb stays dark."
         }
       },
       {
@@ -49,7 +99,11 @@
         "answer_type": "text",
         "prompt": "Drag the magnet slowly through the coil, then drag it back quickly. Describe what the voltmeter needle did each time, and explain why.",
         "setup_instructions": "Set the Indicator to the voltmeter, the Bar magnet strength to 75 % and the Loops to 2. Turn on Lock to Axis. Start with the magnet to the left of the coil. Drag it slowly to the right, all the way through the coil, and watch the needle. Then drag it quickly back to the left and watch again.",
-        "sim_setup": {"indicator": "voltmeter", "magnet_strength": 75, "loops": 2},
+        "sim_setup": {
+          "indicator": "voltmeter",
+          "magnet_strength": 75,
+          "loops": 2
+        },
         "measured_with": "",
         "answer": [
           "The needle only moved while the magnet was moving; when the magnet stopped, it went back to zero. On the quick drag it swung much further than on the slow one. A current is induced in the coil only while the magnetic field through it is changing. Moving the magnet faster changes the field through the coil faster, so the induced emf, and the current the needle shows, is bigger.",
@@ -62,12 +116,38 @@
         "meta": {
           "pattern": "observe_explain",
           "topic": "faster motion, bigger emf",
-          "concepts": ["induction needs a changing magnetic flux", "emf depends on the rate of change of flux"],
-          "controls_used": ["indicator", "magnet_strength", "loops", "magnet_position"],
-          "observes": ["voltmeter"],
-          "misconceptions": ["the strength of the field, not its change, sets the current"],
+          "concepts": [
+            "induction needs a changing magnetic flux",
+            "emf depends on the rate of change of flux"
+          ],
+          "controls_used": [
+            "indicator",
+            "magnet_strength",
+            "loops",
+            "magnet_position"
+          ],
+          "observes": [
+            "voltmeter"
+          ],
+          "misconceptions": [
+            "the strength of the field, not its change, sets the current"
+          ],
           "difficulty": "basic",
           "source": "new"
+        },
+        "why": {
+          "goal": 2,
+          "facts_used": [
+            "f1",
+            "f2",
+            "f4"
+          ],
+          "scenario": "The same drag done slowly and then quickly gives a small and then a large needle swing, so speed, not field strength, is what matters.",
+          "point_facts": [
+            "seen",
+            "f1",
+            "f2"
+          ]
         }
       },
       {
@@ -75,22 +155,57 @@
         "answer_type": "algebra",
         "prompt": "When you pull the magnet out of the coil, the magnetic flux through each loop drops from Φ to zero in a time t. Using Faraday's law, write the size of the average emf ε across the whole coil of N loops in terms of N, Φ and t. Keep them as symbols: don't put in numbers. Write your answer as ε = …",
         "setup_instructions": "Set the Indicator to the light bulb, the Bar magnet strength to 100 % and the Loops to 1. Put the magnet in the middle of the coil, then pull it out quickly and watch the bulb. Set the Loops to 2 and pull it out again at the same speed: compare the brightness.",
-        "sim_setup": {"indicator": "light bulb", "magnet_strength": 100, "loops": 1},
+        "sim_setup": {
+          "indicator": "light bulb",
+          "magnet_strength": 100,
+          "loops": 1
+        },
         "measured_with": "",
         "answer": "\\frac{N\\Phi}{t}",
         "choices": [],
         "choice_feedback": [],
         "rubric": "",
-        "symbols": ["N", "\\Phi", "t"],
+        "symbols": [
+          "N",
+          "\\Phi",
+          "t"
+        ],
         "meta": {
           "pattern": "derive",
           "topic": "Faraday's law for N loops",
-          "concepts": ["emf = N ΔΦ / Δt", "each loop adds the same emf"],
-          "controls_used": ["indicator", "magnet_strength", "loops", "magnet_position"],
-          "observes": ["bulb_brightness"],
-          "misconceptions": ["forgetting the number of loops", "emf proportional to the time taken"],
+          "concepts": [
+            "emf = N ΔΦ / Δt",
+            "each loop adds the same emf"
+          ],
+          "controls_used": [
+            "indicator",
+            "magnet_strength",
+            "loops",
+            "magnet_position"
+          ],
+          "observes": [
+            "bulb_brightness"
+          ],
+          "misconceptions": [
+            "forgetting the number of loops",
+            "emf proportional to the time taken"
+          ],
           "difficulty": "basic",
           "source": "new"
+        },
+        "why": {
+          "goal": 3,
+          "facts_used": [
+            "f3",
+            "f2"
+          ],
+          "scenario": "Students write Faraday's law for N loops, and see in the sim that more loops at the same speed give a brighter bulb.",
+          "derivation": [
+            "\\varepsilon_1 = \\frac{\\Phi}{t}",
+            "\\varepsilon = N\\varepsilon_1",
+            "\\varepsilon = \\frac{N\\Phi}{t}"
+          ],
+          "unknown": "\\varepsilon"
         }
       }
     ]

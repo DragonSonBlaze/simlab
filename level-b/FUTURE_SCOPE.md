@@ -56,9 +56,19 @@ Code-checkable fields would be required in call 1's reply, with a validator each
 
 Read the PDF's text, screen it like the topic, and use it as the scenario. The three sample PDFs fit level (c)'s generated sims rather than the PhET ones, so I would build this together with level (c).
 
-## 8. A repair call
+## 8. A generator–evaluator loop that runs until both agree
 
-For a slot where neither candidate passes, one more call given only code's list of problems, then the same gate and review again. The eval would show whether it's worth the extra call compared with simply asking for three candidates.
+**First version.** One generating call and one evaluating call. A slot where neither candidate passes is shown to the author as "needs attention"; nothing is sent back to the generator.
+
+**With more time, I would have closed the loop:** the generator and the evaluator would go back and forth until the evaluator is satisfied and every hard rule is met.
+- **Round 1** is today's pipeline: generate, the code gate, the blind evaluation.
+- **Each later round** sends the generator only what failed. That is code's list of broken rules (G1–G16, by name) and the evaluator's objections (its blind answer where it disagreed with the key, the weak spots it quoted). The generator rewrites only those questions, and the gate and the evaluator run again on the new versions.
+- **It stops when** every question passes the gate and the evaluator agrees with every key and raises no blocking weak spot, or after a fixed number of rounds (say three). It then shows the author what's still open.
+- **The hard rules stay code's.** The evaluator can't overrule the gate, and the generator can't argue a rule away: a question that breaks a rule is rewritten or dropped.
+- **The evaluator stays blind** in every round: it never sees the keys or the generator's reasons, so agreement means two independent routes reached the same answer, not one model persuading the other.
+- **Guarding against a loop that just agrees with itself:** the evaluator is a different model where possible; the eval records the rounds needed and checks that late-round agreement is still right against my labels; and a question that changes its key between rounds is flagged for the author.
+
+This is the "evaluator–optimizer" pattern (Anthropic, "Building effective agents"), which suits tasks with clear criteria; here code supplies the criteria. The eval would compare it with simply asking for more candidates per slot, on pass rate, cost and time.
 
 ## 9. Claim-level checking
 

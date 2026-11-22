@@ -11,6 +11,33 @@
       "unit": "eV"
     }
   ],
+  "facts": [
+    {
+      "id": "f1",
+      "quote": "Photon energy E = h f = 1240 / lambda(nm) eV.",
+      "fact": "A photon's energy is set by its frequency, so by the light's colour: E = hf."
+    },
+    {
+      "id": "f2",
+      "quote": "Electrons are ejected only when E is at least the work function phi",
+      "fact": "An electron escapes only if a single photon has at least the metal's work function."
+    },
+    {
+      "id": "f3",
+      "quote": "Current is proportional to intensity above threshold and zero below it, at any intensity.",
+      "fact": "Intensity changes how many electrons escape, not whether they can."
+    },
+    {
+      "id": "f4",
+      "quote": "then KE_max = E - phi",
+      "fact": "The fastest electrons leave with KE_max = hf − φ."
+    },
+    {
+      "id": "f5",
+      "quote": "current stops at the stopping voltage V_s = KE_max / e",
+      "fact": "The stopping voltage is V_s = KE_max / e."
+    }
+  ],
   "challenge": {
     "title": "What Frees an Electron?",
     "statement": "Shine light on a metal plate and sometimes electrons fly off it and a current flows. Sometimes nothing happens at all, however bright the light. Use the simulation to find out what decides whether electrons escape, and how much energy they leave with.",
@@ -71,6 +98,16 @@
           ],
           "difficulty": "basic",
           "source": "level (a) challenge 24, question 59 (shipped, unchanged)"
+        },
+        "why": {
+          "goal": 1,
+          "facts_used": [
+            "f1",
+            "f2",
+            "f3"
+          ],
+          "scenario": "Red light is below sodium's threshold, so no brightness frees an electron. Students expect bright light to work, and the Current stays at zero.",
+          "why_right": "f1, f2: a 650 nm photon carries about 1.9 eV, less than sodium's work function, so no electron escapes at any intensity (f3)."
         }
       },
       {
@@ -116,6 +153,21 @@
           ],
           "difficulty": "basic",
           "source": "level (a) challenge 24, question 63 (shipped, unchanged)"
+        },
+        "why": {
+          "goal": 2,
+          "facts_used": [
+            "f1",
+            "f2",
+            "f3"
+          ],
+          "scenario": "Bright red gives no current and dim blue gives some, which separates what intensity does from what colour does.",
+          "point_facts": [
+            "f1",
+            "f3",
+            "f2",
+            "seen"
+          ]
         }
       },
       {
@@ -159,6 +211,20 @@
           "misconceptions": [],
           "difficulty": "basic",
           "source": "level (a) challenge 24, question 68 (shipped, unchanged)"
+        },
+        "why": {
+          "goal": 3,
+          "facts_used": [
+            "f4",
+            "f5"
+          ],
+          "scenario": "Students write the stopping voltage from energy conservation, then find it in the sim by lowering the battery voltage until the current stops.",
+          "derivation": [
+            "K = hf - \\phi",
+            "eV = K",
+            "V = \\frac{hf-\\phi}{e}"
+          ],
+          "unknown": "V"
         }
       }
     ]

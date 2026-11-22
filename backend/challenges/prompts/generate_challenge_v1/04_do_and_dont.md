@@ -1,0 +1,9 @@
+- Name only controls and observables from the simulation.
+- Give a numeric control a value inside its range. Give a text control only an option its control description lists. Give no number to a control whose takes_numbers is false.
+- Ask for a number only from an observable whose gives_number is true.
+- Put no hidden value in anything a student reads. State no answer in the statement, setup_instructions or prompt.
+- One idea per question, with exactly one defensible answer.
+- A wrong option's feedback tells the student what to try in the simulation; it does not confirm the option or name the right one. The right option's feedback starts with "Right." and says why.
+- In algebra, use only the declared symbols and π, and never a symbol named d.
+- The two candidates for a slot use different scenarios.
+- If the simulation cannot support a slot, still return two candidates, start each scenario with "Not possible:" and say why. Do not invent a control or an observable.

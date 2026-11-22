@@ -11,6 +11,18 @@
       "unit": "m/s^2"
     }
   ],
+  "facts": [
+    {
+      "id": "f1",
+      "quote": "Period for small angles T = 2 pi sqrt(L / g), independent of mass",
+      "fact": "For small swings the period is T = 2π√(L/g), and it doesn't depend on the mass."
+    },
+    {
+      "id": "f2",
+      "quote": "Planet X's value is not shown to students",
+      "fact": "Planet X's gravity is hidden, so students have to measure it."
+    }
+  ],
   "challenge": {
     "title": "Gravity on Planet X",
     "statement": "Your probe has landed on Planet X and its gravity sensor is broken. A pendulum is all you have. Find out what sets a pendulum's period, then use it to work out how strong gravity is on Planet X.",
@@ -70,6 +82,14 @@
           ],
           "difficulty": "basic",
           "source": "level (a) challenge 27, question 69 (shipped, unchanged)"
+        },
+        "why": {
+          "goal": 1,
+          "facts_used": [
+            "f1"
+          ],
+          "scenario": "Four times the length gives only twice the period, which surprises students who expect four times. Period Trace shows both periods directly.",
+          "why_right": "f1: the period grows with the square root of the length, so four times the length doubles it."
         }
       },
       {
@@ -116,6 +136,19 @@
           ],
           "difficulty": "basic",
           "source": "level (a) challenge 27, question 70 (shipped, unchanged)"
+        },
+        "why": {
+          "goal": 2,
+          "facts_used": [
+            "f1"
+          ],
+          "scenario": "Two bobs of very different mass give the same Period Trace reading, which challenges the idea that heavier things swing faster.",
+          "point_facts": [
+            "seen",
+            "f1",
+            "f1",
+            "f1"
+          ]
         }
       },
       {
@@ -157,6 +190,20 @@
           "misconceptions": [],
           "difficulty": "basic",
           "source": "level (a) challenge 27, question 71 (shipped, unchanged)"
+        },
+        "why": {
+          "goal": 3,
+          "facts_used": [
+            "f1",
+            "f2"
+          ],
+          "scenario": "Students rearrange the period formula for g, then use it with their own period measurement on Planet X, whose gravity is hidden.",
+          "derivation": [
+            "T = 2\\pi\\sqrt{\\frac{L}{g}}",
+            "T^2 = \\frac{4\\pi^2 L}{g}",
+            "g = \\frac{4\\pi^2 L}{T^2}"
+          ],
+          "unknown": "g"
         }
       }
     ]

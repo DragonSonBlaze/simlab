@@ -1,0 +1,14 @@
+Return the fields in this order. Every reason comes before the decision it supports.
+- facts: 2 to 6 facts the challenge uses, each with id (f1, f2, …), quote (copied exactly from physics_model or description) and fact (one plain sentence).
+- learning_goals: 1 to 4 goals, one sentence each, starting with a verb.
+- storyline: one sentence on how the questions build on each other.
+- title, then statement.
+- slots: one entry per requested slot, with slot and exactly 2 candidates. Each candidate, in this order:
+  - goal (the number of the learning goal it serves), facts_used (fact ids), scenario (why this set-up shows the idea);
+  - controls_used, observes, sim_setup (control name: starting value), setup_instructions (the steps the student follows, naming each control by its label and stating every sim_setup value), measured_with (a tool or readout, or "");
+  - kind (predict, experiment, measure or explain), then prompt;
+  - one answer block for the slot's answer_type; the other two are null:
+    - choice: options (3 to 5, each with misconception, text, feedback; misconception is empty for the right option only), then why_right (naming fact ids), then answer (the right option's index, from 0);
+    - text: points (2 to 5, each with fact, then point; fact is a fact id, or "seen" for an observation), then references (1 or 2 full answers meeting every point);
+    - algebra: symbols (LaTeX), derivation (2 to 6 LaTeX relations, from the physics to "unknown = expression"), then answer (the expression on the last line);
+  - meta: topic (a few words) and concepts (1 to 3 tags).

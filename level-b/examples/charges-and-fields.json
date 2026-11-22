@@ -5,6 +5,23 @@
   },
   "source": "Drafted for level (b) with Claude, 2026-11-22. To be checked by Max in the live sim before it's used as a few-shot example.",
   "hidden_values": [],
+  "facts": [
+    {
+      "id": "f1",
+      "quote": "E = k q / r^2, directed away from positive and toward negative charge",
+      "fact": "A point charge's field is E = kq/r², pointing away from a positive charge and towards a negative one."
+    },
+    {
+      "id": "f2",
+      "quote": "Fields add as vectors and voltages add as numbers (superposition).",
+      "fact": "The fields of several charges add as vectors."
+    },
+    {
+      "id": "f3",
+      "quote": "For 1 nC at 1 m: E = 8.99 V/m",
+      "fact": "The field 1 m from a 1 nC charge is about 9 V/m."
+    }
+  ],
   "challenge": {
     "title": "How Fast Does the Field Fade?",
     "statement": "A single tiny charge sits on an empty sheet. Its electric field points out in every direction and gets weaker further away. Use the E-field sensor to find out how quickly it fades, and what happens when a second charge joins it.",
@@ -60,6 +77,15 @@
           ],
           "difficulty": "basic",
           "source": "new"
+        },
+        "why": {
+          "goal": 2,
+          "facts_used": [
+            "f1",
+            "f3"
+          ],
+          "scenario": "The sensor reads the field at 1 m and then at 2 m. Students often expect it to halve; it falls to a quarter.",
+          "why_right": "f1: the field falls with the square of the distance, so twice as far gives a quarter: about 9 V/m becomes about 2.25 V/m (f3)."
         }
       },
       {
@@ -98,6 +124,20 @@
           ],
           "difficulty": "basic",
           "source": "new"
+        },
+        "why": {
+          "goal": 1,
+          "facts_used": [
+            "f1",
+            "f2"
+          ],
+          "scenario": "Halfway between a + and a − charge, both fields point the same way and add, which shows the direction rule and superposition together.",
+          "point_facts": [
+            "seen",
+            "f1",
+            "f1",
+            "f2"
+          ]
         }
       },
       {
@@ -139,6 +179,18 @@
           ],
           "difficulty": "basic",
           "source": "new"
+        },
+        "why": {
+          "goal": 3,
+          "facts_used": [
+            "f1"
+          ],
+          "scenario": "Students rearrange E = kq/r² for the charge, then check it with a sensor reading at a measured distance.",
+          "derivation": [
+            "E = \\frac{kq}{r^2}",
+            "q = \\frac{Er^2}{k}"
+          ],
+          "unknown": "q"
         }
       }
     ]

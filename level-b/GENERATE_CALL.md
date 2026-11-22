@@ -145,7 +145,7 @@ Fields are listed in the order the schema puts them, which is the order the mode
 
 | Field | What | Check |
 |---|---|---|
-| `points[]` | 2–5 rubric points, each `{fact, point}`: the fact id first, then the point a full answer must make | count (G3); fact ids exist (G15); text policy (G10) |
+| `points[]` | 2–5 rubric points, each `{fact, point}`: first the fact id, or `seen` for a point about what the student observed in the sim, then the point a full answer must make | count (G3); each `fact` is an existing id or `seen` (G15); text policy (G10) |
 | `references[]` | 1–2 model answers that meet every point | at least one (G3); text policy (G10) |
 
 **Algebra block**, in this order:
@@ -180,7 +180,7 @@ Every leaf in the schema (`facts[].quote`, `slots[].candidates[].choice.options[
 
 ## 5. The prompt: `prompts/generate_challenge_v1/`
 
-Numbered parts, as in level (a). The parts are joined in filename order, the `README.md` is never sent, and the joined parts stay under about 600 words. The examples go in the payload, so a change to the bank doesn't change the prompt version.
+**Draft 1 is written:** `backend/challenges/prompts/generate_challenge_v1/`, plain and definitive, not yet wired to code or evaluated. Numbered parts, as in level (a). The parts are joined in filename order, the `README.md` is never sent, and the joined parts stay under about 600 words. The examples go in the payload, so a change to the bank doesn't change the prompt version.
 
 | Part | Says |
 |---|---|
@@ -252,4 +252,4 @@ Slot 1 of the Faraday activity, written in the call's shape (trimmed to one cand
 - The temperature (D2) and the number of candidates (D4).
 - Whether `facts[].quote` may also come from a readout's or tool's text on the card, not only `physics_model` and `description` (proposal: yes, any card text).
 - The prompt's final wording, at build step b3.
-- **The examples must show the why-first shape too.** The example files are in the author API's shape, and their misconceptions are already in `meta`. They don't yet have the other explanation fields: `facts` with card quotes, each question's `goal`, `facts_used` and `scenario`, `why_right`, and the algebra `derivation`. Few-shot examples in a different shape from the reply would teach the wrong format. So before b3 these get added to each example file, and code converts an example into call 1's shape when it builds the payload. G14–G16 then check the examples' explanations too.
+- **Done: the examples show the why-first shape too.** Each example file now has `facts` (with quotes found in the card word for word) and, per question, a `why` block (`goal`, `facts_used`, `scenario`, and `why_right`, `point_facts` or `derivation` + `unknown` by type); their misconceptions are in `meta`. Code converts an example into the reply's shape when it builds the payload, and G14–G16 check the examples' explanations too (every quote found, every reference valid, every derivation holds: checked 2026-11-22).

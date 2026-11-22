@@ -71,6 +71,11 @@ Each file is one example activity:
 
 - **No ranges are stored.** Code reads every range and option from the sim card each time, so a changed card can't leave a stale example behind.
 - **`hidden_values`** lists values the card keeps from students. The leak check uses them.
+- **`facts`** (top level) and **`why`** (per question) are the explanation fields call 1 must also return (`../GENERATE_CALL.md` §4), so the examples show the reply's why-first shape:
+  - `facts[]`: `{id, quote, fact}`; each `quote` is copied from the card's `physics_model` or `description` and is found there word for word;
+  - `why.goal` (1-based learning goal), `why.facts_used`, `why.scenario` (why this set-up shows the idea);
+  - choice: `why.why_right`; text: `why.point_facts`, one per rubric line, each a fact id or `seen`; algebra: `why.derivation` (LaTeX lines that hold, checked by level (a)'s `steps_hold`) and `why.unknown`.
+  Code converts an example into the reply's shape (options from `choices`, `choice_feedback` and `meta.misconceptions`, with an empty misconception for the right option).
 
 ## How they're used
 

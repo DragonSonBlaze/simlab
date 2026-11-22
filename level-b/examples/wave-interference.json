@@ -5,6 +5,23 @@
   },
   "source": "Drafted for level (b) with Claude, 2026-11-22. To be checked by Max in the live sim before it's used as a few-shot example.",
   "hidden_values": [],
+  "facts": [
+    {
+      "id": "f1",
+      "quote": "lambda = v / f: higher frequency gives a shorter wavelength and more nodal lines",
+      "fact": "A higher frequency gives a shorter wavelength and more nodal lines."
+    },
+    {
+      "id": "f2",
+      "quote": "waves reinforce when delta = n lambda and cancel when delta = (n + 1/2) lambda",
+      "fact": "Waves cancel where the path difference is a half-wavelength, one and a half, and so on."
+    },
+    {
+      "id": "f3",
+      "quote": "Far from the sources the reinforcement directions satisfy d sin theta = n lambda.",
+      "fact": "Far from the sources, the reinforcement lines satisfy d sin θ = nλ."
+    }
+  ],
   "challenge": {
     "title": "Where Do the Waves Cancel?",
     "statement": "Two sources tap the water at the same rate, and their ripples overlap. Along some lines the water hardly moves; along others it rises and falls strongly. Use the simulation to find out where the waves cancel, and what changes the pattern.",
@@ -62,6 +79,14 @@
           ],
           "difficulty": "basic",
           "source": "new"
+        },
+        "why": {
+          "goal": 2,
+          "facts_used": [
+            "f1"
+          ],
+          "scenario": "Raising the frequency adds nodal lines, which students can count before and after. Many expect the pattern to stay the same.",
+          "why_right": "f1: a higher frequency gives a shorter wavelength, so there are more nodal lines."
         }
       },
       {
@@ -104,6 +129,19 @@
           ],
           "difficulty": "basic",
           "source": "new"
+        },
+        "why": {
+          "goal": 3,
+          "facts_used": [
+            "f2"
+          ],
+          "scenario": "A nodal line stays flat with both sources on and moves again with one off, which shows that both waves reach it and cancel there.",
+          "point_facts": [
+            "seen",
+            "f2",
+            "f2",
+            "f2"
+          ]
         }
       },
       {
@@ -148,6 +186,18 @@
           "difficulty": "basic",
           "source": "new",
           "note": "The separation is called s, not the usual d: level (a)'s LaTeX reader treats d before a letter as a differential, so a student's d\\sin\\theta would be read as a symbol 'dsin'."
+        },
+        "why": {
+          "goal": 3,
+          "facts_used": [
+            "f3"
+          ],
+          "scenario": "Students rearrange the reinforcement condition for the wavelength, then measure the angle and separation in the tank.",
+          "derivation": [
+            "s\\sin\\theta = n\\lambda",
+            "\\lambda = \\frac{s\\sin\\theta}{n}"
+          ],
+          "unknown": "\\lambda"
         }
       }
     ]
