@@ -28,6 +28,11 @@ describe("renderLatex", () => {
   test("an unknown command is an error too", () => {
     assert.match(renderLatex(String.raw`\fracc{L}{T}`).error, /^LaTeX error: Undefined control sequence/);
   });
+  test("pasted answers render as the server reads them", () => {
+    for (const latex of ["$L$", "$$L$$", String.raw`\( L \)`, "\\frac{4π²L}{T²}", "\\frac{hf\u2212\\phi}{e}", "h\u00a0f"]) {
+      assert.equal(renderLatex(latex).error, "", latex);
+    }
+  });
   test("blank renders nothing", () => {
     assert.deepEqual(renderLatex("  "), { html: "", error: "" });
   });

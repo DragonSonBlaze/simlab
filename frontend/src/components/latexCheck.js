@@ -50,11 +50,20 @@ export function lengthCount(latex) {
 
 // KaTeX's rendering, or its error. KaTeX escapes what it renders and, with trust off, runs no commands
 // like \href, so the HTML is safe to insert. throwOnError: true so a mistake is named, not drawn in red.
+// Rendered as the server reads it: one outer delimiter pair removed ("$L$" would be an error in KaTeX)
+// and a non-breaking space made plain (KaTeX warns on it).
 export function renderLatex(latex) {
-  const text = (latex ?? "").trim();
+  const text = unwrapped(latex).replace(/\u00a0/g, " ");
   if (!text) return { html: "", error: "" };
   try {
-    const html = katex.renderToString(text, { throwOnError: true, displayMode: true, trust: false, maxSize: 20, maxExpand: 200 });
+    const html = katex.renderToString(text, {
+      throwOnError: true,
+      displayMode: true,
+      trust: false,
+      strict: "ignore",
+      maxSize: 20,
+      maxExpand: 200,
+    });
     return { html, error: "" };
   } catch (problem) {
     if (problem instanceof katex.ParseError) return { html: "", error: `LaTeX error: ${problem.message.replace(/^KaTeX parse error: /, "")}` };

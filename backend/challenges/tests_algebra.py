@@ -94,6 +94,21 @@ class ReadTests(SimpleTestCase):
         # Only when the question declares the other one: an undeclared letter is still named.
         self.assertEqual(graded(r"\frac{4\pi^2 L}{T^2} \varphi").detail["code"], "unknown_symbols")
 
+    def test_pasted_answers_are_read(self):
+        photo = {"answer": r"\frac{hf-\phi}{e}", "symbols": ("h", "f", r"\phi", "e")}
+        for answer in [
+            r"$\frac{hf-\phi}{e}$", "\\frac{hf\u2212\\phi}{e}", r"$$V = \frac{hf-\phi}{e}$$", r"\( \frac{hf - \phi}{e} \)",
+            r"\frac{hf-φ}{e}", "\\frac{h\u00a0f-\\phi}{e}", r"(hf-\phi) · e^{-1}",
+        ]:
+            with self.subTest(answer=answer):
+                self.assertTrue(graded(answer, **photo).is_correct)
+        for answer in [r"\frac{4π^2 L}{T^2}", r"\[ g = \frac{4\pi^2L}{T^2} \]", r"\frac{4π²L}{T²}", r"4 × π^2 L / T^2", r"\frac{(2π)^2L}{T^2}"]:
+            with self.subTest(answer=answer):
+                self.assertTrue(graded(answer).is_correct)
+        self.assertEqual(graded(r"\frac{L³}{T^2}").detail["symbol"], "L")  # read as L^3: a power off
+        self.assertEqual(graded("$ $").detail, {"code": "empty"})
+        self.assertEqual(graded(r"$\frac{4\pi^2 L}{T^2}$ and $L$").detail["code"], "unreadable")  # only one outer pair
+
     def test_a_cut_off_answer_is_sent_back_not_graded(self):
         # parse_latex drops what it can't read at the end, so these used to be graded as the part before it.
         photo = {"answer": r"\frac{hf-\phi}{e}", "symbols": ("h", "f", r"\phi", "e")}

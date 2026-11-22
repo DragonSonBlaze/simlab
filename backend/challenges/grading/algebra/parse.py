@@ -24,6 +24,13 @@ TYPED_MATH = re.compile(
     r"(?<![\\A-Za-z])(pi|sqrt|theta|lambda|phi|omega|alpha|beta|gamma|mu|nu|sin|cos|tan|ln|log|exp)(?![A-Za-z])"
 )
 PI = Symbol("pi")  # parse_latex reads \pi as a plain symbol named "pi"
+# Pasted or copied text (from the question, a document or a chatbot): one outer pair of maths delimiters,
+# and Unicode for what LaTeX writes as a command. Each command gets a space after it, so "πL" isn't "\\piL".
+DELIMITERS = [("$$", "$$"), ("$", "$"), ("\\(", "\\)"), ("\\[", "\\]")]
+UNICODE = str.maketrans({
+    "π": "\\pi ", "φ": "\\phi ", "θ": "\\theta ", "λ": "\\lambda ", "ν": "\\nu ", "ω": "\\omega ", "μ": "\\mu ",
+    "²": "^2", "³": "^3", "\u2212": "-", "×": "\\times ", "·": "\\cdot ", "\u00a0": " ",
+})
 # A worked solution pasted in (from notes, Overleaf or a chatbot): line breaks, an environment, an
 # alignment &, a display block or several equations. Only the final expression is checked.
 DERIVATION = re.compile(r"\\\\|\\begin\{|&|\\\[")
@@ -154,6 +161,16 @@ def as_products(expr):
     return expr.replace(lambda node: isinstance(node, AppliedUndef), multiply)
 
 
+def normalised(text):
+    """Pasted text as the parser expects it: one outer pair of delimiters removed, Unicode mapped to LaTeX."""
+    text = text.strip()
+    for opening, closing in DELIMITERS:
+        if len(text) > len(opening) + len(closing) and text.startswith(opening) and text.endswith(closing):
+            text = text[len(opening):-len(closing)]
+            break
+    return text.translate(UNICODE).strip()
+
+
 def unboxed(text):
     """The inside of \\boxed{...} when the box is the whole answer; otherwise the text as it is."""
     start = BOXED.match(text)
@@ -172,7 +189,7 @@ def read(latex, allowed):
 
     "T = 2\\pi\\sqrt{L/g}" is read as its right-hand side. Raises Unreadable with a code.
     """
-    text = (latex or "").strip()
+    text = normalised(latex or "")
     if not text:
         raise Unreadable("empty")
     text = unboxed(text)
