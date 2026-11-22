@@ -26,8 +26,7 @@
     "title": "Where Do the Waves Cancel?",
     "statement": "Two sources tap the water at the same rate, and their ripples overlap. Along some lines the water hardly moves; along others it rises and falls strongly. Use the simulation to find out where the waves cancel, and what changes the pattern.",
     "learning_goals": [
-      "Recognise the nodal (cancellation) lines and the reinforcement lines in a two-source pattern.",
-      "Predict how changing the frequency changes the number of nodal lines.",
+      "Recognise the nodal (cancellation) lines in a two-source pattern and predict how changing the frequency changes their number.",
       "Use the path difference to explain where the waves cancel, and relate the pattern to the wavelength."
     ],
     "questions": [
@@ -81,7 +80,7 @@
           "source": "new"
         },
         "why": {
-          "goal": 2,
+          "goal": 1,
           "facts_used": [
             "f1"
           ],
@@ -131,7 +130,7 @@
           "source": "new"
         },
         "why": {
-          "goal": 3,
+          "goal": 2,
           "facts_used": [
             "f2"
           ],
@@ -188,7 +187,7 @@
           "note": "The separation is called s, not the usual d: level (a)'s LaTeX reader treats d before a letter as a differential, so a student's d\\sin\\theta would be read as a symbol 'dsin'."
         },
         "why": {
-          "goal": 3,
+          "goal": 2,
           "facts_used": [
             "f3"
           ],
