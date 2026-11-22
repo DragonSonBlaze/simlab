@@ -145,10 +145,13 @@ def reply_schema(audited_ids, chosen_ids):
     """Strict structured output. `id` is an enum of the audited ids and a pair's ids are an enum of the chosen ones.
     Reply, question, option, part, check: five levels deep."""
     string, array, obj = gschema.string, gschema.array, gschema.obj
+    # No question to audit (every slot's leader is gone and only the challenge is re-graded): strict mode refuses an
+    # empty enum, so the id is plain text and the validator insists on an empty list.
+    ids = {"type": "string", "enum": list(audited_ids)} if audited_ids else string()
     return obj(
         questions=array(
             obj(
-                id={"type": "string", "enum": list(audited_ids)},
+                id=ids,
                 resolution={"type": "string", "enum": list(criteria.RESOLUTIONS)},
                 parts=array(part_schema()),
                 options=array(obj(option={"type": "integer"}, type={"type": "string", "enum": list(criteria.OPTION_TYPES)}, parts=array(part_schema()))),
@@ -221,6 +224,9 @@ def validator(audited, chosen):
         if issues:
             raise ValueError("; ".join(issue.message for issue in issues[:3]))
         seen = [q["id"] for q in result["questions"]]
+        unknown = [i for i in dict.fromkeys(seen) if i not in by_id]
+        if unknown:
+            raise ValueError(f"{', '.join(unknown)} wasn't sent to be audited")
         repeated = sorted({i for i in seen if seen.count(i) > 1})
         if repeated:
             raise ValueError(f"{', '.join(repeated)} audited twice")

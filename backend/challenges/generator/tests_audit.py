@@ -300,6 +300,19 @@ class TheValidatorTests(AuditBase):
         self.assertIsNotNone(self.broken(lambda r: r["questions"][0].update(rewrite="a better question")))
         self.assertIsNotNone(self.broken(lambda r: r["questions"][0].pop("overall_feedback")))
 
+    def test_with_nothing_to_audit_only_the_challenge_is_graded(self):
+        """Every slot's leader was dropped and none has a twin: pass B re-grades the challenge alone."""
+        chosen = [self.leaders[1], self.leaders[2]]
+        sent = self.payload(audited=[], chosen=chosen)
+        self.assertEqual(sent["audit"], [])
+        node = audit.reply_schema([], ["c3", "c5"])
+        self.assertEqual(schema.strict_problems(node), [])
+        reply = self.fake.audit(sent)
+        self.assertEqual(reply["questions"], [])
+        self.assertIsNone(self.validate(reply, audited=[], chosen=chosen))
+        reply["questions"] = self.honest()["questions"][:1]
+        self.assertIn("wasn't sent to be audited", self.validate(reply, audited=[], chosen=chosen))
+
     def test_the_twin_audit_names_only_the_twin(self):
         twin = [c for c in self.cands if c.id == "c2"]
         sent = self.payload(audited=twin, chosen=[twin[0], self.leaders[1], self.leaders[2]])
