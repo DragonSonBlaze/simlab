@@ -50,7 +50,10 @@ ALGEBRA_UNREADABLE = {
     "words_or_units": "Leave out words and units: submit only the expression.",
 }
 ALGEBRA_MISTAKES = {
-    "missing_symbol": "Your answer has no {0} in it. Keep the symbols as symbols: don't put in numbers.",
+    "missing_symbol": {
+        "number": "Your answer has no {0} in it. Keep the symbols as symbols: don't put in numbers.",
+        "absent": "Your answer has no {0} in it. Check the step where {0} comes in.",
+    },
     "sign": "Close: your expression has the right form but the opposite sign. Check the signs.",
     "inverted": "Your expression is upside down: check what belongs in the numerator and what in the denominator.",
     "constant_factor": "The way your answer depends on the variables is right. Check a constant factor.",

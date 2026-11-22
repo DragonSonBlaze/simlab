@@ -370,13 +370,22 @@ class InputRulesTests(SimpleTestCase):
         # Not the whole answer: the box isn't unwrapped, so "boxed" is read as a symbol.
         self.assertEqual(graded(r"\boxed{L} + \boxed{T}").detail["code"], "unknown_symbols")
 
-    def test_a_number_put_in_for_a_symbol_is_named(self):
-        result = graded(r"g = \frac{19.739}{T^2}")
-        self.assertEqual((result.path, result.mistake, result.score), ("mistake", "missing_symbol", 0.0))
-        self.assertEqual(result.detail, {"symbol": "L", "class": "procedural"})
-        self.assertEqual(result.feedback, "Your answer has no L in it. Keep the symbols as symbols: don't put in numbers.")
-        photo = graded(r"\frac{hf-4.5}{e}", answer=r"\frac{hf-\phi}{e}", symbols=("h", "f", r"\phi", "e"))
-        self.assertEqual((photo.mistake, photo.feedback[:21]), ("missing_symbol", "Your answer has no φ "))
+    def test_a_missing_symbol_is_a_number_put_in_or_a_symbol_left_out(self):
+        photo = {"answer": r"\frac{hf-\phi}{e}", "symbols": ("h", "f", r"\phi", "e")}
+        cases = [
+            # (answer, fields, symbol, kind, message)
+            (r"g = \frac{19.739}{T^2}", {}, "L", "number", "Your answer has no L in it. Keep the symbols as symbols: don't put in numbers."),
+            (r"\frac{hf-4.5}{e}", photo, "phi", "number", "Your answer has no φ in it. Keep the symbols as symbols: don't put in numbers."),
+            (r"hf-\phi", photo, "e", "absent", "Your answer has no e in it. Check the step where e comes in."),
+            (r"\frac{hf}{e}", photo, "phi", "absent", "Your answer has no φ in it. Check the step where φ comes in."),
+            (r"\frac{\phi}{e}", photo, "f", "absent", "Your answer has no f in it. Check the step where f comes in."),
+        ]
+        for answer, fields, symbol, kind, message in cases:
+            with self.subTest(answer=answer):
+                result = graded(answer, **fields)
+                self.assertEqual((result.path, result.mistake, result.score), ("mistake", "missing_symbol", 0.0))
+                self.assertEqual(result.detail, {"symbol": symbol, "which": kind, "class": "procedural"})
+                self.assertEqual(result.feedback, message)
 
     def test_a_relation_not_solved_is_still_an_equation(self):
         self.assertEqual(graded(r"gT^2 = 4\pi^2L").detail, {"code": "equation"})
