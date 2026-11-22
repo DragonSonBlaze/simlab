@@ -37,7 +37,7 @@ class EvaluateExamplesTests(TestCase):
 
     def test_without_yes_it_only_says_what_it_would_do(self):
         out = self.run_command()
-        self.assertIn("about 10 calls", out)
+        self.assertIn("10 to 15 calls", out)
         self.assertIn("Run it again with --yes", out)
         self.assertEqual(self.client_class.call_count, 0)
         self.assertEqual(LLMCall.objects.count(), 0)

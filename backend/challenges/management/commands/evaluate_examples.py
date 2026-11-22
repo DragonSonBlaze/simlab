@@ -2,8 +2,9 @@
 
     python manage.py evaluate_examples --yes
 
-About ten calls to the model (one pass A and one pass B for each of the five activities, one candidate per
-question) and about fifteen cents: it won't start without --yes. Nothing is saved except the LLMCall rows that
+Ten to fifteen calls to the model (one pass A and one pass B for each of the five activities, one candidate per
+question, plus a third call for an activity whose leader pass B drops and whose twin must be audited) and about
+fifteen cents: it won't start without --yes. Nothing is saved except the LLMCall rows that
 llm.complete_json logs for every request. The examples are good activities, so this measures the evaluator, not
 the generator: an example that isn't Strong, or a question dropped, is a finding about the audit.
 """
@@ -34,7 +35,7 @@ class Command(BaseCommand):
     help = "Run the evaluator (pass A and pass B) over the five example activities and print the report. Needs --yes: it calls the model."
 
     def add_arguments(self, parser):
-        parser.add_argument("--yes", action="store_true", help="really make the calls (about ten, about fifteen cents)")
+        parser.add_argument("--yes", action="store_true", help="really make the calls (10 to 15, about fifteen cents)")
         parser.add_argument("--only", default="", help="only the examples whose simulation title contains this text")
         parser.add_argument("--seed", type=int, default=DEFAULT_SEED, help="the run's seed (the option shuffle)")
         parser.add_argument("--json", action="store_true", help="print each full report as JSON instead of the summary")
@@ -45,7 +46,7 @@ class Command(BaseCommand):
             raise CommandError(f"No example activity has {options['only']!r} in its simulation title.")
         if not options["yes"]:
             self.stdout.write(
-                f"This would run pass A and pass B over {len(examples)} example activities: about {2 * len(examples)} calls to the "
+                f"This would run pass A and pass B over {len(examples)} example activities: {2 * len(examples)} to {3 * len(examples)} calls to the "
                 f"model, about {15 * len(examples) // 5} cents. Nothing is saved but the LLMCall rows. Run it again with --yes."
             )
             return
