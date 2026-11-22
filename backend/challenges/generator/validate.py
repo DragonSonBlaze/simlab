@@ -52,7 +52,7 @@ FIELDS = {
     C + "controls_used.*": checked("a control on the card", "G1", "G4"),
     C + "observes.*": checked("a readout or tool on the card; a number when one is needed", "G1", "G8", "G9"),
     C + "sim_setup.*": checked("a control on the card, in range, or one of its options; a number or text of level (a)'s shape", "G2", "G4", "G5", "G6"),
-    C + "setup_instructions": checked("mentions every value; student text policy, no hidden value, no key", "G2", "G7", "G10", "G11"),
+    C + "setup_instructions": checked("states every sim_setup value (a value the steps leave out is a reject); student text policy, no hidden value, no key", "G2", "G7", "G10", "G11"),
     C + "measured_with": checked("a readout or tool on the card", "G1", "G2", "G8"),
     C + "kind": checked("one of predict, experiment, measure, explain", "G1", "G2"),
     C + "prompt": checked("level (a)'s format; student text policy, no hidden value, no key; not a near-copy, nor of another chosen question", "G2", "G10", "G11", "G12", "G18"),

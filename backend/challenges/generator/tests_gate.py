@@ -258,18 +258,37 @@ class G4G5G6Tests(GateBase):
 
 
 class G7Tests(GateBase):
-    def test_a_value_the_steps_dont_mention_is_a_warning(self):
+    def test_a_value_the_steps_dont_mention_is_a_reject(self):
         def mutate(reply, candidate):
             candidate["setup_instructions"] = "Drag the magnet into the middle of the coil and let go of it. Watch the bulb."
 
         plan, candidate = self.run_gate(FARADAY, 0, mutate)
         g7 = [r for r in candidate if r.check == "G7"]
         self.assertEqual(len(g7), 3)
-        self.assertEqual({r.level for r in g7}, {"warn"})
-        self.assertNotIn("G7", gate.fired(candidate))  # not a reject
+        self.assertEqual({r.level for r in g7}, {"reject"})
+        self.assertIn("G7", gate.fired(candidate))
+
+    def test_one_value_left_out_of_the_steps_is_enough(self):
+        def mutate(reply, candidate):
+            candidate["setup_instructions"] = candidate["setup_instructions"].replace("the Bar magnet strength to 100 %", "the magnet to full strength")
+
+        plan, candidate = self.run_gate(FARADAY, 0, mutate)
+        g7 = [r for r in candidate if r.check == "G7"]
+        self.assertEqual([r.level for r in g7], ["reject"])
+        self.assertIn("Bar magnet strength", g7[0].reason)
+        self.assertIn("G7", gate.fired(candidate))
 
     def test_the_steps_that_state_every_value_pass(self):
-        self.assertNotIn("G7", self.warns(FARADAY, 0, None))
+        plan, candidate = self.run_gate(FARADAY, 0, None)
+        self.assertNotIn("G7", {r.check for r in candidate})
+
+    def test_a_number_written_with_another_format_still_matches(self):
+        example = self.example(PENDULUM)
+        question = example["challenge"]["questions"][2]
+        self.assertEqual(question["sim_setup"]["length"], 0.5)
+        self.assertIn("0.50 m", question["setup_instructions"])
+        plan, candidate = self.run_gate(PENDULUM, 2, None)
+        self.assertNotIn("G7", {r.check for r in candidate})
 
 
 class G8G9Tests(GateBase):

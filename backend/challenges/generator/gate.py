@@ -416,11 +416,12 @@ def g6_options(candidate, ctx):
 
 
 def g7_steps(candidate, ctx):
-    """Level (a)'s check_setup, keeping only its "the steps don't mention it" warnings (G5 and G6 own the rest)."""
+    """Level (a)'s check_setup, keeping only its "the steps don't mention it" problems (G5 and G6 own the rest).
+    A value the written steps never mention is a scenario the student can't reproduce, so it is a reject."""
     card = {p["name"]: p for p in (ctx.simulation.parameters or []) if isinstance(p, dict) and p.get("name")}
     question = {"sim_setup": setup_of(candidate), "setup_instructions": candidate["setup_instructions"]}
     problems = check_setup(0, question, card, ctx.card.title or "this sim")
-    return [warn("G7", p["message"], "setup_instructions") for p in problems if p["field"] == "setup_instructions"]
+    return [reject("G7", p["message"], "setup_instructions") for p in problems if p["field"] == "setup_instructions"]
 
 
 # --- G8, G9: observables -----------------------------------------------------------------------------------

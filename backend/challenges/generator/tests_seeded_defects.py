@@ -127,8 +127,8 @@ EXPECT = lambda number: (lambda answer_type: number)  # noqa: E731
 
 DEFECTS = [
     Defect("a wrong key", lambda t: {"choice": "G15", "algebra": "G16"}[t], kind("choice", "algebra"), wrong_key, also=frozenset({"G10"})),
-    Defect("a value out of range", EXPECT("G5"), lambda q, card: ranged(card) is not None, out_of_range),
-    Defect("a text option the control doesn't list", EXPECT("G6"), lambda q, card: text_control(card) is not None, unlisted_option),
+    Defect("a value out of range", EXPECT("G5"), lambda q, card: ranged(card) is not None, out_of_range, also=frozenset({"G7"})),
+    Defect("a text option the control doesn't list", EXPECT("G6"), lambda q, card: text_control(card) is not None, unlisted_option, also=frozenset({"G7"})),
     Defect("an observable the sim doesn't have", EXPECT("G8"), always, missing_observable, also=frozenset({"G1"})),
     Defect("a tool to measure with that the sim doesn't have", EXPECT("G8"), always, missing_tool_to_measure_with, also=frozenset({"G1"})),
     Defect("a number asked of an observable with no numbers", EXPECT("G9"), lambda q, card: no_number_observable(card) is not None, number_from_a_readout_with_none),
