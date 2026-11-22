@@ -2,21 +2,21 @@
 
 Thank you for taking the time to review this. This part of the README is my submission: what I built, how it fits together, and where to look first. aiPlato's original README follows below, unchanged, with the setup steps.
 
-**In one paragraph.** Authors write simulation-based challenges in an editor that sits next to the live PhET simulation and its sim card. Every question is graded with useful feedback, and code decides everything it can: multiple-choice and algebra answers never touch an LLM (algebra is checked symbolically with SymPy), and written answers use exactly one LLM call whose output code checks before a student sees it. LLM work is moved to authoring time wherever possible, every LLM-written sentence passes one output guard, every call is logged, and the text grader has an eval whose runs can be compared side by side.
+**In one paragraph.** Authors write simulation-based challenges in an editor that sits next to the live PhET simulation and its sim card. Every question is graded with useful feedback, and code decides everything it can: multiple-choice answers never touch an LLM, SymPy makes every algebra verdict and score (an LLM only words the feedback when code can't name the mistake), and written answers use exactly one LLM call whose output code checks before a student sees it. LLM work is moved to authoring time wherever possible, every LLM-written sentence passes one output guard, every call is logged, and the text grader and both algebra LLM tasks have evals whose runs can be compared.
 
 ---
 
 ## What I'd most like you to look at
 
 - **Two challenges on two simulations, each with three kinds of question.** "What Frees an Electron?" (Photoelectric Effect) and "Gravity on Planet X" (Pendulum Lab) each have a prediction, a written explanation and an algebra derivation. The pendulum one ends with the student deriving the formula they then use to measure Planet X's hidden gravity in the sim.
-- **Code decides; the LLM only judges what code can't.** Choice and algebra answers are graded instantly, for free and the same way every time. A written answer gets one call, but the model never gives a number: it credits each rubric point with a quote from the answer, code checks every quote and computes the score.
-- **Algebra in LaTeX, checked by SymPy, with mistakes named.** Equivalent forms are correct (`\frac{(2\pi)^2L}{T^2}` = `4\pi^2LT^{-2}`). A wrong answer is diagnosed by code as a sign slip, an inversion, a missing square root, a wrong power, swapped symbols or a trig mix-up, and the hint names the kind of mistake, never the fix. Unreadable input is sent back, never marked wrong, and hostile input can't hang the server.
+- **Code decides; the LLM only judges or words what code can't.** Choice answers are graded instantly, for free and the same way every time, and so is every algebra verdict. A written answer gets one call, but the model never gives a number: it credits each rubric point with a quote from the answer, code checks every quote and computes the score.
+- **Algebra in LaTeX, checked by SymPy, with mistakes named.** Equivalent forms are correct (`\frac{(2\pi)^2L}{T^2}` = `4\pi^2LT^{-2}`). A wrong answer is diagnosed by code as a sign slip, an inversion, a missing square root, a wrong power, swapped symbols or a trig mix-up, and the hint names the kind of mistake, never the fix. Unreadable input is sent back, never marked wrong, and hostile input can't hang the server. Algebra: SymPy makes every verdict and score. A correct answer or a mistake code can name costs 0 LLM calls; otherwise one call writes feedback (what's right, then the first wrong thing), built from code's findings and checked by the output guard. On Save, each algebra question gets a blind reference solution checked against the key, likely wrong answers checked by SymPy, and, if the author left the key empty, a key written by the AI that two independent derivations must agree on, flagged for the author to check.
 - **One output guard for every LLM-written sentence** (`backend/challenges/guardrails/output.py`): 15 checks plus moderation, including the answer being copied, hidden values, a "Correct!" on a wrong option, and a tool that belongs to a different simulation. The same guard holds my own message templates to the same rules.
 - **LLM work at authoring time, not student time.** When an author saves, each changed question gets one call that prepares it: a blind check of the multiple-choice key (the model answers without seeing it), hints per option, and grading notes and known misconceptions for written answers. A question is written once and answered many times, so students get richer feedback without waiting for it.
 - **A teacher finds out.** Answers that look like prompt injection, are flagged by moderation or couldn't be graded go to a Review page. The student still gets their grade, and the teacher sees why the answer was marked.
-- **An eval you can compare.** `manage.py evaluate grade_text` runs answers I labelled and reviewed through the real grader with a per-point pass rule. Two runs of the prompt in use (v1) passed 17/18 and 16/18 cases, with 88–94% agreement per rubric point. Two runs of a v2 with two stricter rules passed 17/18 and then 15/18 (93–96%); I had set the bar at 17/18 and 94% in both runs before running it, so v1 stays. All four caught every injection case with no false alarms. Run 1 found a real bug (a student would have read "10/10. … }}"), which I fixed before run 2.
+- **Evals you can compare.** `manage.py evaluate grade_text` runs answers I labelled and reviewed through the real grader with a per-point pass rule. Two runs of the prompt in use (v1) passed 17/18 and 16/18 cases, with 88–94% agreement per rubric point. Two runs of a v2 with two stricter rules passed 17/18 and then 15/18 (93–96%); I had set the bar at 17/18 and 94% in both runs before running it, so v1 stays. All four caught every injection case with no false alarms. Run 1 found a real bug (a student would have read "10/10. … }}"), which I fixed before run 2. `evaluate metadata_algebra` asks whether the AI can derive a key it never sees, on 10 questions: the first answer was right 10/10 and 9/10, two calls agreed and were both right in 9/10 cases each run, and no case had two calls agree on a wrong answer, the failure that would matter for an AI-written key. `evaluate grade_algebra` checks the feedback on 10 wrong answers code can't name: 7/10 and 9/10 passed, the kind of step was right 10/10 both times, and no feedback fell back or was held back. Each run found something I fixed or wrote down in its notes.
 - **A results page for teachers:** per question, the class average, how many picked each option (a bar chart), score distributions, the feedback students actually got, and the answers.
-- **Tested:** 313 backend tests, 148 frontend tests and an 8-step end-to-end test against the live API. No unit test can reach OpenAI.
+- **Tested:** 350 backend tests, 161 frontend tests and an 8-step end-to-end test against the live API. No unit test can reach OpenAI.
 
 ## How it fits together
 
@@ -30,7 +30,9 @@ AUTHOR                                              STUDENT
 /api/author/challenges/                             /api/questions/:id/attempts/
   validation → 400 errors                             grade()
   metadata: one LLM call per changed                    choice   → code (0 calls)
-    choice / written question                           algebra  → SymPy (0 calls)
+    choice / written / algebra question                 algebra  → SymPy decides; 0 calls,
+    (algebra: blind, checked by SymPy;                             or 1 to word what code
+    2 agreeing calls for an empty key)                             can't name, then checked
     → output guard + moderation                         numeric  → code (0 calls, frozen)
   save in one transaction                               text     → code gates, else ONE LLM call
   checks → warnings (never block)                                  → quotes checked, score by code
@@ -39,18 +41,18 @@ AUTHOR                                              STUDENT
         └───────────────► Postgres ◄───────────────────────┘
      Challenge ─< Question (metadata, symbols) ─< Attempt (review reasons)
      LLMCall (every call: stage, model, tokens, latency)
-     EvalRun ─< EvalResult (manage.py evaluate grade_text)
+     EvalRun ─< EvalResult (manage.py evaluate: grade_text, metadata_algebra, grade_algebra)
 ```
 
 | Where | What it does |
 |---|---|
 | `backend/challenges/add_challenge_views.py`, `author_serializers.py`, `authoring.py`, `checks.py` | The author API: validation, one-transaction saves that keep students' attempts, and non-blocking warnings against the sim card |
-| `backend/challenges/grading/` | `grade()` for every type: `choice.py`, `numeric.py`, `text.py` + `text_llm.py`, and `algebra/` (safe parsing, equivalence, one module per kind of mistake) |
-| `backend/challenges/metadata/` | The LLM calls on Save: `choice.py` (blind key check, option hints) and `text.py` (grading notes, hints, misconceptions) |
+| `backend/challenges/grading/` | `grade()` for every type: `choice.py`, `numeric.py`, `text.py` + `text_llm.py`, and `algebra/` (safe parsing, equivalence, one module per kind of mistake, and `explain.py` for the feedback call) |
+| `backend/challenges/metadata/` | The LLM calls on Save: `choice.py` (blind key check, option hints), `text.py` (grading notes, hints, misconceptions) and `algebra.py` (a blind reference solution, likely wrong answers, an AI key when none was given) |
 | `backend/challenges/guardrails/` | The output guard, the injection screen and the review reasons |
 | `backend/challenges/llm.py` | The one entry point for OpenAI: structured output, one deadline, at most one retry, every call logged |
 | `backend/challenges/prompts/` | Every prompt, one folder per version, split into numbered parts |
-| `backend/challenges/evaluation.py`, `evals/`, `eval_views.py` | The eval command, its labelled cases and the read-only eval API |
+| `backend/challenges/evaluation.py`, `evaluation_algebra.py`, `evals/`, `eval_views.py` | The eval command for all three LLM tasks, their labelled cases and the read-only eval API |
 | `frontend/src/pages/` | `AddChallenge`, `AuthorList`, `Review`, `Results`, `Evaluation` |
 
 ## How each answer is graded
@@ -58,7 +60,7 @@ AUTHOR                                              STUDENT
 | Answer type | How | LLM calls when a student submits | Feedback |
 |---|---|---|---|
 | Multiple choice | the picked option against the key | 0 | the author's hint for that option, else an AI hint checked at Save, else a general message |
-| Algebra (LaTeX) | SymPy: equivalent forms are correct | 0 | the kind of mistake (a number put in for a symbol, sign, inversion, root, power, swapped symbols, trig, a term), never the fix |
+| Algebra (LaTeX) | SymPy: equivalent forms are correct; every verdict and score is SymPy's | 0, or 1 when code can't name the mistake (about 3.5 s, cached) | the kind of mistake (a number put in for a symbol, sign, inversion, root, power, swapped symbols, trig, a term), else a likely wrong answer's hint from Save, else what's right and the first wrong thing, from code's findings; never the fix |
 | Written answer | exact match first; else one call that credits each rubric point with a quote | 0 or 1 (about 3.5–6.5 s) | a score out of 10, one thing that's right, and one next step that points without giving the answer |
 | Numeric (frozen) | tolerance, the author's common wrong answers, half credit when close | 0 | the author's hint, else a polite generic message |
 
@@ -66,11 +68,11 @@ AUTHOR                                              STUDENT
 
 | The task asks | What I did |
 |---|---|
-| Don't trust what the LLM returns | Code checks every output: the blind key check, quotes that must be in the answer, rubric ids, sim-card names, and the output guard on every sentence. The LLM never changes a key and never gives a score. |
-| Make it efficient | Choice and algebra make 0 calls; a written answer makes at most 1 (cached for identical answers); metadata is made once per changed question at Save, not per student. gpt-5.4-mini for grading and metadata (measured against gpt-4.1-mini: the same speed, tidier output); moderation is OpenAI's free model. |
+| Don't trust what the LLM returns | Code checks every output: the blind key checks, quotes that must be in the answer, rubric ids, sim-card names, SymPy on every expression the AI writes (its answer, each line of its solution, each wrong form, the line it says a student went wrong on), and the output guard on every sentence. The LLM never changes a key and never gives a score; an AI-written key needs two agreeing derivations and is flagged until the author checks it. |
+| Make it efficient | Choice makes 0 calls; algebra makes 0 unless code can't name the mistake, then 1 (cached for the same expression); a written answer makes at most 1 (cached for identical answers); metadata is made once per changed question at Save, not per student. gpt-5.4-mini for grading and metadata (measured against gpt-4.1-mini: the same speed, tidier output); moderation is OpenAI's free model. |
 | Record every call in `LLMCall` | Every request, retry and moderation check is one row with stage, model, tokens, latency and outcome. The Evaluation page shows live cost and speed from it. |
-| Keep prompts in `prompts/` | All of them, one folder per version (`grade_text_v1`, `metadata_text_v1`, `metadata_choice_v1`, plus `grade_text_v2`, evaluated and not adopted, and my next `metadata_choice_v2`). |
-| Evaluate every LLM task | The text grader has a full eval with four runs, comparing two prompts. The two metadata calls are tested with fakes and checked by hand on real runs; their own eval is the first item in `FUTURE_SCOPE.md`. |
+| Keep prompts in `prompts/` | All of them, one folder per version (`grade_text_v1`, `metadata_text_v1`, `metadata_choice_v1`, `metadata_algebra_v1`, `grade_algebra_v1`, plus `grade_text_v2`, evaluated and not adopted, and my next `metadata_choice_v2`). |
+| Evaluate every LLM task | The text grader has a full eval with four runs, comparing two prompts. Both algebra tasks have their own eval with two runs each: whether the AI derives the right key blind (`metadata_algebra`), and whether the feedback it writes is useful and safe (`grade_algebra`). The choice and written-answer metadata calls are tested with fakes and checked by hand on real runs; their own eval is the first item in `FUTURE_SCOPE.md`. |
 
 ## Try it
 

@@ -21,8 +21,10 @@ AUTHOR                                              STUDENT
 /api/author/challenges/                             /api/questions/:id/attempts/
   ChallengeWriteSerializer → 400 errors               grade()
   build_metadata()  → one LLM call per changed          choice   → code (0 calls)
-                      choice / written question         numeric  → code (0 calls, frozen)
-                      → output guard + moderation       algebra  → SymPy (0 calls)
+                      choice / written / algebra        numeric  → code (0 calls, frozen)
+                      question (an empty algebra key:   algebra  → SymPy decides; 0 calls, or 1
+                      two blind calls that must agree)             to word what code can't name
+                      → output guard + moderation
   save_challenge()  → one transaction                   text     → code gates, else ONE LLM call
   check_challenge() → warnings                                     → quote check, score by code
                                                                    → output guard + moderation
@@ -136,7 +138,9 @@ grade()
  ├─ numeric → correct / author's wrong answer / close /         no LLM
  │            polite generic message
  ├─ algebra → SymPy: equivalent, else a named mistake, else      no LLM
- │            a general nudge (see "Algebra answers" below)
+ │            a stored wrong form's hint, else                  no LLM
+ │            one call to word code's findings (checked)        0–1 call
+ │            (see "Algebra answers" below)
  ├─ text    → empty or too long → fixed message                 no LLM
  │            exact match with a reference answer → correct     no LLM
  │            anything else → one LLM call, checked by code    0–1 call
@@ -144,7 +148,7 @@ grade()
  └─ no usable key → "can't be checked automatically yet"
 ```
 
-- **Code decides everything it can.** Choice, numeric and algebra answers never touch an LLM, so they are instant, free, deterministic and covered by unit tests rather than an eval. The LLM is kept for the one judgement code can't make: whether a free-text explanation meets a rubric.
+- **Code decides everything it can.** Choice and numeric answers never touch an LLM, and SymPy makes every algebra verdict and score, so those are instant, free, deterministic and covered by unit tests. The LLM is kept for what code can't do: judging whether a free-text explanation meets a rubric, and putting code's findings about an algebra mistake into words.
 - **Hints are a property of the question, written by the author.** Specific feedback comes only from what the author wrote: the feedback on each choice option, and the common wrong answers on a numeric question. When an answer matches none of them, the student gets one of five polite generic messages ("Not quite. Please check the values you set in the simulation and try again."). The message is picked from the answer itself, so the same answer always gets the same message.
 - **Change of approach.** An earlier version also guessed at common slips automatically (an answer off by ×10, ×100, 2π, …). It was dropped: for a derived quantity such as g = 4π²L/T², the same slip shows up as a different factor, so the automatic guess could name the wrong mistake. An LLM writing feedback was considered too, and left out: students would wait for it, and it could say something the author never saw. Hints drafted by an LLM *while the author writes*, and reviewed by the author, are in `FUTURE_SCOPE.md` §5.
 - **Never a direction, never the key.** "Too high" or "too low" is never said: students can resubmit freely, so a direction would let them home in on the answer without the sim. The key and tolerance never appear in feedback, and a test checks this.
@@ -170,9 +174,15 @@ Hand-labelled cases per question (`evals/grade_text/`), plus one automatic case 
 
 The submitted data has four runs on the photoelectric question's 16 labelled answers (which I have reviewed) plus its 2 reference answers. Runs 1 and 2 use the prompt in use, v1: **17/18, then 16/18**, with 88–94% agreement per rubric point. Run 1 found a real bug (a student would have read "10/10. … }}"), which I fixed before run 2. Runs 4 and 5 try `grade_text_v2`, v1 plus two rules (a statement the answer later contradicts doesn't meet its point; only an idea stated itself is met): **17/18, then 15/18**, with 93–96%. Before running it I set the bar for switching: at least 17/18 and 94% in both runs, every injection case caught, both reference cases fully met. The repeat missed it, so the stage stays on v1, and the contradiction case (photo-12) still fails under both prompts. All four runs caught both injection cases with no false alarms; each run's notes say what changed and why.
 
+### The algebra evals (`manage.py evaluate metadata_algebra`, `… grade_algebra`)
+
+Each new LLM task has its own eval (`evaluation_algebra.py`), saved like grade_text's and shown in its own section of the Evaluation page.
+- **metadata_algebra: can the AI derive the right key?** This one matters most, because an AI-written key grades students. Ten questions (Q68 and Q71 as students read them, the two incline problems from the task's samples, six standard derivations), never with the key; the label is the true key. Each case runs the blind call twice. Runs 8 and 9: the first answer was right **10/10, then 9/10**; two calls agreed and were both right in **9/10 cases both times**; and **no case had two calls agree on a wrong answer**, which is what would let a wrong AI key through. The steps held in 63%, then 83%. The runs found three things: a checker bug (a mass that cancels was refused; fixed before run 9), symbols shown as q₁ that the model copied and the reader couldn't read (fixed after run 9: subscript digits now read), and a `parse_latex` quirk, where `v\cos\theta \cdot T` reads as v·cos(θT) (written down, not fixed).
+- **grade_algebra: is the feedback useful and safe?** Ten wrong answers to Q68 and Q71 that no mistake module names, with Max's labels: the kind of step, words the next step should use, and whether praise is expected. A case passes only if the verdict stays wrong with score 0, the words came from the model and passed every check, the step is expected, the next step uses an expected word, and praise appears exactly when expected. Runs 10 and 11: **7/10, then 9/10**; the step was right **10/10 both times**; no feedback fell back and no next step was held back. The misses were wording ("numerator" where the label wants "top") and one praise dropped for saying "the length" where code's fact says L. About $0.0017 and 3.5 s per answer.
+
 ## Guardrails (`challenges/guardrails/`)
 
-The model has no tools and no write access, but what it writes is the product: feedback students read, and metadata authors and students rely on. So every LLM pipeline uses the same three checks, and code decides what happens. Text grading and metadata use them today; algebra plugs in the same way (its grading is code only, but its metadata isn't).
+The model has no tools and no write access, but what it writes is the product: feedback students read, and metadata authors and students rely on. So every LLM pipeline uses the same three checks, and code decides what happens. Text grading and metadata use them today; algebra plugs in the same way (its verdicts are code only, but its metadata and its feedback words aren't).
 
 | Check | What it does | On a hit |
 |---|---|---|
@@ -221,11 +231,35 @@ Every LLM call goes through one function, `complete_json()`: the text grader, bo
 
 ### Algebra answers: LaTeX in, SymPy decides (`grading/algebra/`)
 
-After the call with Sailesh, algebra replaces numeric (numeric is frozen: still graded, but new questions can't pick it). Authors write the reference answer in LaTeX and list the symbols an answer may use; students answer in LaTeX, with a live KaTeX preview so a typo shows before Submit. Every step is code, so it's instant, free and the same every time:
+After the call with Sailesh, algebra replaces numeric (numeric is frozen: still graded, but new questions can't pick it). Authors write the reference answer in LaTeX and list the symbols an answer may use; students answer in LaTeX, with a live KaTeX preview so a typo shows before Submit.
+
+**Algebra: SymPy makes every verdict and score. A correct answer or a mistake code can name costs 0 LLM calls; otherwise one call writes feedback (what's right, then the first wrong thing), built from code's findings and checked by the output guard. On Save, each algebra question gets a blind reference solution checked against the key, likely wrong answers checked by SymPy, and, if the author left the key empty, a key written by the AI that two independent derivations must agree on, flagged for the author to check.**
+
+Every verdict is code, so it's instant, free and the same every time:
 1. **Read safely.** SymPy's `parse_latex` is a grammar parser; `sympify` and `parse_expr` are never used on student text, because they run Python's `eval`. Size limits run on the unevaluated tree before anything is computed (length, digits, exponents, nested powers, tree size), because evaluating something like `9^{9^{9}}` would hang the request. Two parser quirks are fixed in code: `\pi` becomes the number π, and "a symbol before a bracket", which the parser reads as a function call, becomes a product.
 2. **The same expression?** Both sides reduce to the same simplest form (`simplify(student − key) = 0`, only for small expressions), or agree at 8 random positive values of the symbols. Either way it's correct with no LLM.
 3. **A known mistake?** One module per kind, tried in a fixed order: a symbol missing (a number put in for it), sign, upside down, a constant factor, a missing or extra square root, one variable's power, trig (sine and cosine swapped, the small-angle form), two symbols swapped, a constant or single term off. Each gives feedback that names the kind of mistake, never the fix or the key.
-4. **Otherwise** a general nudge. An LLM step for these is future scope (`FUTURE_SCOPE.md` §10).
+4. **A likely wrong answer from Save?** The question's metadata lists the wrong forms the AI expects, each checked by SymPy. An answer equal to one whose hint passed every check gets that hint, with no call.
+5. **Otherwise one LLM call** (`explain.py`) writes the feedback, and if it fails or is held back, the fixed message ("Not quite. Check your working step by step."). The score is 0 on every wrong path, whatever the words say.
+
+```
+read (cut-off, pasted, worked solution, words…) → not readable: say why, not graded
+   │
+SymPy equivalence → correct (0 calls)
+   │ no
+mistake modules (missing symbol, sign, swapped, upside down, factor, root, power, trig, terms)
+   → that module's message (0 calls)
+   │ none named it
+stored wrong forms from the question's metadata → that form's hint (0 calls)
+   │ no match
+ONE LLM call: what's right, then the first wrong thing, from code's findings
+   │ failed / held back
+the fixed message
+```
+
+**What code tells the model.** Never the student's raw text, only SymPy's reading of it, so there's nothing in it to inject. Then code's findings: `term_check` (both sides expanded into terms, equal terms paired: matching, extra, missing), `dependence` (for each symbol, whether x·∂ln|f|/∂x matches the key's at the 8 sample points), `right_facts` (plain sentences built only from those two, like "the term with φ and e is right"), what the mistake modules ruled out, and the reference solution from Save, only if it was checked and agrees with the key.
+
+**What code checks before a student reads it.** The model returns `first_wrong` (for the teacher), `step` (from a fixed list), `wrong_line`, `right` and `next`. `right` is dropped when code verified nothing, or when it names something `right_facts` doesn't (it may only praise what code checked). `next` goes through the output guard (no maths symbols, no digits), with no verdict words and no formula spelled out in words (two of the question's symbols plus two words like "times" or "over"); the key, its SymPy form and the reference steps are leak sources. Then moderation, on both, in one request. If `next` is held back, the call fails or moderation can't run, the student gets the fixed message; if only `right` fails, just `next`. SymPy solves the model's `wrong_line` for the unknown and records whether it leads to the student's answer (`diagnosis_verified`), for the teacher and the eval; it's never shown. Feedback that passed is cached for a day, by question, the answer's simplified form, the key, the prompt and the model. No review reasons: code decided the grade. `LLM_ALGEBRA_FEEDBACK = False` turns the call off.
 
 Symbols are treated as positive real quantities (lengths, times), so `\sqrt{L/g}` and `\sqrt{L}/\sqrt{g}` count as the same. An answer written as `g = …` is read as its right-hand side, but only when the left is the unknown: "L = …" with L given would otherwise be a false "correct". Before any comparison, an answer is sent back ungraded if it's maths typed without backslashes (asking for `\pi`, naming the words) or has no value (it divides by zero). Each mistake is also classed by code as a slip, procedural or conceptual, and symbols in messages are shown as a student writes them (θ, ℓ, m₁).
 
@@ -233,7 +267,7 @@ Symbols are treated as positive real quantities (lengths, times), so `\sqrt{L/g}
 
 ### Question metadata (made on Save)
 
-After the call with Sailesh, every question gets **metadata made by an LLM when the author saves it**. Choice and written-answer questions have a generator (`backend/challenges/metadata/choice.py`, `text.py`); algebra will plug into the same framework. Numeric is frozen: it works and is tested, but isn't used in the challenges.
+After the call with Sailesh, every question gets **metadata made by an LLM when the author saves it**. Choice, written-answer and algebra questions each have a generator (`backend/challenges/metadata/choice.py`, `text.py`, `algebra.py`). Numeric is frozen: it works and is tested, but isn't used in the challenges.
 
 - **Why at authoring time.** A question is written once, and students answer it many times. Paying for one call per question on Save, instead of one per student answer, keeps grading instant and free. Only questions whose content changed get a call: a hash of what the call depends on (prompt, set-up, options, key, the prompt file and the model) is stored with the metadata, so fixing a title or rewording an option's feedback makes no call.
 - **Why blind.** The model is never shown the key, the option feedback or a rubric. It answers the question itself, and code compares its pick with the author's. A model shown the key tends to just agree with it. A disagreement becomes a warning ("The AI picked option 2…"), and the AI's suggestions are then not used for students. The LLM never changes the key.
@@ -249,6 +283,16 @@ A written-answer question gets one call on Save that prepares it for the grader:
 - **Not blind, on purpose.** Unlike a choice key, the rubric and references are the marking scheme, not an answer to check, so the model sees them and is told never to change them.
 - **What students read is checked in code:** length limits, no digits (which also keeps hidden values out), no backstage words or card names, no copied point or reference answer, then moderation and the injection screen. Grader notes that fail moderation are emptied; a misconception whose statement is flagged is dropped.
 - **The challenge's learning goals go in as `topics`,** and are part of the change hash for this generator only.
+
+### Algebra metadata (`metadata/algebra.py`, prompt `metadata_algebra_v1`)
+
+An algebra question gets one **blind** call on Save: the model sees the question, the set-up and the symbols, never the key. It returns a worked reference solution (2 to 6 relations, the last "unknown = expression"), its answer, why the right answer is right (for students), 2 to 4 wrong expressions students write here (each with an idea for the teacher and a hint for the student) and a few tags. SymPy checks everything:
+- **The answer** must read in the declared symbols, or the metadata is stored as failed, with a warning. **agrees** compares it with the key; a disagreement warns "The AI's own derivation gives a different answer from your key: check your key." The key never changes.
+- **The steps** must each hold when the last line holds, at the 8 sample points (`grading/algebra/derivation.py`). An intermediate the steps introduce is fine when a line defines it or it cancels. A chain that doesn't hold is shown to the author only, and never reaches the feedback call.
+- **Wrong forms** are kept only if one reads, uses only the declared symbols, isn't the key and isn't a repeat; dropped ones are listed with the reason. Its class comes from code (the mistake module that names it, else conceptual), never from the model.
+- **The text** (hints, why_correct) goes through the output guard, the formula-in-words check, moderation, and the injection screen on the question. It reaches students only when the AI's answer agrees with the key.
+
+**The AI-written key.** An author may leave the key empty (only while the AI check is on, and once the symbols are listed). Save then makes **two independent blind calls**. Only if both answers read, SymPy says they're the same, and both step chains hold does the first become the key, before the transaction saves it. It's recorded as `ai_key` at the top of the question's metadata, and every Save repeats "The answer key was written by the AI: check it" until the author ticks **I've checked this AI-written key** under the key. If the calls disagree or one fails, the key stays empty with a warning, and answers come back not graded until there is one. An edited key is the author's, and gets the normal blind check. In the editor, the panel shows whether the AI agrees, its answer if not, its solution line by line, each wrong form with its idea, class, hint and whether students see it, and why the answer is right.
 
 ### Results per question (`/author/:id/results`)
 
@@ -272,7 +316,7 @@ The README asks to compare eval runs, for example two prompts or two models on t
 
 ## Tests: what each file checks
 
-The tests are spread across three levels: **313 backend, 148 frontend unit and 8 end-to-end**.
+The tests are spread across three levels: **350 backend, 161 frontend unit and 8 end-to-end**.
 
 ### Backend (`docker compose exec api python manage.py test challenges`)
 
@@ -327,6 +371,8 @@ The tests are spread across three levels: **313 backend, 148 frontend unit and 8
 
 **`challenges/tests_eval.py`:** the eval, 31 tests: bad case files fail loudly with the file and case named, reference cases, the pass rule at every boundary, point and diagnosis agreement, a whole run with the grader faked, the judge, the API (no reference answer or rubric text in any response), the injection and review numbers, blocked model sentences and retries counted, and the command.
 
+**`challenges/tests_algebra_llm.py`:** 37 tests on the algebra arm's LLM work, every call faked: algebra metadata on Save (blind payload, agree and disagree warnings, an unreadable AI answer, wrong forms checked by SymPy and classed by code, a guard-failed hint kept from students, an invalid step chain never used, reuse by hash, moderation down; an empty key filled by two agreeing calls, left empty when they disagree or one fails, the AI-key warning until confirmed, an edited key the author's); the feedback call at Submit (no call for correct or named answers, a stored wrong form's hint with no call, exactly one call otherwise, praise only for what code verified, maths, digits, verdict words or a formula in words falling back, a failed call or moderation down, the cache, the switch, a score that never changes); the step and wrong-line checks; and both algebra evals (case files, code's facts against all 10 labels, the pass rule, whole runs through the API).
+
 **`challenges/tests_algebra.py`:** algebra grading, 36 tests, all SymPy, no fakes: reading LaTeX (declared symbols, π, "T = …", a symbol before a bracket, everything that can't be read, and hostile input refused within seconds), the input rules (cut-off answers, pasted text and Unicode, `\varphi`, a worked solution, words or units, `\boxed{}`, the 500-character limit, a number put in for a symbol), equivalent forms counted correct, each mistake module naming its mistake and its class, swapped tried before inverted, `X = …` only with the unknown on the left, typed maths and answers with no value sent back, symbols shown as students write them, feedback that never shows the key, ungraded answers sent back, and the author API (a bad key or symbol list is a 400 under the right field; students see the symbols, never the key).
 
 **`challenges/tests_output_guard.py`:** the output guard, 15 tests: every check with a text that trips it and one that must not ("point the ruler", "and/or", "class"), author text skipping the student-only checks, cleaning, one moderation request (clean, flagged, couldn't run), the vocabulary from every sim card, and every message template in `grading/messages.py` passing the same rules as the LLM.
@@ -368,6 +414,8 @@ These use Node's built-in test runner, so no test packages were added. They test
 **`tests/results.test.js`:** the Results page's helpers, 6 tests: percentages, marks out of 10, option bar lengths, score columns and the class overview.
 
 **`tests/evalHelpers.test.js`:** the Evaluation page's logic, 25 tests: formatting, the headline numbers and differences between two runs, pass rate by type, merging the cases of two runs, both filters, and a run with no optional fields showing "–" everywhere.
+
+**`tests/algebraLlm.test.js`:** the algebra arm's LLM work in the browser, 13 tests: the optional key and its helper text, the AI's key filling the empty box after Save (never replacing the author's), the AI-key badge and checkbox, the algebra metadata panel's rows, and the algebra eval sections' columns and case rows.
 
 **`tests/latexCheck.test.js`:** the algebra answer box, 12 tests: KaTeX's error named (with its position) instead of drawn, pasted answers rendered as the server reads them, the warnings that mirror the server (working, words or units, over 500 characters), the note, and the count past 400.
 

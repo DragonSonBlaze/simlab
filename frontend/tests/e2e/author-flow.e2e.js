@@ -60,14 +60,15 @@ describe("author flow against the live API", () => {
     assert.deepEqual(data.warnings.filter((w) => !isAiWarning(w)), []);
     const ai = data.warnings.filter(isAiWarning);
     if (ai.length) console.log("AI check warnings (not asserted):", ai);
-    // Choice and written-answer questions get metadata (numeric doesn't). Each status is "ok", or
-    // "failed" if OpenAI was down (the save still works), or "off" if LLM_METADATA_ON_SAVE=0.
+    // Choice, written-answer and algebra questions get metadata (numeric doesn't). Each status is "ok",
+    // or "failed" if OpenAI was down (the save still works), or "off" if LLM_METADATA_ON_SAVE=0.
     assert.equal(data.metadata.length, payload.questions.length);
-    for (const index of [0, 2]) {
+    for (const index of [0, 2, 3]) {
       assert.ok(["ok", "failed", "off"].includes(data.metadata[index].status), JSON.stringify(data.metadata[index]));
     }
     assert.deepEqual(data.metadata[1], {}); // numeric
-    assert.deepEqual(data.metadata[3], {}); // algebra: graded by SymPy, no metadata yet
+    // Algebra: a blind derivation checked by SymPy. The key the author gave is never changed.
+    if (data.metadata[3].status === "ok") assert.equal(data.metadata[3].schema, "algebra_v1");
     firstMetadata = data.metadata;
   });
 

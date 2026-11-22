@@ -138,7 +138,7 @@ The guardrails built so far are in `DESIGN.md` ("Guardrails"). With more time, I
 
 ## 10. Question metadata with the relevant equations, and retrieval (RAG)
 
-**Today.** Algebra answers are checked by SymPy against the author's single reference expression, and wrong answers are matched against a fixed set of mistake kinds (sign, upside down, constant factor, square root, power, trig, swapped symbols, a term off). Anything else gets a general nudge. Nothing in a question says which physics relations it rests on.
+**Today.** Algebra answers are checked by SymPy against the author's single reference expression, and wrong answers are matched against a fixed set of mistake kinds (sign, upside down, constant factor, square root, power, trig, swapped symbols, a term off). Anything else gets a general nudge. Nothing in a question says which physics relations it rests on. Since then, part of this is built: on Save, a blind AI call writes a reference solution and the likely wrong answers for each algebra question, and SymPy checks every line and every form (`metadata/algebra.py`); a wrong answer that matches a checked form gets its hint. The rest below is still future scope.
 
 **With more time, I would have given every question metadata that includes the equations relevant to it**, written in LaTeX and checked with SymPy when the author saves:
 - **the relations the question rests on** (for a pendulum, T = 2π√(L/g); for the photoelectric effect, eV = hf − φ), so code can check that the author's key really follows from them, and can work out intermediate results a student might stop at;
@@ -150,18 +150,18 @@ The LLM would draft this metadata at authoring time, never while a student waits
 **And retrieval (RAG)**, as in section 6: the relevant equations and known mistakes for each simulation, from PhET's teacher guides and physics-misconception research, retrieved at Save and put into the same metadata call, so the equations and wrong forms come from sources rather than the model's memory.
 
 **Also on the algebra list:**
-- **An LLM step for mistakes code can't name.** Only after every SymPy check has failed, one call would explain the student's working, with the same guardrails as text grading (no copying the key, moderation, an injection screen on the LaTeX).
+- **An LLM step for mistakes code can't name: now built** (`grading/algebra/explain.py`). After every SymPy check and the stored wrong forms, one call puts code's findings into words (what's right, then the first wrong thing), checked by the output guard, a formula-in-words check and moderation; SymPy keeps every verdict and score. It has its own eval (`evaluate grade_algebra`). What's left: a v2 prompt that asks for the wrong line as a relation, so SymPy can confirm more of the model's diagnoses.
 - **More mistake kinds:** degrees vs radians inside a trig function, a unit conversion slip, and dimensional analysis with `sympy.physics.units` (an answer with the wrong units can't be right).
 - **Partial credit** for some mistakes (a sign error or a missing constant could earn half). Every mistake scores 0 today; each module's score is one line to change.
 - **Storing the parsed form.** The LaTeX of the key and of each answer is stored today; a canonical SymPy form next to it would let a teacher group identical wrong answers and spot the most common mistake per question.
 - **A hard time limit on SymPy,** by running the check in a separate process. Today size limits keep every expression small enough to check quickly.
 - **Other input formats** in front of the same checker: a visual math editor that writes LaTeX, plain typed math, or a photo of handwriting transcribed and confirmed by the student.
 - **"We read your answer as …" before Submit.** Today the box shows KaTeX's rendering, which accepts far more LaTeX than the checker reads. A small read-only request would return the checker's own reading, written back as LaTeX (or the reason it can't read it), and show it under the box, the way STACK validates answers. The student then confirms what will be graded, and nothing is saved until they submit.
-- **Worked solutions, checked line by line.** Students paste whole derivations. Today the box asks for the final expression only. With more time, each line would be checked against the one before it (is it still true, given the relation it came from?), and the feedback would point at the first line that goes wrong, with error carried forward after it.
+- **Worked solutions, checked line by line.** Students paste whole derivations. Today the box takes one final expression on one line, and the first wrong thing is inferred from it by code's findings and one LLM call. With more time, each line would be checked against the one before it (is it still true, given the relation it came from?), and the feedback would point at the first line that goes wrong, with error carried forward after it.
 
 ## 11. Evaluate the metadata calls too
 
-**Today.** The task asks for an eval for every LLM task. The text grader has one: labelled answers, a per-point pass rule, runs compared on the Evaluation page. The two metadata calls on Save (multiple choice and written answers) don't have their own yet. They are tested with fakes, held to the output guard, and I ran and wrote up real runs by hand, but there is no `evaluate metadata` command.
+**Today.** The task asks for an eval for every LLM task. The text grader has one: labelled answers, a per-point pass rule, runs compared on the Evaluation page. The algebra metadata call has one too (`evaluate metadata_algebra`: can the AI derive the right key blind, and do two calls agree?), and so does the algebra feedback call (`evaluate grade_algebra`). The two other metadata calls on Save (multiple choice and written answers) don't have their own yet. They are tested with fakes, held to the output guard, and I ran and wrote up real runs by hand, but there is no `evaluate metadata` command.
 
 **With more time, I would have added one,** on the same `EvalRun` and `EvalResult` tables:
 - **Cases:** six to eight questions per type, each with its key, and labels for what good metadata looks like (the misconception behind each wrong option, the points a hint must not give away).
@@ -196,8 +196,8 @@ The LLM would draft this metadata at authoring time, never while a student waits
 
 ## 15. More data
 
-**Today.** The eval has 18 cases, all on one question (the photoelectric written answer): 16 answers that I labelled and reviewed, plus the 2 reference answers.
-- The pendulum written answer, the two metadata calls and the algebra grader have no case files yet.
+**Today.** The text grader's eval has 18 cases, all on one question (the photoelectric written answer): 16 answers that I labelled and reviewed, plus the 2 reference answers. The two algebra LLM tasks have 10 cases each.
+- The pendulum written answer, the choice and written-answer metadata calls, and the algebra grader's code path have no case files yet.
 - 18 cases are enough to find bugs (run 1 found one), but not enough to separate a one-case difference between two runs from the model's run-to-run variation. Runs 1 and 2 used the same prompt and differed by one case.
 
 **With more time, I would have built up the data, in this order:**

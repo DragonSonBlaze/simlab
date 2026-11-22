@@ -128,7 +128,8 @@ Numeric grading (the tolerance, the author's common wrong answers, half credit, 
 - **Symbols in messages are shown as a student writes them** (θ, φ, ℓ, m₁), never as LaTeX or a SymPy name.
 - **Every recognised mistake scores 0, slips included.** Partial credit (for a sign or a constant factor, say) is a decision for later; each mistake module can set its own score.
 - **An answer that can't be read** (bad LaTeX, a symbol the question doesn't use, too large to check) is sent back ungraded with a reason, never marked wrong.
-- **No LLM in algebra grading yet.** Unexplained wrong answers get a general nudge.
+- **An LLM words the feedback only when code can't name the mistake.** After the mistake modules and the wrong forms stored at Save, one call turns code's findings into what's right and the first thing to re-check; if it fails or is held back, the student gets the fixed message. The score is 0 either way.
+- **An empty key is allowed only while the AI check is on,** and only with the symbols listed. The AI's key is used only if two blind derivations agree and both hold, and the author is asked to check it on every Save until they tick the box. Until there's a key, answers aren't graded.
 
 ## The two challenges I submitted
 
@@ -165,11 +166,12 @@ Numeric grading (the tolerance, the author's common wrong answers, half credit, 
 - **Code can't catch a giveaway in other words.** The checks catch copied words (a whole point or reference, or a run of 6 words), digits and backstage words, but a hint or misconception feedback that restates a point in other words gets through; the metadata eval has to measure it.
 - **Grading a written answer takes about 1 s more** because of the moderation request after the grading call (0.7–1.5 s measured).
 - **Saving takes a few seconds when a choice question changed:** about 4 s per changed choice question, one after another. The Save button says "Saving and checking questions…" meanwhile.
-- **Costs show as "–" on the Evaluation page** until `LLM_PRICES_PER_1M` in `backend/simlab/settings.py` holds the current prices. Tokens and latency are always shown.
+- **Costs on the Evaluation page are estimates,** from OpenAI's standard-tier prices in `LLM_PRICES_PER_1M` (`backend/simlab/settings.py`, checked 2026-11-22). Cached tokens aren't recorded, so the cost shown is an upper bound. Tokens and latency are always shown.
 
 ## Grading
 
-- **Choice, numeric and algebra answers never use an LLM.** Code decides them instantly and for free, so they need unit tests but no eval.
+- **Choice and numeric answers never use an LLM.** Code decides them instantly and for free, so they need unit tests but no eval.
+- **Algebra: SymPy makes every verdict and score. A correct answer or a mistake code can name costs 0 LLM calls; otherwise one call writes feedback (what's right, then the first wrong thing), built from code's findings and checked by the output guard. On Save, each algebra question gets a blind reference solution checked against the key, likely wrong answers checked by SymPy, and, if the author left the key empty, a key written by the AI that two independent derivations must agree on, flagged for the author to check.** Both algebra LLM tasks have an eval.
 - **Written answers use one LLM call,** after code has handled the empty, the too long and the exact matches. Code checks every quote, computes the score and picks what the student reads (see `DESIGN.md`).
 - **Choice:**
   - The student's answer must be an option index sent as a whole number.
@@ -182,7 +184,7 @@ Numeric grading (the tolerance, the author's common wrong answers, half credit, 
   - **The author's common wrong answers:** next, in the author's order. The first one within the tolerance gives its hint.
   - **Close:** within twice the tolerance, for half credit.
   - **Wrong:** anything else gets one of five polite generic messages, such as "Not quite. Please check the values you set in the simulation and try again." The message is chosen from the answer, so resubmitting the same value gives the same message.
-- **Hints are a property of the question.** Specific feedback comes from what the author wrote, or, for a blank choice option, from the AI suggestion checked and stored when the question was saved, which the author can see and adopt. No automatic guessing at slips, and no LLM writing feedback while a student waits.
+- **Hints are a property of the question.** Specific feedback comes from what the author wrote, or, for a blank choice option, from the AI suggestion checked and stored when the question was saved, which the author can see and adopt. No automatic guessing at slips. The one place an LLM writes feedback while a student waits is an algebra mistake code can't name, and then only from code's findings, checked before it's shown.
 - **Feedback never reveals the key or the tolerance, and never says "too high" or "too low".** Students can resubmit freely, so a direction would let them home in on the answer without using the sim.
 - **Written answers are compared after standardising both sides:** lowercase; apostrophes removed, so "doesn't" equals "doesnt"; other punctuation turned into spaces; spaces collapsed. Only an exact match counts. There's no fuzzy matching, because "mass cancels" and "mass doesn't cancel" look almost the same.
 - **A written answer over 1,500 characters is sent back** to be shortened rather than graded.
