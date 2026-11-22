@@ -45,10 +45,19 @@ class ReadTests(SimpleTestCase):
         self.assertEqual(read(r"m (g + L)", {"m", "g", "L"}), read(r"m g + m L", {"m", "g", "L"}).factor())
 
     def test_t_equals_is_read_as_its_right_hand_side(self):
-        self.assertEqual(read(r"T = 2L", {"L"}), read(r"2L", {"L"}))
+        self.assertEqual(read(r"T = 2L", {"L"}), read(r"2L", {"L"}))  # T isn't an allowed symbol here
         with self.assertRaises(Unreadable) as caught:
             read(r"2L = T^2", {"L", "T"})
         self.assertEqual(caught.exception.code, "equation")
+
+    def test_x_equals_only_with_the_unknown_on_the_left(self):
+        q = {"answer": r"\frac{hf-\phi}{e}", "symbols": ("h", "f", r"\phi", "e")}
+        self.assertTrue(graded(r"V = \frac{hf-\phi}{e}", **q).is_correct)
+        given = graded(r"f = \frac{hf-\phi}{e}", **q)  # f is one of the given symbols: not the unknown
+        self.assertEqual((given.path, given.score, given.detail), ("unreadable", None, {"code": "equation_lhs"}))
+        self.assertEqual(given.feedback, messages.ALGEBRA_UNREADABLE["equation_lhs"].format(allowed=r"h, f, \phi, e"))
+        self.assertEqual(graded(r"T = \frac{4\pi^2 L}{T^2}").path, "unreadable")  # the g question: T is given
+        self.assertTrue(graded(r"g = \frac{4\pi^2 L}{T^2}").is_correct)
 
     def test_what_cant_be_read_is_named(self):
         cases = {

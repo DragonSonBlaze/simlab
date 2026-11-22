@@ -122,11 +122,14 @@ def read(latex, allowed):
         raise Unreadable("too_big")
     expr = parse(text)
     if isinstance(expr, Relational):
-        # "T = …": the answer is the right-hand side. Anything else (two expressions, "<") isn't one answer.
-        if isinstance(expr, sympy.Equality) and isinstance(expr.lhs, Symbol):
-            expr = expr.rhs
-        else:
+        # "g = …": the answer is the right-hand side, but only when the left is the quantity being found,
+        # i.e. a single symbol that ISN'T one of the allowed symbols. "L = \frac{4\pi^2 L}{T^2}" with L
+        # allowed would otherwise be graded correct (gap G1).
+        if not (isinstance(expr, sympy.Equality) and isinstance(expr.lhs, Symbol)):
             raise Unreadable("equation")
+        if expr.lhs.name in allowed:
+            raise Unreadable("equation_lhs")
+        expr = expr.rhs
     if not isinstance(expr, sympy.Expr):
         raise Unreadable("unreadable")
     check_size(expr)  # before as_products(): replace() can evaluate, so sizes are checked on the raw tree

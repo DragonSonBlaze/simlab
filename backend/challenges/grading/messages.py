@@ -39,6 +39,7 @@ ALGEBRA_UNREADABLE = {
     "unreadable": "This couldn't be read as a math expression. Check it in the preview, then submit again.",
     "too_big": "This expression is too long or too large to check. Write it in a simpler form.",
     "equation": "Write your answer as one expression, or as \"T = …\" with one symbol on the left.",
+    "equation_lhs": "Put the quantity you're finding on the left (for example V = …), and use only these on the right: {allowed}.",
 }
 ALGEBRA_MISTAKES = {
     "sign": "Close: your expression has the right form but the opposite sign. Check the signs.",
