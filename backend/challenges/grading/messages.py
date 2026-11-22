@@ -33,7 +33,7 @@ TEXT_FALLBACK = "Check your explanation against what you saw in the simulation: 
 # --- Algebra (LaTeX answers, checked by SymPy).
 # None of them shows the key: they name the kind of mistake, never the fix.
 ALGEBRA_CORRECT = "Correct: your expression is equivalent to the expected one."
-ALGEBRA_WRONG = "Not quite. Check your working step by step, starting from the relationship the simulation shows."
+ALGEBRA_WRONG = "Not quite. Check your working step by step."
 ALGEBRA_UNKNOWN_SYMBOLS = "Your answer uses {unknown}, which this question doesn't. Use only: {allowed}."
 ALGEBRA_UNREADABLE = {
     "empty": "Write your answer in LaTeX, then submit.",
