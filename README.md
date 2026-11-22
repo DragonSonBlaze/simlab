@@ -4,6 +4,75 @@ Thank you for taking the time to review this. This part of the README is my subm
 
 **In one paragraph.** Authors write simulation-based challenges in an editor that sits next to the live PhET simulation and its sim card. Every question is graded with useful feedback, and code decides everything it can: multiple-choice answers never touch an LLM, SymPy makes every algebra verdict and score (an LLM only words the feedback when code can't name the mistake), and written answers use exactly one LLM call whose output code checks before a student sees it. LLM work is moved to authoring time wherever possible, every LLM-written sentence passes one output guard, every call is logged, and the text grader and both algebra LLM tasks have evals whose runs can be compared.
 
+
+## Run it from scratch
+
+The commands a reviewer types, in order. They follow aiPlato's setup steps below and the two compose files.
+
+```bash
+git clone https://github.com/aiplatoorg/hackathon.git
+cd hackathon
+git checkout submission-manav
+```
+Gets my branch.
+
+```bash
+cd backend
+cp .env.example .env
+```
+Then put an OpenAI key after `OPENAI_API_KEY=` in `backend/.env` (see "What works without a key" below).
+
+```bash
+docker compose up --build
+```
+Builds the API, creates the tables (`migrate`) and loads the starter's simulations (`seed_examples`) by itself. Ready at `Starting development server at http://0.0.0.0:8000/`.
+
+In a second terminal, in `backend/`:
+```bash
+docker compose exec api python manage.py loaddata submission
+```
+Loads my two challenges, their metadata, the students' attempts, every eval run and the LLM-call log, from `backend/challenges/fixtures/submission.json`.
+
+In a third terminal, from `hackathon/`:
+```bash
+cd frontend
+docker compose up
+```
+Then open http://localhost:5173.
+
+Optional. In `backend/`:
+```bash
+docker compose exec api python manage.py test challenges      # the backend tests; no OpenAI call
+docker compose exec api python manage.py evaluate grade_text  # also metadata_algebra, grade_algebra; needs the key, a few cents a run
+```
+In `frontend/`:
+```bash
+docker compose exec web npm test                              # the frontend tests
+```
+
+**What works without an OpenAI key** (checked by running each path with the key removed):
+- **Works:**
+  - multiple choice;
+  - every algebra verdict, and every mistake code names;
+  - a written answer that's empty, too long, or matches a model answer exactly;
+  - every eval run already loaded on the Evaluation page;
+  - the Results and Review pages.
+- **Needs the key:**
+  - **grading other written answers:** without it, the answer is saved as not graded and marked for the teacher's review;
+  - **the LLM feedback on an algebra mistake code can't name:** without it, the fixed message;
+  - **the AI checks on Save:** without them, the question saves with a warning ("The AI check couldn't run… (unexpected)"), and an algebra key left empty stays empty.
+
+## My two challenges, and how they're submitted
+
+| Challenge | Simulation | Questions |
+|---|---|---|
+| **What Frees an Electron?** | Photoelectric Effect: Experiment | 1. a prediction (multiple choice) · 2. an explanation (written) · 3. the stopping voltage, V = (hf − φ)/e (algebra) |
+| **Gravity on Planet X** | Pendulum Lab: Energy | 1. a prediction (multiple choice) · 2. an explanation (written) · 3. g = 4π²L/T², which the student then uses with their own measurement on Planet X (algebra) |
+
+- **Where they are:** `backend/challenges/fixtures/submission.json`, made with `manage.py dumpdata challenges` as the task asks. Nothing else is needed to bring them back: `loaddata submission` restores them on a fresh database, with the same ids.
+- **What's in it:** both challenges and their questions, each question's AI metadata (made on Save and checked by code), the students' attempts behind the Results and Review pages, every eval run with its notes, and every LLM call (stage, model, tokens, latency; never a prompt or a student's text). The simulations and the starter's placeholder challenge come from `seed_examples`, which runs on start.
+- **What isn't:** `backend/.env` (the key), and my local working notes, which `.gitignore` keeps out.
+- **To re-create them by hand:** each challenge was written in the **Add challenge** editor; opening one with **Edit** shows every field, and Save runs the same checks.
 ---
 
 ## What I'd most like you to look at
@@ -81,7 +150,7 @@ AUTHOR                                              STUDENT
 
 ## Try it
 
-After the setup steps below, load my data with `docker compose exec api python manage.py loaddata submission` (in `backend/`), then open http://localhost:5173:
+After "Run it from scratch" above, open http://localhost:5173:
 - **as a student,** both challenges from the home page. Inputs worth trying:
   - `\frac{T^2}{4\pi^2 L}` in the pendulum's algebra question: a mistake code names ("upside down"), with no LLM call
   - `\frac{hf}{e}-\phi` in the photoelectric algebra question: no module names it, so one LLM call words code's findings (what's right, then a question)
