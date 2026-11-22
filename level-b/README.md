@@ -37,7 +37,7 @@ EDITOR the level (a) editor, prefilled and unsaved, with a "what was checked" pa
 students see it
 ```
 
-Two requests per challenge, one to generate and one to evaluate what was generated, both logged in `LLMCall`; everything else is code. The generating call explains before it decides (the facts it uses, quoted from the card, then each reason before its answer), in strict JSON, and code validates every field it returns.
+Two calls per challenge, one to generate and one to evaluate what was generated (pass A once, pass B once or twice: up to four model requests), all logged in `LLMCall`; everything else is code. The generating call explains before it decides (the facts it uses, quoted from the card, then each reason before its answer), in strict JSON, and code validates every field it returns.
 
 ## What's here
 

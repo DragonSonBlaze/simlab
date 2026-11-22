@@ -1,6 +1,6 @@
 # Call 1: generate
 
-Level (b) sends **two requests** to the model per challenge:
+Level (b) makes **two calls** to the model per challenge (up to four requests, since the evaluator has two passes):
 1. **generate** (this file): write the challenge, with the facts and the reasoning behind every decision;
 2. **evaluate** (`EVALUATE_CALL.md`), in two passes: pass A answers what was generated blind to the keys, and pass B audits each chosen question part by part with the key in front of it.
 

@@ -13,7 +13,7 @@ The call runs with reasoning off (temperature needs it off), so these written re
 
 ## The stage
 
-`generate_challenge` in `simlab/settings.py` (to be added): gpt-5.4-mini, reasoning `none`, temperature 0.7, 8,000 output tokens, 120 s. The code is `challenges/generator/`.
+`generate_challenge` in `simlab/settings.py` (to be added): gpt-5.4-mini, reasoning `none`, temperature 0.7, 12,000 output tokens, 120 s. The code is `challenges/generator/`.
 
 ## What the model receives
 

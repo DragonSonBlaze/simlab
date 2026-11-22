@@ -31,7 +31,7 @@ At most one pass A call and two pass B calls per run.
 2. **Pass B checks everything with the key in front of it,** and treats the generator's reasoning as claims to check against the card, never as evidence for a higher grade.
 3. **Both explain before they decide:** facts and working before the answer; checks, then reason, then grade.
 4. **Their output is LLM output.** Code checks every field, and every "no" needs a real quote: one code finds in the question, the challenge or the card.
-5. **The model grades; code decides.** No drop, overall or pick is ever taken from the model's words. Every threshold is in one settings dict (`DECISIONS.md` D.1), recorded with every run.
+5. **The model grades; code decides.** Code computes every overall, drop and pick from the checks, the comparison and the thresholds, never from the model's prose. A question is dropped only on a verified core "no", a cap code applied from the blind comparison and the resolution, or a grade the model itself gave below what its own checks allow (kept, because lower is the safe direction, flagged "lower than its checks" and counted in the report as `drops_on_grade_alone`). The challenge parts have no core criteria, so a challenge is dropped on its grade only when the model graded it that low itself, or on empty slots, or with no question left. Every threshold is in one settings dict (`DECISIONS.md` D.1), recorded with every run.
 
 ---
 
@@ -286,7 +286,7 @@ As `validate.py` does for call 1: a table per pass listing every leaf of its sch
 ## 10. What the evaluator never does
 
 - **Pass A never sees a key**, nor anything that hints at one (§3.1). A test proves it for every example.
-- **No grade, overall, drop or pick is taken from the model's words:** code computes them from the checks, the comparison and the thresholds.
+- **No overall, drop or pick is taken from the model's prose:** code computes them from the checks, the comparison, the grades and the thresholds.
 - **It never rewrites a question.** `fix` is one line of advice for the author.
 - **It never calls level (a)'s `grade()` or `grade_algebra_detailed`:** on a wrong answer they can make an LLM call.
 - **A threshold never changes to make a test or an example pass** (`DECISIONS.md` D.1).
