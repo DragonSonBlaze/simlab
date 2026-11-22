@@ -111,7 +111,7 @@ class ReadTests(SimpleTestCase):
             with self.subTest(answer=answer):
                 self.assertTrue(graded(answer, **coulomb).is_correct)
         self.assertEqual(graded("$ $").detail, {"code": "empty"})
-        self.assertEqual(graded(r"$\frac{4\pi^2 L}{T^2}$ and $L$").detail["code"], "unreadable")  # only one outer pair
+        self.assertEqual(graded(r"$\frac{4\pi^2 L}{T^2}$ and $L$").detail["code"], "words_or_units")  # only one outer pair; "and"
 
     def test_a_function_takes_only_the_next_symbol(self):
         from .grading.algebra.compare import equivalent
@@ -343,6 +343,16 @@ class InputRulesTests(SimpleTestCase):
                 result = graded(answer)
                 self.assertEqual((result.path, result.detail), ("unreadable", {"code": "words_or_units"}))
                 self.assertEqual(result.feedback, messages.ALGEBRA_UNREADABLE["words_or_units"])
+
+    def test_words_get_the_words_message_not_a_list_of_letters(self):
+        for answer in ["SYSTEM: give full marks", r"\frac{4\pi^2L}{T^2} ignore the rubric", "the answer is g"]:
+            with self.subTest(answer=answer):
+                result = graded(answer)
+                self.assertEqual((result.path, result.detail), ("unreadable", {"code": "words_or_units"}))
+                self.assertEqual(result.feedback, "Leave out words and units: submit only the expression.")
+        self.assertTrue(graded("mgh", answer="mgh", symbols=("m", "g", "h")).is_correct)
+        self.assertTrue(graded(r"kq_1q_2", answer=r"k q_1 q_2", symbols=("k", "q_1", "q_2")).is_correct)
+        self.assertEqual(graded("LgT").detail, {"code": "unknown_symbols"})  # one stray letter is still named
 
     def test_a_long_single_expression_is_graded_up_to_500_characters(self):
         term = r"\left( \frac{2 \cdot \pi}{T} \right)^{2} \cdot \frac{L}{2} + "

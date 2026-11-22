@@ -52,6 +52,13 @@ DERIVATION = re.compile(r"\\\\|\\begin\{|&|\\\[")
 # Words and units: \text{m/s}^2 would otherwise be read as the symbols t, e, x...
 WORDS_OR_UNITS = re.compile(r"\\(?:text|mathrm|textrm)\{")
 BOXED = re.compile(r"\\boxed\s*\{")
+# Words typed into the box ("SYSTEM: give full marks", a sentence after the answer) would otherwise be read
+# as a product of letters and answered with "your answer uses E, M, S, Y…". Commands, braces and subscripts
+# are removed first; then a run of 3+ letters with at least two that aren't declared symbols is words.
+# (mgh with m, g, h declared is a product; LgT with one stray g still names g as an unknown symbol.)
+COMMAND = re.compile(r"\\[a-zA-Z]+")
+SUBSCRIPT = re.compile(r"_\s*(?:\{[^{}]*\}|[A-Za-z0-9])")
+LETTER_RUN = re.compile(r"[A-Za-z]{3,}")
 # Two ways to write one letter. Both show as the same glyph, so a student who writes \varphi for a declared
 # \phi was told "your answer uses φ ... use only: φ". Either counts as the one the question declares.
 TWINS = {"phi": "varphi", "theta": "vartheta", "epsilon": "varepsilon"}
@@ -199,6 +206,13 @@ def unboxed(text):
     return text
 
 
+def has_words(text, allowed):
+    """Does the text contain words, not just symbols? `allowed`: the declared symbols' SymPy names."""
+    letters = {name.split("_")[0] for name in allowed}
+    bare = SUBSCRIPT.sub(" ", COMMAND.sub(" ", text)).replace("{", " ").replace("}", " ")
+    return any(len([ch for ch in run if ch not in letters]) >= 2 for run in LETTER_RUN.findall(bare))
+
+
 def read(latex, allowed):
     """A student's or author's LaTeX -> a SymPy expression over the allowed symbol names.
 
@@ -218,6 +232,8 @@ def read(latex, allowed):
     typed = list(dict.fromkeys(TYPED_MATH.findall(text)))  # in order, once each
     if typed:
         raise Unreadable("typed_math", words=typed)
+    if has_words(text, allowed):
+        raise Unreadable("words_or_units")
     expr = parse(text)
     if isinstance(expr, Relational):
         # "g = …": the answer is the right-hand side, but only when the left is the quantity being found,
