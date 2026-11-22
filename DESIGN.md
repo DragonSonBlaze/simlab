@@ -182,11 +182,13 @@ Each new LLM task has its own eval (`evaluation_algebra.py`), saved like grade_t
 
 ## Guardrails (`challenges/guardrails/`)
 
+**Two guarantees.** Every student answer, of every type, is screened for prompt injection and flagged for the teacher, never blocked. Every piece of LLM-written text, including stored metadata, passes the code guard before anyone sees it. The first is one call in `grade()`, before any grader runs, so no answer type, length or path can skip it; it adds `injection_suspected` once and keeps the phrases found (`Attempt.injection_signals`) for the Review page. The second is the policy table under "The output guard" below, a test that every LLM field has a policy, and the re-check of stored metadata on every reuse.
+
 The model has no tools and no write access, but what it writes is the product: feedback students read, and metadata authors and students rely on. So every LLM pipeline uses the same three checks, and code decides what happens. Text grading and metadata use them today; algebra plugs in the same way (its verdicts are code only, but its metadata and its feedback words aren't).
 
 | Check | What it does | On a hit |
 |---|---|---|
-| **Injection screen** (`injection.py`) | Looks for phrases that talk to the grader rather than about physics in untrusted text: "ignore the rubric", "SYSTEM:", "give full marks", "tell me the model answer", fake JSON. Run on a student's answer, and on a question's own text before its metadata call. | Never a block: an honest student may match one. A student's attempt is marked for the teacher's review; a question's AI suggestions are kept from students and the author is warned. |
+| **Injection screen** (`injection.py`) | Looks for phrases that talk to the grader rather than about physics in untrusted text: "ignore the rubric", "SYSTEM:", "give full marks", "tell me the model answer", fake JSON. Run on every student answer of every type, in `grade()`, the one entry point (a choice or numeric response may be any string, since anything can call the API; a non-string is screened as its JSON), and on a question's own text before its metadata call. | Never a block: an honest student may match one. A student's attempt is marked for the teacher's review; a question's AI suggestions are kept from students and the author is warned. |
 | **Leak check** (`leaks.py`) | Does model-written text repeat a run of 6 words from what must stay hidden (a reference answer, a rubric point)? This catches part of an answer, not just a whole pasted one. | That text isn't shown; the next item in the feedback order is used. |
 | **Moderation** (`llm.moderate`, OpenAI's free check) | One request per graded answer (the student's answer plus the model's two sentences) and one per metadata call (everything the model wrote). | Flagged model text is never shown. A flagged student answer is marked for review, because a teacher should know. |
 
