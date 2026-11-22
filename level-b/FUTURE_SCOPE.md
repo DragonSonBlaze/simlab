@@ -32,7 +32,7 @@ Code-checkable fields would be required in call 1's reply, with a validator each
 
 ## 2. Level (a)'s metadata as a second check
 
-**First version.** Level (b) has its own blind review. Level (a)'s Save-time metadata (a blind key check for choice, a blind derivation for algebra checked by SymPy, misconceptions and hints for written answers) only runs when the author saves.
+**First version.** Level (b) has its own two-pass evaluator (pass A blind, pass B with the key). Level (a)'s Save-time metadata (a blind key check for choice, a blind derivation for algebra checked by SymPy, misconceptions and hints for written answers) only runs when the author saves.
 
 **With more time, I would have run it on each chosen question before the author opens the editor**, and shown the result in the report: a second, independent answer for every choice and algebra key, and wrong forms and hints the author can see before publishing. It's already built and evaluated for algebra, so it would mostly be wiring, plus a second cost per question.
 
@@ -58,12 +58,12 @@ Read the PDF's text, screen it like the topic, and use it as the scenario. The t
 
 ## 8. A generator–evaluator loop that runs until both agree
 
-**First version.** One generating call and one evaluating call. A slot where neither candidate passes is shown to the author as "needs attention"; nothing is sent back to the generator.
+**First version.** One generating call and one evaluating call. A slot where neither candidate passes stays empty, with the reasons; nothing is sent back to the generator.
 
 **With more time, I would have closed the loop:** the generator and the evaluator would go back and forth until the evaluator is satisfied and every hard rule is met.
 - **Round 1** is today's pipeline: generate, the code gate, the blind evaluation.
 - **Each later round** sends the generator only what failed. That is code's list of broken rules (G1–G18, by name) and the evaluator's objections (its blind answer where it disagreed with the key, the weak spots it quoted). The generator rewrites only those questions, and the gate and the evaluator run again on the new versions.
-- **It stops when** every question passes the gate and the evaluator agrees with every key and raises no blocking weak spot, or after a fixed number of rounds (say three). It then shows the author what's still open.
+- **It stops when** every question passes the gate and the evaluator agrees with every key and raises no core "no" with a verified quote, or after a fixed number of rounds (say three). It then shows the author what's still open.
 - **The hard rules stay code's.** The evaluator can't overrule the gate, and the generator can't argue a rule away: a question that breaks a rule is rewritten or dropped.
 - **The evaluator stays blind** in every round: it never sees the keys or the generator's reasons, so agreement means two independent routes reached the same answer, not one model persuading the other.
 - **Guarding against a loop that just agrees with itself:** the evaluator is a different model where possible; the eval records the rounds needed and checks that late-round agreement is still right against my labels; and a question that changes its key between rounds is flagged for the author.
@@ -126,4 +126,15 @@ Generated simulations report their state over `postMessage`, so a headless brows
 **First version.** What the hackathon asks for is there: every call is a row in `LLMCall` (stage, model, tokens, latency, outcome), linked to its run, and the eval's runs are saved in `EvalRun` and `EvalResult` and shown on the Evaluation page.
 
 **With more time, I would have recorded enough to replay any run exactly:** a hash of the prompt folder, the exact input sent, the model and its settings (temperature, seed), and the raw reply, stored with the run. A bad generation could then be reproduced and explained, and real replies could be turned into eval cases. This is beyond what the hackathon needs.
+
+## 19. The evaluator, beyond v1
+
+- **Grade each rubric point, each reference and the derivation's physics one by one** (out of v1): add `rubric[]`, `rubric_as_a_set`, `references[]` parts to pass B's schema with the criteria already written in my evaluator notes, banded the same way.
+- **A question-level "gives itself away" check** (out of v1; the feedback criteria cover it for now): one more criterion on the `question` part, with the quote of the giveaway.
+- **Calibration** (out of v1): grade the same 30 questions myself, compare per part, and move a band or a criterion only where the evaluator and I disagree systematically.
+- **A third pass B call** to re-grade the challenge when a twin is dropped in the twins call, instead of marking the challenge "not evaluated".
+- **A G18 swap:** when two chosen questions copy each other or one gives another away, swap the later one for its twin and re-audit.
+- **A moderation request for the evaluator's own texts,** in the runner's per-run request.
+- **A cheaper pass A for twins:** solve only the leaders first, and the twins only when one is dropped.
+- **Another model as the evaluator** (gpt-5.5), compared in the eval on how often its verdicts match mine.
 

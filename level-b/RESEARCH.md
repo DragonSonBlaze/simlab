@@ -26,7 +26,7 @@ From the systems and papers in §6:
 | The model plans, code computes | PAL | algebra keys checked by SymPy; numeric keys computed by code (future scope) |
 | Independent, blind verification | Chain-of-Verification | the review never sees the keys |
 | Several samples, keep what survives | self-consistency | two candidates per slot, filtered by code and the review |
-| Small, checkable claims with quotes | FActScore, VeriScore | the review's weak spots must quote the question word for word |
+| Small, checkable claims with quotes | FActScore, VeriScore | every "no" in pass B's checks must quote the question, the challenge or the card word for word, or it counts as unsure |
 | Binary pass/fail with a reason | Husain | the eval's verdict per question, and my labels |
 | Untrusted input is data | level (a) | the topic is screened and sent as data |
 | Versioned prompts, never edited after an eval | level (a) | `generate_challenge_v1/`, a new folder per change |

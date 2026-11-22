@@ -27,7 +27,7 @@ Where the task left a choice open, what I assumed, and the limits I know of. Lev
 ## The author
 
 - **"Before students see it" means until the author presses Save.** A generated challenge is stored as a generation run, not a `Challenge`, so no student page can return it. It opens in the level (a) editor, unsaved; Save is level (a)'s Save. An author who leaves without saving can reopen the generated version from the run.
-- **The author is the last check.** The design shows them what was checked and where the weak spots are, but it doesn't replace their judgement, and they can change anything.
+- **The author is the last check.** The design shows them what was checked and every "no" the evaluator found, with its quote, but it doesn't replace their judgement, and they can change anything.
 - **The topic is untrusted text:** at most 200 characters, screened for injection, and sent to the model as data, never as instructions. The layers of injection protection are in `DESIGN.md` §0c.
 - **Each sim has only a few questions, for now.** So call 1 is sent the prompts of every question already on the sim, to avoid repeating them, and code compares each candidate with all of them (G12). With many questions per sim this wouldn't scale; a backend check before the call is future scope (`FUTURE_SCOPE.md` §14).
 
@@ -60,3 +60,9 @@ Where the task left a choice open, what I assumed, and the limits I know of. Lev
   - the right option standing out by its length is a warning only; preferring a slot's other version without it waits for the pick step (b4).
 - **One expected warning on the examples:** the Pendulum statement's "its gravity sensor is broken" names "sensor", another sim's tool, so G10 warns. It's honest story text in my level (a) challenge, and a warning (not a reject) is the right outcome.
 - **A level (a) limit level (b) works around:** level (a)'s output guard reads every sim card in the database, so one badly typed card saved by an admin could make it fail for other sims. Level (a) is frozen; in level (b) the safety net turns that into a clean `INTERNAL` reject.
+- **The evaluator is the same provider, and for now the same model, as the generator** (gpt-5.4-mini). Pass A is blind and pass B sees the generator's reasoning only as claims, but the two may still share blind spots. Comparing gpt-5.5 as the evaluator is part of the eval.
+- **Grades aren't calibrated yet.** The 1–10 grades are anchored by checklists and bands, not yet checked against a teacher's grades on the same questions.
+- **Written questions are checked in substance only** in v1: pass B judges whether the references are correct and whether the blind answer says the same thing. There's no per-point rubric grading, and a written question's drop rests on pass B's judgement alone.
+- **The evaluator's own rules** (`EVALUATE_CALL.md` §12): a "no" counts only with a quote code finds (at least 3 characters, whole words, inside one text); a flagged pair caps the challenge only with a verified quote; every field both passes return has a code check or a named reason.
+- **The evaluator prompts are first drafts:** `solve_blind_v1` is 467 words and `audit_challenge_v1` 1,086 words (over its target of about 900, because it quotes the definitions word for word). Neither has been run.
+

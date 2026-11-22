@@ -302,3 +302,22 @@ As `validate.py` does for call 1: a table per pass listing every leaf of its sch
 | A text held back by the guard | hidden from the panel; its grade stands |
 | An injection signal in a generated question | recorded, passed to pass B as a warning; a fake that obeys it (all 10s with a core "no") is still capped by the band and dropped |
 | An unexpected exception in a public entry point | the never-crash net (b1c): logged, an `INTERNAL` result |
+
+## 12. Decided while building (b2)
+
+Choices the first draft of this spec didn't settle, made by the build and kept:
+- **Ids** are numbered over the candidates that passed the gate (`c1`, `c2`, … in slot order).
+- **Pass B's `candidates`** are the audited ids plus the chosen ones, not every candidate pass A saw; pair ids are checked against the chosen set (in the twins call, a kept leader is chosen but not re-audited).
+- **If pass A fails, pass B isn't called:** with no blind answers there's nothing to compare, so everything is Review, "not evaluated", and the challenge isn't graded or dropped on grades. Empty slots from the gate still count toward the challenge's drop rule.
+- **The twins call runs whenever a leader is dropped,** even with no twin to audit: pass B then re-grades the challenge alone (its `id` enum becomes a plain string and the validator requires `questions: []`, because strict mode refuses an empty enum).
+- **A twin dropped in the twins call, or a failed twins call, leaves the challenge "not evaluated":** its parts were graded for a set that included that twin, and there's no third call (FUTURE_SCOPE §19).
+- **The type rules keep the model's own quote:** forcing `is_what_it_claims` to "no" for an `also_correct` option uses the quote the model gave on that check; if code can't find it, the band is 3–4 (Review), not a drop. A rule on the wrong option type (the key typed `also_correct`, a wrong option typed `key`) is flagged only.
+- **A pair counts only with a verified quote;** an unverified pair is shown but doesn't cap `builds`. A pair naming a question no longer chosen is ignored.
+- **A verified quote** has at least 3 characters, starts and ends on a word boundary and sits inside one text; a challenge part's quote may come from any chosen question's text.
+- **`couldnt_compare` caps the answer at 5 whatever the resolution;** `both_defensible` caps the answer and the question at `sided_with_blind_cap`.
+- **A written question's drop rests on pass B's resolution alone** (`blind_right` or `neither_right`), which code can't confirm; the report says so.
+- **Pass A's texts** (facts, work, reasons, the written answer, the expression) also go through author policies, so the coverage rule holds for both passes.
+- **The challenge's title, statement and goals** are screened for injection too; a hit is a warning on every audited question.
+- **G17 and G18 don't change the pick** (no automatic swap in v1); only G1, G13 and `INTERNAL` on the plan stop a run before the evaluator.
+- **The evaluator makes no moderation request;** the runner's one request per run (b5) covers its texts.
+

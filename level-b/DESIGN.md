@@ -1,6 +1,6 @@
 # Level (b) design: generating a challenge from a simulation
 
-**Status (2026-11-23): the generator's pure-code core is built and tested (steps b1, b1c, b1d: 274 generator tests, level (a)'s 366 unchanged); nothing calls the model yet.** Next: the evaluator arm (call 2), then wiring call 1, the pick, the runner, the editor hand-off and the eval. Each section ends with what's still open, if anything. The open decisions are collected in §14.
+**Status (2026-11-23): the gate (b1–b1d) and the evaluator arm (b2) are built and tested with fake clients: 541 generator tests, level (a)'s 366 unchanged. No real model call has been made.** Next: Max reads the prompt drafts, then `evaluate_examples` runs for real on his word; then the generation run, wiring call 1, the runner, the editor hand-off and the eval. Each section ends with what's still open, if anything. The open decisions are collected in §14.
 
 The task (aiPlato's README): the author picks a simulation, optionally with a topic or a problem PDF; the system generates the challenge from the sim card (statement, learning goals, questions, set-up steps and answer keys); the author reviews and edits it before students see it; it works for any simulation with a sim card, without code changes. Check that every answer is correct and that the simulation can show every scenario, say how, and say how many problems passed. Grade the answers.
 
@@ -32,7 +32,7 @@ Level (b) is a separate design on a separate branch. It **reads** level (a)'s co
 
 **Additive touch points in level (a) files** (each a new line or a new branch; no existing behaviour changes, and level (a)'s 366 backend and 161 frontend tests must still pass):
 - `challenges/urls.py`: include the generator's URLs.
-- `simlab/settings.py`: two new entries in `LLM_STAGES` (`generate_challenge`, `review_challenge`).
+- `simlab/settings.py`: new entries in `LLM_STAGES` (`generate_challenge`, `evaluate_solve`, `evaluate_audit`) and one dict, `GENERATOR_EVALUATOR` (the evaluator's thresholds; `DECISIONS.md` D.1). The two evaluator entries and the dict are added (b2).
 - `evaluation.py`: one new entry in `TASKS` (`generate_challenge`).
 - `models.py` + a migration: a new `GenerationRun` table, and a nullable `generation_run` link on `LLMCall` (the README asks for every call to be linked to its challenge or eval run; a generation's calls happen before there is a challenge). `complete_json()` gains an optional `generation_run=` argument; existing callers don't pass it.
 - Frontend: a route `/author/generate`, a **Generate** button on the author list, and in `AddChallenge.jsx` one more starting state (`?generated=<id>`, next to the existing `?sample=1`) plus a read-only report panel.
@@ -152,7 +152,7 @@ Every candidate goes through these. Each check is plain code, with a test.
 - **A reply that can't be read** (not an object; a plan field missing, null or of the wrong type, including an id that isn't text) stops at G1 with a reject, and its candidates aren't checked. **A malformed candidate** is rejected alone, and its twin is still checked.
 - **A card that can't be used** (no controls, nothing to observe, a list that isn't a list, an entry that isn't an object, a name that isn't plain text, a duplicate name, a label, unit, control, note or reads that isn't text, or a schema over the strict-mode limits) is a G13 reject before anything else, and level (a)'s code is never called with it. A card with odd but harmless values (a missing range, a range in text) still works.
 - **A request that can't be used** (no slots, more than five, a slot out of order, an unknown answer type, a topic that isn't text) is a G13 reject in the gate, and an `error` on the brief, so no call is made.
-- **The converters accept anything:** a malformed candidate still turns into a question with empty fields, because the pick may keep a rejected candidate marked "needs attention" (D5).
+- **The converters accept anything:** a malformed candidate still turns into a question with empty fields, because pass A and the report still read a rejected candidate (the pick no longer keeps one: empty slots replaced D5 in b2).
 - **A last-resort net:** if something unexpected still raises inside a public entry point (`check_reply`, `check_plan`, `check_candidate`, `check_between`, `card_problems`, `build_brief`, `check_inputs`), it's logged with its traceback and turned into a result with the code `INTERNAL`: a reject for a candidate, the plan or the reply, a warning between questions, a G13 reject for a card, an error on the brief. **The net is off while tests run**, so a bug still fails its test loudly, and one test proves known-good input never reaches it.
 - **A permanent crash test** (`tests_never_crash.py`) breaks every field of a reply in 16 ways (null, empty, wrong types, huge numbers, NaN, deleting it), plus the card and request variants above, and asserts that nothing raises and every result has the right shape.
 - **The runner (b5)** wraps a whole run the same way, so a database error marks the run failed with a reason instead of leaving it "running".
@@ -163,34 +163,22 @@ Plus one moderation request per run, over all the text the model wrote (fail clo
 
 **Reject** means the candidate is out; the other candidate for that slot may still pass. **Warn** means it stays, and the warning goes to the author in the report. Every result, with its reason, is stored in the run.
 
-### Step 4 (call 2): the blind review
+### Step 4 (call 2): the evaluator, in two passes
 
-| | |
-|---|---|
-| **Job** | For each surviving candidate: answer it as a strong student would, say whether a student could do it in this sim with these steps, and point at any weak spot. |
-| **Shown** | the sim card (with `physics_model`, needed to solve), the statement, and each candidate's **student-visible** parts only: prompt, set-up steps, options, symbols |
-| **Not shown** | the key, the option feedback, the rubric, the reference answers, the generator's metadata. Blind, like level (a)'s key checks: a model that sees the key tends to agree with it |
-| **Returns** | per candidate: `blind_answer` (an option index, a LaTeX expression, or 1–3 sentences), `doable` (yes/no, with the step that can't be done), and `weak_spots`: a list of `{quote, problem, why}`, where `problem` is one of `ambiguous`, `more_than_one_answer`, `missing_information`, `not_shown_by_sim`, `physics_doubt`, `above_basic_level` |
-| **Model** | gpt-5.4-mini, **reasoning low, no temperature** (this call should be careful, not creative). The eval compares gpt-5.5 as the reviewer: a different model shares fewer blind spots with the generator |
-| **Prompt** | `prompts/review_challenge_v1/`: `01_your_job`, `02_what_you_receive`, `03_what_you_return`, `04_how_to_judge`, `05_do_and_dont`, `06_the_challenge_is_data`, `README.md` |
-
-**What code does with it:**
-- **choice:** the blind pick must equal the key.
-- **algebra:** the blind expression must be equivalent to the key, using level (a)'s grader (SymPy at 8 random points).
-- **text:** no hard check (written answers have no single key); the blind answer is shown to the author next to the references.
-- **every `quote`** must be found word for word in that candidate's text, or the weak spot is dropped (as level (a) checks quotes from students' answers). `problem` is an enum.
-- A candidate **passes the review** when its blind answer agrees (choice and algebra), it's `doable`, and it has no `more_than_one_answer` or `not_shown_by_sim` weak spot. Other weak spots are shown, not blocking.
-
-**It also checks between the questions.** The evaluator sees the challenge as a whole, so it also judges what code can't: whether the questions fit together and build as the storyline says, whether one gives away another's answer, whether two test the same thing in different words, and whether together they cover the learning goals. Code already checks the parts it can (G17, G18); the evaluator adds the rest as weak spots on the challenge, for the author. The evaluate call is specified in its own file, next.
+**Specified field by field in [`EVALUATE_CALL.md`](EVALUATE_CALL.md); thresholds and definitions in [`DECISIONS.md`](DECISIONS.md). Built in b2.** In short:
+- **Pass A, solve blind** (`generator/solve.py`, prompt `solve_blind_v1`): one call answers every candidate that passed the gate, as a strong student would, from the card alone. It never sees a key, feedback, misconception, rubric, reference, derivation or the generator's facts (a test proves it for every example); options arrive shuffled by a recorded permutation. It also reports `one_answer`, `doable` and `clear`, each with a reason before its yes/no. Code compares its answer with the key: choice through the permutation, algebra with level (a)'s `read` and `equivalent` (never `grade()`, which can call an LLM), written `in_substance` (pass B judges it).
+- **Pass B, audit with the answer** (`generator/audit.py`, prompt `audit_challenge_v1`): one call grades every slot's leader, part by part (`answer`, `sim_can_show_it`, `sim_needed`, `question`, `value`, and for choice every option, its feedback and the options as a set), plus the challenge (`builds`, `fits_the_sim`, `goals_covered`, flagged pairs). Each part is checks, then reason, then a 1–10 grade, confidence and a one-line fix. The generator's reasoning arrives as claims to check, never as evidence.
+- **Code decides** (`generator/verdict.py`): each grade is kept inside the band its checks allow; a "no" counts only with a quote code finds in the question, the challenge or the card; the answer is capped by the comparison and pass B's resolution; the overall is the lowest core part; under 2.5 the question is dropped. Pass B's texts go through the output guard.
+- **Fails closed:** if either pass fails, the questions it covered are "not evaluated", never Strong. If pass A fails, pass B isn't called.
 
 ### Step 5 (code): pick, then store
 
-Per slot: the first candidate that passed the gate and the review, then the chosen set is checked as a whole (G17, G18): a question that copies an earlier one is swapped for its slot's other candidate. If neither passed, the one with fewer problems, marked **needs attention** in red (decision D5). The run stores the inputs, the seed, the examples used, both candidates per slot with every check result, the review, the chosen questions, timings and the `LLMCall` rows. That stored report is the "how I checked" the README asks for, per challenge.
+**Built in b2 (`generator/evaluate.py`, `report.py`).** Per slot, the candidates that passed the gate are ranked: pass A agreed with the key, then more of pass A's three reports "yes", then fewer gate warnings, then candidate order. Pass B audits every slot's leader in one call. A dropped leader's twin is audited in one more call (all such twins together, with the challenge re-graded for the new set), so a run makes at most one pass A and two pass B calls. **A slot whose candidates were all rejected or dropped stays empty, with the reasons: nothing broken reaches the author's form. This replaces D5.** The challenge is dropped when its grade is under 2.5, more than half its slots are empty, or no question is left; the author can generate again. The report (`EVALUATE_CALL.md` §7) is the "how I checked" the README asks for, per challenge, and its counts are what the eval reads.
 
 ### Step 6 (author): review in the level (a) editor, then Save
 
 - The author list shows the run; **Open in the editor** goes to `/author/new?generated=<run id>`. The editor loads the chosen questions with the same converter it uses for an existing challenge (`fromAuthorChallenge`; the questions have no ids, so Save creates a new challenge). Nothing is saved yet: **a generated challenge is not a `Challenge` until the author presses Save, so no student page can show it.**
-- Next to the form, a read-only **"What was checked"** panel: per question, the checks it passed, its warnings, the blind answer against the key, and the weak spots with the quoted words highlighted.
+- Next to the form, a read-only **"What was checked"** panel: per question, the checks it passed, its warnings, the blind answer against the key, and pass B's parts with their grades, checks (each "no" with its quoted words highlighted), reasons and one-line fixes; a dropped question or an empty slot shows why.
 - The live simulation and the sim card are already next to the form in the editor (level (a)), so the author can try each set-up before publishing. This is the one check that sees the real sim.
 - **Save is level (a)'s Save**, unchanged: validation, warnings, the metadata calls, status `ready`. After Save, the page tells the run which challenge it became (`POST …/generations/<id>/saved/`), so the eval can measure how much the author changed.
 
@@ -212,13 +200,13 @@ A hint ladder (hints that get more specific on later tries) is FUTURE_SCOPE §10
 
 ## 5. How "every answer is correct" is checked
 
-| Answer type | Check 1 (code) | Check 2 (independent) | Check 3 |
-|---|---|---|---|
-| choice | one key, in range, feedback per option (G3) | the blind review's pick must match | the author, with the sim next to the form |
-| algebra | the key reads, uses only declared symbols (G3), and is the end of a derivation that holds line by line (G16) | the blind review's expression must be equivalent (SymPy) | the author |
-| text | 2–5 rubric lines, references present (G3) | the blind answer shown next to the references (no automatic verdict) | the author |
+| Answer type | Check 1 (code, the gate) | Check 2 (independent: pass A, blind) | Check 3 (pass B, with the key) | Check 4 |
+|---|---|---|---|---|
+| choice | one key, in range, feedback per option, no length cue (G3); the keyed option is the one with no misconception (G15) | pass A's pick, mapped back through the shuffle, must equal the key | `answer` part: the key follows from the card and holds for the real set-up; every option typed (an `also_correct` option breaks it) | the author |
+| algebra | the key reads with the declared symbols (G3), ends a derivation that holds and does some work (G16) | pass A's expression must be equivalent (level (a)'s `read` + `equivalent`) | `answer` part, as above | the author |
+| written | 2–5 rubric points, references present (G3) | pass A writes its own answer | `answer` part: the references are correct, and the blind answer says the same in substance | the author |
 
-Honest limit: a key the generator and the reviewer get wrong in the same way passes both. Deriving keys from a structured version of the card's physics would close part of that gap (FUTURE_SCOPE §5).
+A disagreement code confirmed caps the answer: pass B siding with the key caps it at 6 ("check the key"); siding with the blind answer, neither, or both being defensible caps it at 2, which drops the question. Honest limit: a key that the generator and both passes get wrong the same way still passes; and a written question's drop rests on pass B's judgement alone (the report says so).
 
 ## 6. How "the simulation can show every scenario" is checked
 
@@ -227,7 +215,7 @@ PhET simulations are black boxes (the page can't read or set them), so code chec
 - every set-up value is reachable: in range (G5), or one of the options the control describes (G6), and never a number on a control with no numbers (G6);
 - every set-up value is in the written steps a student follows (G7);
 - every number a question needs can be read from something that shows numbers (G9);
-- the blind review says whether a student could do it with these steps (`doable`, `not_shown_by_sim`);
+- pass A, blind, reports whether a student could do every step and see what's needed (`doable`, with the blocked step quoted), and pass B grades `sim_can_show_it` (steps doable, effect visible and big enough, steps not over-directive) and `sim_needed`;
 - the author tries it in the live sim next to the editor before Save.
 
 Known gap: a card that's wrong or incomplete passes. Controls without a range are warned, not passed silently.
@@ -260,35 +248,36 @@ A new table, `GenerationRun`:
 - `POST /api/author/generations/<id>/saved/` → links the run to the challenge the author saved.
 - A run still `running` after 5 minutes is marked `failed` on the next read (a thread dies with the server). Author permissions and throttling as level (a)'s author API.
 
-## 9. Planned code layout
+## 9. Code layout
 
 ```
 backend/challenges/generator/
-  brief.py      card → controls (ranges, options), observables; example selection   (pure code)
-  examples/     the example bank, one JSON file per sim (moved from level-b/examples/)
-  generate.py   call 1; the schema built from the card
-  gate.py       G1–G18, never crashing on a malformed reply                           (pure code)
-  validate.py   one validator per field of call 1's reply, and the coverage table     (pure code)
-  review.py     call 2; the comparisons                                               (code + call)
-  pick.py       candidate choice and the report                                       (pure code)
-  policies.py   output-guard policies for generated text
-  runner.py     the background run; generation.py's stubs delegate here
-  views.py      the generations API
-backend/challenges/prompts/generate_challenge_v1/, review_challenge_v1/
-backend/challenges/evals/generate_challenge/   cases.json, seeded_defects.json, labels/
-frontend/src/pages/GenerateChallenge.jsx
-frontend/src/components/author/GenerationReport.jsx
+  bank.py, brief.py     the example bank; card → controls (ranges, options, whole numbers), observables; the brief   (built, b1)
+  schema.py             call 1's reply schema from the card; strict-mode limits                                     (built, b1)
+  convert.py            example ↔ reply shape ↔ author API payload, total on bad input                              (built, b1/b1c)
+  gate.py, folding.py   G1–G18; quote tolerance                                                                     (built, b1–b1d)
+  policies.py           output-guard policies for generated and evaluator text                                      (built)
+  validate.py, coverage.py  one check per schema field, for call 1 and both evaluator passes                        (built)
+  safety.py             the never-crash net                                                                          (built, b1c)
+  criteria.py           the evaluator's criteria, option types, bands, quote verification                           (built, b2)
+  solve.py, audit.py    pass A and pass B                                                                            (built, b2)
+  verdict.py            grades → caps, overall, drops                                                               (built, b2)
+  evaluate.py, report.py  the pick, the run, the report                                                             (built, b2)
+  fakes.py, exampleruns.py, harness.py  test helpers (fake clients, example runs)                                   (built)
+  examples/             the example bank
+  generate.py, runner.py, views.py      call 1, the background run, the API                                         (next)
+backend/challenges/management/commands/evaluate_examples.py   passes A and B over the 5 examples (built; not yet run for real)
+backend/challenges/prompts/generate_challenge_v1/, solve_blind_v1/, audit_challenge_v1/   drafts, never run
+frontend/src/pages/GenerateChallenge.jsx, components/author/GenerationReport.jsx                                   (next)
 ```
 
-Tests fake the client, as in level (a): no unit test reaches OpenAI.
-
----
+Tests fake the client: no unit test reaches OpenAI.
 
 ## 10. The eval: `manage.py evaluate generate_challenge`
 
 **Cases.** Each of the 5 sims with two requests (no topic; one topic from the case file) = 10 runs, 30 chosen questions from 60 candidates. Plus 5 **cold-start** runs, one per sim, with that sim's own examples left out, to test "any sim with a card".
 
-**Per question, automatic: passed = every reject-level gate check passed, and the blind review passed (§3 step 4).** The headline the README asks for: **"x of 30 generated questions passed every check"**, with a breakdown by check and by sim, and how many challenges had every question pass.
+**Per question, automatic: passed = every reject-level gate check passed, and the evaluator kept it (§3 step 4: not dropped, and evaluated); the report also says how many were Strong.** The headline the README asks for: **"x of 30 generated questions passed every check"**, with a breakdown by check and by sim, and how many challenges had every question pass.
 
 **Seeded defects (no API call, every run).** Each of the 15 examples, broken on purpose in one known way: a wrong key, a value out of range, an option the control doesn't have, a tool the sim doesn't have, a number asked of a readout with no numbers, a hidden value in the prompt, an undeclared symbol in the key, a symbol named `d`, a near-copy; and for call 1's explanation fields, a fact quote that isn't in the card, a misconception on the keyed option, a derivation that doesn't reach the key. **Every broken one must be rejected, and every original must pass.** This measures the checker itself, for free.
 
@@ -296,7 +285,7 @@ Tests fake the client, as in level (a): no unit test reaches OpenAI.
 
 **Comparisons**, each a run with notes saying what changed:
 - **temperature** 0.3 / 0.7 / 1.0 for call 1: pass rate against novelty (similarity to the examples) and variety (how many different controls and topics). This is how the temperature gets chosen;
-- **reasoning low, no temperature** for call 1 (the setting every level (a) stage uses) against reasoning off at 0.7: agreement of the keys with the blind review, pass rate, novelty and time. Reasoning off was chosen to allow a temperature; call 1 also writes the keys, so the eval decides between them;
+- **reasoning low, no temperature** for call 1 (the setting every level (a) stage uses) against reasoning off at 0.7: agreement of the keys with pass A's blind answers, pass rate, novelty and time. Reasoning off was chosen to allow a temperature; call 1 also writes the keys, so the eval decides between them;
 - gpt-5.4-mini against gpt-5.5 as the generator, and as the reviewer.
 
 **The bar is set before the first run** (decision D6), as I did for level (a)'s evals.
@@ -317,18 +306,18 @@ About 5 cents and one to one and a half minutes per challenge on mini; about 7×
 
 ## 12. Build steps (one commit each, on `level-b`)
 
-| Step | What | Reaches OpenAI? |
-|---|---|---|
-| b1 | Pure code, no LLM: the brief; call 1's reply schema built from the card (G1 needs it); the two converters (an example into the reply's shape, a reply candidate into the author API's payload, which G2 needs); the gate G1–G16, then G17–G18 between questions; the field validator table with its coverage test; and the seeded-defect tests on the example bank | no |
-| b2 | `GenerationRun`, the `LLMCall` link, migration | no |
-| b3 | Call 1: the request, wiring the `generate_challenge_v1` prompt (draft 1 already written) | faked in tests |
-| b4 | Call 2: `review_challenge_v1`, the comparisons, the pick | faked in tests |
-| b5 | Runner and API; the runner wraps the whole run, so any error (including the database) marks it failed with a reason | faked in tests |
-| b6 | Frontend: Generate page, `?generated=` in the editor, the report panel | no |
-| b7 | The eval, first real runs | yes, small |
-| b8 | Docs updated with the results | no |
-
-b1 first: it's what everything else is measured against, and it can be built and tested on the examples before any prompt exists.
+| Step | What | Reaches OpenAI? | Status |
+|---|---|---|---|
+| b1 | Pure code: the brief, call 1's reply schema, the converters, the gate G1–G18, the validator table, the seeded-defect tests | no | built (`726a467`, `a1b2c09`) |
+| b1c | Every known failure exits gracefully; quote tolerance; the permanent crash test | no | built (`2f47e2d`) |
+| b1d | The gate tightened (Prompt 1: G4, G6, G7, G8, G10, G11, G16, the length cue, the Wave example) | no | built (`ed60d71`…`107ad8e`) |
+| b2 | The evaluator: pass A, pass B, verdict, the pick, the report, coverage, the golden regression; `manage.py evaluate_examples` | faked in tests | built (`2a117c2`, `f5a3bae`…`4b0e463`) |
+| b3 | `GenerationRun`, the `LLMCall` link, migration | no | next |
+| b4 | Call 1 wired: the request with `generate_challenge_v1` | faked in tests | next |
+| b5 | Runner and API; the runner wraps the whole run, so any error (including the database) marks it failed with a reason | faked in tests | next |
+| b6 | Frontend: Generate page, `?generated=` in the editor, the report panel | no | next |
+| b7 | The eval, first real runs | yes, small | next |
+| b8 | Docs updated with the results | no | next |
 
 ## 13. Where this design came from
 
@@ -342,7 +331,7 @@ My first notes reused level (a)'s Save-time metadata as the key check and added 
 | D2 | Temperature and model for call 1 | gpt-5.4-mini, reasoning off, 0.7, compared in the eval with reasoning low and no temperature (the setting every level (a) stage uses), since call 1 also writes the keys; the eval decides |
 | D3 | Reviewer model | gpt-5.4-mini at low effort; compare gpt-5.5 |
 | D4 | Candidates per slot | 2 |
-| D5 | A slot where no candidate passes | keep the better one, marked "needs attention", rather than leaving the slot empty |
+| D5 | A slot where no candidate passes | **replaced (b2):** the slot stays empty with the reasons; nothing broken reaches the author's form. Was: keep the better one, marked "needs attention", rather than leaving the slot empty |
 | D6 | The eval's bar, set before the first run | e.g. at least 24 of 30 questions pass, every seeded defect caught, every example passes, and no false accepts in my labels |
 | D7 | The novelty threshold (G12) | set from the examples: no two examples are that similar |
 | D8 | The topic input | free text, screened; a list of each sim's topics from the example metadata as suggestions |

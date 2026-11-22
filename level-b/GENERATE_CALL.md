@@ -2,7 +2,7 @@
 
 Level (b) sends **two requests** to the model per challenge:
 1. **generate** (this file): write the challenge, with the facts and the reasoning behind every decision;
-2. **evaluate** (`DESIGN.md` §3 step 4, to be specified in its own file): answer what was generated, blind to the keys, and flag weak spots.
+2. **evaluate** (`EVALUATE_CALL.md`), in two passes: pass A answers what was generated blind to the keys, and pass B audits each chosen question part by part with the key in front of it.
 
 Plus one moderation request, which is OpenAI's free safety check, not a generation. Everything between and around the two calls is code.
 
@@ -248,7 +248,7 @@ Slot 1 of the Faraday activity, written in the call's shape (trimmed to one cand
 | Malformed reply (cut off, not JSON) | one retry, then the run fails with the reason |
 | Timeout, rate limit, server error | no retry; the run fails; the author can start it again |
 | A candidate fails a reject-level check | that candidate is out; the other may pass |
-| Both candidates of a slot fail | the one with fewer problems, marked "needs attention" (D5) |
+| Both candidates of a slot fail | the slot stays empty, with the reasons (empty slots replaced D5 in b2) |
 | G13 fails (no title, a slot missing) | the run fails |
 
 ## 9. Open points for call 1
