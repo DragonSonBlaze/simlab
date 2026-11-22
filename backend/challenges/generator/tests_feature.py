@@ -1,6 +1,11 @@
-"""Draft feature tests for level (b): brief -> generator reply -> gate -> evaluator -> report, fake LLM only.
-Not in the repo. To use: copy to backend/challenges/generator/tests_feature.py (module name must start with tests_? the
-repo's runner finds tests*.py), run `manage.py test challenges.generator.tests_feature`."""
+"""Feature tests for level (b): brief -> generator reply -> gate -> evaluator -> report, with the fake LLM only.
+
+Each class follows one scenario through every stage and checks the report's numbers against what happened: a clean run,
+an empty slot, two empty slots, a dropped leader and its twin, a hidden value reaching the plan or sim_setup, a sim with
+no example file, a failed pass B, and the author payload built from a run. The holes the reviewer found are the tests
+named after them (a plan reject stops the run, a missing criterion is unsure, G17/G18 are reported, a held-back text
+isn't passed on). The two "documents current behaviour" tests keep a behaviour on purpose: a grade below its band is
+kept and can drop, and the report counts such drops (counts.drops_on_grade_alone)."""
 import json
 import unittest
 

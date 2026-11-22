@@ -299,7 +299,7 @@ class TheValidatorTests(SolveBase):
         result = self.run_pass_a()
         self.assertTrue(result.ok)
         self.assertEqual(len(self.fake.calls_of("evaluate_solve")), 2)
-        self.assertEqual(list(LLMCall.objects.values_list("ok", "stage")), [(False, "evaluate_solve"), (True, "evaluate_solve")])
+        self.assertEqual(list(LLMCall.objects.order_by("id").values_list("ok", "stage")), [(False, "evaluate_solve"), (True, "evaluate_solve")])
 
 
 class TheComparisonTests(SolveBase):
