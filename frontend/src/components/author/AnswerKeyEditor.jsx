@@ -13,7 +13,7 @@ import {
 import AddIcon from "@mui/icons-material/Add";
 import CloseIcon from "@mui/icons-material/Close";
 import { emptyOption, parseNumber } from "../../authoring/form";
-import { heldBackReason, studentFeedbackFor } from "../../authoring/metadataView";
+import { canUseSuggestion, heldBackReason, studentFeedbackFor } from "../../authoring/metadataView";
 import { parseSymbols } from "../../authoring/form";
 import MathPreview from "../MathPreview";
 import { errorProps, fieldKey } from "./fieldErrors";
@@ -107,6 +107,13 @@ function StudentSees({ question, index, onUse }) {
     return (
       <FormHelperText sx={{ mt: 0 }}>
         Students will see the generic message.{reason ? ` The AI's suggestion was held back: ${reason}.` : ""}
+      </FormHelperText>
+    );
+  }
+  if (!canUseSuggestion(question)) {
+    return (
+      <FormHelperText sx={{ mt: 0 }}>
+        The AI's suggestion for this option is re-checked on the next Save, because the question changed.
       </FormHelperText>
     );
   }

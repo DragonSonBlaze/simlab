@@ -4,7 +4,7 @@ import { describe, test } from "node:test";
 import assert from "node:assert/strict";
 import { fromAuthorChallenge, toPayload } from "../src/authoring/form.js";
 import { formReducer, saved, updateQuestion } from "../src/authoring/formReducer.js";
-import { heldBackReason, metadataStatus, problemText, studentFeedbackFor, textMetadataRows } from "../src/authoring/metadataView.js";
+import { canUseSuggestion, heldBackReason, metadataStatus, problemText, studentFeedbackFor, textMetadataRows } from "../src/authoring/metadataView.js";
 import sampleForm from "../src/authoring/sampleForm.js";
 
 const [choiceQ] = sampleForm.questions; // 3 options; the 2nd is correct
@@ -192,5 +192,15 @@ describe("held-back reasons", () => {
     const textQ = sampleForm.questions[2];
     const metadata = { status: "ok", data: { points: [{ id: 1, hint: "x", hint_usable: false, hint_problems: ["digits"] }], misconceptions: [] } };
     assert.deepStrictEqual(textMetadataRows({ ...textQ, metadata }).points[0].hintProblems, ["digits"]);
+  });
+});
+
+describe("Use this", () => {
+  test("is offered only while the metadata is up to date", () => {
+    const q = { ...choiceQ, metadata: meta() };
+    assert.equal(canUseSuggestion(q), true);
+    assert.equal(canUseSuggestion({ ...q, metadataStale: true }), false);
+    const edited = formReducer(savedForm(), updateQuestion(choiceQ.uid, { prompt: "changed" }));
+    assert.equal(canUseSuggestion(edited.questions[0]), false);
   });
 });

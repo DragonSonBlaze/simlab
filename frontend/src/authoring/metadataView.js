@@ -94,3 +94,7 @@ export function heldBackReason(q, optionIndex) {
   if (q.metadata?.status !== "ok" || !option || option.usable) return "";
   return problemText(option.problems);
 }
+
+// "Use this" only on a suggestion that still matches the question: after an edit the question,
+// options or key may have changed, so the old suggestion is re-checked on the next Save instead.
+export const canUseSuggestion = (q) => metadataStatus(q) !== "stale";
