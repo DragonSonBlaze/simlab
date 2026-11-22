@@ -4,7 +4,9 @@ The model judges each rubric point (met / partly / missing / wrong) with a quote
 error, and drafts feedback. Code then checks every quote, rebuilds the diagnosis if it doesn't fit the
 credits, computes the score (the model never outputs a number), and picks what the student reads:
 a stored misconception feedback → the model's sentence if it passes the checks → the point's hint →
-a fixed fallback. Only a wrongly numbered output is retried; everything else is repaired.
+a fixed fallback. A wrongly numbered output, or a credited point whose quote isn't in the answer, gets
+complete_json's one retry; everything else is repaired. If the retry fails too, the answer is saved
+ungraded: not graded beats a wrong low score.
 
 Guardrails (challenges/guardrails/): the answer is screened for injection, and the model's two sentences
 go through the output guard (guardrails/output.py): code checks per sentence, then one moderation
@@ -117,13 +119,25 @@ GRADE_SCHEMA = {
 }
 
 
-def validator(point_count):
-    """The only malformed output (worth complete_json's one retry): points not numbered 1..n in order."""
+def validator(point_count, answer_std=None):
+    """What counts as malformed (worth complete_json's one retry).
+
+    - the points aren't numbered 1..n in order
+    - with the standardised answer: a point credited met, partly or wrong whose quote is empty or isn't
+      in the answer. A second chance is cheaper than a wrong grade; if the retry fails too, the answer is
+      saved ungraded (grading_failed) rather than marked down for the model's mistake.
+    """
 
     def validate(result):
-        ids = [p.get("id") for p in result.get("points") or []]
+        points = result.get("points") or []
+        ids = [p.get("id") for p in points]
         if ids != list(range(1, point_count + 1)):
             raise ValueError(f"points must be numbered 1..{point_count} in order")
+        if answer_std is None:
+            return
+        for point in points:
+            if point.get("credit") in ("met", "partly", "wrong") and not quote_found(point.get("evidence", ""), answer_std):
+                raise ValueError(f"point {point['id']}: the quote isn't in the answer")
 
     return validate
 
@@ -156,7 +170,7 @@ def grade_text_with_llm(question, text, points, *, use_cache=True, model=None, p
             instructions,
             build_payload(question, text, points, misconceptions),
             GRADE_SCHEMA,
-            validate=validator(len(points)),
+            validate=validator(len(points), answer_std),
             model=model,
             challenge=question.challenge if question.challenge_id else None,
             eval_run=eval_run,

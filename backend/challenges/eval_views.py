@@ -76,6 +76,9 @@ def metrics(results):
     }
 
 
+MALFORMED = ("invalid:", "incomplete", "bad_json")  # llm.py's codes for a reply worth the one retry
+
+
 def run_summary(run, results, calls):
     config = run.config or {}
     return {
@@ -94,6 +97,8 @@ def run_summary(run, results, calls):
         "score": run.score,
         "metrics": metrics(results),
         "grading_cost": cost(c for c in calls if c.stage == "grade_text"),
+        # Grading replies that were malformed (e.g. a quote not in the answer): each one used the retry.
+        "grading_retries": sum(1 for c in calls if c.stage == "grade_text" and not c.ok and c.error.startswith(MALFORMED)),
         "judge_cost": cost(c for c in calls if c.stage == "judge_feedback"),
     }
 

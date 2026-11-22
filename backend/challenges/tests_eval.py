@@ -432,7 +432,7 @@ class JudgeTests(TestCase):
 
 SUMMARY_KEYS = {
     "id", "task", "label", "notes", "created_at", "prompt", "model", "judge_model", "case_set",
-    "total", "passed", "pass_rate", "score", "metrics", "grading_cost", "judge_cost",
+    "total", "passed", "pass_rate", "score", "metrics", "grading_cost", "judge_cost", "grading_retries",
 }
 COST_KEYS = {"calls", "failures", "avg_latency_ms", "max_latency_ms", "avg_input_tokens", "avg_output_tokens", "estimated_cost_usd"}
 
@@ -517,6 +517,13 @@ class EvalApiTests(TestCase):
             run = run_grade_text(directory=folder)
         metric = self.client.get(f"/api/evals/runs/{run.id}/").json()["metrics"]["model_sentences_blocked"]
         self.assertEqual(metric, {"total": 4, "by_code": {"digits": 3, "leak": 1, "math": 1}})
+
+    def test_grading_retries_are_counted(self):
+        run = self.run_eval()
+        LLMCall.objects.create(stage="grade_text", model="gpt-5.4-mini", eval_run=run, ok=False, error="invalid: point 1: the quote isn't in the answer")
+        LLMCall.objects.create(stage="grade_text", model="gpt-5.4-mini", eval_run=run, ok=True)
+        LLMCall.objects.create(stage="grade_text", model="gpt-5.4-mini", eval_run=run, ok=False, error="timeout")  # not a retry
+        self.assertEqual(self.client.get(f"/api/evals/runs/{run.id}/").json()["grading_retries"], 1)
 
     def test_grading_cost_counts_only_this_runs_grading_calls(self):
         run, other = self.run_eval(), self.run_eval()

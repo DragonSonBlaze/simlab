@@ -4,7 +4,7 @@ import json
 from unittest import mock
 
 from django.core.cache import cache
-from django.test import SimpleTestCase
+from django.test import SimpleTestCase, TestCase, override_settings
 
 from .grading import messages
 from .grading.text_llm import (
@@ -23,6 +23,7 @@ from .grading.text import grade_text_detailed
 from .grading.text_points import hidden_numbers, misconceptions_for, points_for, references
 from .guardrails import GRADING_FAILED, INJECTION_SUSPECTED, INPUT_FLAGGED, MODERATION_UNAVAILABLE
 from .llm import LLMError
+from .models import LLMCall
 from .models import Question
 
 RUBRIC = "Mass cancels\n\n  Period depends only on length and g  \n"
@@ -143,6 +144,16 @@ class PayloadTests(SimpleTestCase):
         for secret in ["SECRET HINT", "SECRET FEEDBACK", '"marks"', '"hint"', '"feedback"']:
             self.assertNotIn(secret, text)
         self.assertEqual(payload["student_answer"], ANSWER)
+
+    def test_validator_checks_quotes_when_given_the_answer(self):
+        answer_std = standardize(ANSWER)
+        validate = validator(3, answer_std)
+        validate(raw(["met", "partly", "missing"]))
+        for bad in [raw(["met", "met", "met"], evidence=["not in the answer", ANSWER_QUOTES[1], ANSWER_QUOTES[2]]),
+                    raw(["wrong", "met", "met"], evidence=["", ANSWER_QUOTES[1], ANSWER_QUOTES[2]])]:
+            with self.assertRaisesMessage(ValueError, "point 1: the quote isn't in the answer"):
+                validate(bad)
+        validator(3)(raw(["met", "met", "met"], evidence=["anything", "at", "all"]))  # no answer: ids only
 
     def test_validator(self):
         validate = validator(3)
@@ -473,3 +484,32 @@ class FinishAllowTests(SimpleTestCase):
         blocked = finish(raw(["met", "missing", "met"], right="Good."), ANSWER, three_points(), {}, set(), [], allow_llm_text=False)
         self.assertEqual(blocked.feedback_source, "fallback")
         self.assertNotIn("Good.", blocked.feedback)
+
+
+@override_settings(LLM_CALLS_IN_TESTS=True)
+class QuoteRetryTests(TestCase):
+    """The real complete_json with a fake OpenAI client: a bad quote uses the one retry."""
+
+    def grade(self, *replies):
+        from .tests_llm import reply
+
+        with mock.patch("openai.OpenAI") as client_class, mock.patch(
+            "challenges.grading.text_llm.load_prompt", return_value="TEST PROMPT"
+        ), mock.patch("challenges.guardrails.output.moderation_flags", side_effect=lambda texts, **log: [False] * len(texts)):
+            client_class.return_value.with_options.return_value.responses.create.side_effect = [reply(json.dumps(r)) for r in replies]
+            return grade_text_detailed(text_question(), GRAVITY, use_cache=False)
+
+    def test_a_bad_quote_then_a_good_one_is_graded(self):
+        bad = met_twice()
+        bad["points"][0]["evidence"] = "gravity is stronger"
+        grade = self.grade(bad, met_twice())
+        self.assertEqual((grade.path, grade.score, grade.quote_failures), ("llm", 1.0, []))
+        self.assertEqual(list(LLMCall.objects.order_by("id").values_list("ok", flat=True)), [False, True])
+
+    def test_bad_twice_is_saved_ungraded(self):
+        bad = met_twice()
+        bad["points"][1]["evidence"] = ""
+        grade = self.grade(bad, bad)
+        self.assertEqual((grade.path, grade.score, grade.feedback), ("failed", None, messages.NOT_GRADED))
+        self.assertEqual(grade.review_reasons, [GRADING_FAILED])
+        self.assertTrue(grade.error.startswith("invalid: point 2"))
