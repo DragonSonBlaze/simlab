@@ -217,6 +217,15 @@ A written-answer question gets one call on Save that prepares it for the grader:
 - **What students read is checked in code:** length limits, no digits (which also keeps hidden values out), no backstage words or card names, no copied point or reference answer, then moderation and the injection screen. Grader notes that fail moderation are emptied; a misconception whose statement is flagged is dropped.
 - **The challenge's learning goals go in as `topics`,** and are part of the change hash for this generator only.
 
+### Results per question (`/author/:id/results`)
+
+The teacher's view of how a class did, per question, from `GET /api/author/challenges/<id>/stats/` (author-side, because it shows students' answers):
+- **Headline numbers:** answers, correct, average score out of 10, not graded.
+- **Multiple choice:** a bar per option, single colour, with the correct option in the "good" green and labelled "✓ correct" so it never relies on colour alone. Counts and percentages sit at the bar ends, and every bar has a hover tooltip.
+- **Written and algebra answers:** score columns out of 10. Only the tallest is labelled; the tooltip and the answers table carry the rest.
+- **The feedback students got,** most common first, so the teacher can see which hints are doing the work, and the latest answers, with any still needing review marked.
+- **Attempts are anonymous** (no logins yet), so this is the class as a whole; per-student views wait for logins (`FUTURE_SCOPE.md` §3).
+
 ### The Evaluation page (`/evaluation`)
 
 The README asks to compare eval runs, for example two prompts or two models on the same cases, and to show what the pipeline costs.
@@ -229,7 +238,7 @@ The README asks to compare eval runs, for example two prompts or two models on t
 
 ## Tests: what each file checks
 
-The tests are spread across three levels: **273 backend, 125 frontend unit and 8 end-to-end**.
+The tests are spread across three levels: **276 backend, 129 frontend unit and 8 end-to-end**.
 
 ### Backend (`docker compose exec api python manage.py test challenges`)
 
