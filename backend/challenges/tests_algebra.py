@@ -150,7 +150,15 @@ class MistakeTests(SimpleTestCase):
         self.assertEqual((result.path, result.mistake, result.feedback), ("unexplained", "", messages.ALGEBRA_WRONG))
 
     def test_the_detectors_run_in_a_fixed_order(self):
-        self.assertEqual([m.CODE for m in DETECTORS], ["sign", "inverted", "constant_factor", "root", "power", "trig", "swapped", "terms"])
+        self.assertEqual([m.CODE for m in DETECTORS], ["sign", "swapped", "inverted", "constant_factor", "root", "power", "trig", "terms"])
+
+    def test_swapped_before_inverted(self):
+        self.assertEqual(graded(r"\frac{T^2}{4\pi^2 L}").mistake, "inverted")  # a pure inversion
+        self.assertEqual(graded(r"\frac{4\pi^2 T}{L^2}").mistake, "swapped")  # L and T in each other's places
+        # 4π²T²/L is the key's reciprocal times 16π⁴ (an inversion); swapping L and T gives 4π²T/L² instead.
+        self.assertEqual(graded(r"\frac{4\pi^2 T^2}{L}").mistake, "inverted")
+        # Where both fit, the swap is named.
+        self.assertEqual(graded(r"\frac{T}{L}", answer=r"\frac{L}{T}").mistake, "swapped")
 
 
 class NotGradedTests(SimpleTestCase):
