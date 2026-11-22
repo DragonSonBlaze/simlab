@@ -83,6 +83,10 @@ def unreadable_message(error, question):
         return messages.ALGEBRA_UNKNOWN_SYMBOLS.format(
             unknown=", ".join(error.detail["unknown"]), allowed=", ".join(question.symbols) or "none"
         )
+    if error.code == "typed_math":
+        # "\pi, \sqrt{…}": how each word is written in LaTeX.
+        words = ", ".join("\\sqrt{…}" if w == "sqrt" else "\\" + w for w in error.detail["words"])
+        return messages.ALGEBRA_UNREADABLE["typed_math"].format(words=words)
     if error.code == "equation_lhs":
         return messages.ALGEBRA_UNREADABLE["equation_lhs"].format(allowed=", ".join(question.symbols) or "none")
     return messages.ALGEBRA_UNREADABLE[error.code]

@@ -161,6 +161,22 @@ class NotGradedTests(SimpleTestCase):
         self.assertEqual(graded(r"\frac{L}{T").feedback, messages.ALGEBRA_UNREADABLE["unreadable"])
         self.assertEqual(graded(None).feedback, messages.ALGEBRA_UNREADABLE["empty"])
 
+    def test_typed_plain_math_asks_for_backslashes(self):
+        cases = {
+            r"4*pi^2*L/T^2": r"Write these with a backslash: \pi.",
+            r"2 pi sqrt(L/T)": r"Write these with a backslash: \pi, \sqrt{…}.",
+        }
+        for answer, feedback in cases.items():
+            with self.subTest(answer=answer):
+                result = graded(answer)
+                self.assertEqual((result.path, result.detail), ("unreadable", {"code": "typed_math"}))
+                self.assertEqual(result.feedback, feedback)
+        photo = {"answer": r"\frac{hf-\phi}{e}", "symbols": ("h", "f", r"\phi", "e")}
+        self.assertEqual(graded(r"(h*f-phi)/e", **photo).feedback, r"Write these with a backslash: \phi.")
+        # With backslashes, and words that only contain the letters, nothing is flagged.
+        self.assertTrue(graded(r"\frac{hf-\phi}{e}", **photo).is_correct)
+        self.assertTrue(graded(r"m g \sin\theta", answer=r"m g \sin\theta", symbols=("m", "g", r"\theta")).is_correct)
+
     def test_an_answer_with_no_value_is_not_graded(self):
         for answer in [r"\frac{1}{0}", r"\frac{L}{0}", r"\sqrt{-L}"]:
             with self.subTest(answer=answer):

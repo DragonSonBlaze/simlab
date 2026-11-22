@@ -18,6 +18,11 @@ MAX_DIGITS = 8          # in any one number
 MAX_NODES = 150         # parts of the expression tree
 MAX_EXPONENT = 12       # a numeric power, e.g. x^{12}
 LONG_NUMBER = re.compile(r"\d{%d,}" % (MAX_DIGITS + 1))
+# A function or Greek letter typed without its backslash ("4*pi^2*L/T^2"). The parser would read "pi" as
+# the two symbols p and i, and the student would be told they used p and i (gap G3).
+TYPED_MATH = re.compile(
+    r"(?<![\\A-Za-z])(pi|sqrt|theta|lambda|phi|omega|alpha|beta|gamma|mu|nu|sin|cos|tan|ln|log|exp)(?![A-Za-z])"
+)
 PI = Symbol("pi")  # parse_latex reads \pi as a plain symbol named "pi"
 
 
@@ -120,6 +125,9 @@ def read(latex, allowed):
         raise Unreadable("empty")
     if len(text) > MAX_LENGTH or LONG_NUMBER.search(text):
         raise Unreadable("too_big")
+    typed = list(dict.fromkeys(TYPED_MATH.findall(text)))  # in order, once each
+    if typed:
+        raise Unreadable("typed_math", words=typed)
     expr = parse(text)
     if isinstance(expr, Relational):
         # "g = …": the answer is the right-hand side, but only when the left is the quantity being found,
