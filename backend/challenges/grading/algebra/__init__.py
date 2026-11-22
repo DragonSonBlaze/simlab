@@ -8,7 +8,8 @@ grade_algebra(question, response), in order:
    root, one variable's power, trig, two variables swapped, a term off -> its targeted feedback
 4. else a likely wrong answer stored in the question's metadata (made on Save, checked by SymPy) -> its
    hint, with 0 calls
-5. else the fixed message.
+5. else ONE LLM call (explain.py) that words code's findings: what's right, then the first thing that
+   went wrong. If it fails or is held back, the fixed message.
 SymPy makes every verdict and every score: on every wrong path the score is 0, whatever the words say.
 
 The key is `question.answer` (a LaTeX string) and the allowed symbols are `question.symbols` (LaTeX,
@@ -18,6 +19,8 @@ e.g. ["L", "T"]). Feedback never shows the key.
 from dataclasses import asdict, dataclass, field
 
 import logging
+
+from django.conf import settings
 
 from .. import messages
 from .compare import equivalent, evaluable
@@ -118,7 +121,22 @@ def grade_algebra_detailed(question, response, *, use_cache=True, model=None, pr
             path="known_mistake", score=0.0, feedback=form["hint"], mistake="wrong_form",
             detail={"latex": form["latex"], "class": form.get("class", "conceptual")},
         )
-    return AlgebraGrade(path="unexplained", score=0.0, feedback=messages.ALGEBRA_WRONG, feedback_source="fixed")
+    if not settings.LLM_ALGEBRA_FEEDBACK:
+        return AlgebraGrade(path="unexplained", score=0.0, feedback=messages.ALGEBRA_WRONG, feedback_source="fixed")
+    from .explain import explain  # here: explain imports this package's helpers
+
+    try:
+        words, explanation = explain(
+            question, student, key, symbols, names, use_cache=use_cache, model=model, prompt=prompt, eval_run=eval_run
+        )
+    except Exception:
+        # The verdict is already decided: a bug in the wording step must not turn it into "not graded".
+        logger.exception("Algebra feedback failed for question %s", question.pk)
+        words, explanation = "", {"fallback_reason": "unexpected"}
+    return AlgebraGrade(
+        path="unexplained", score=0.0, feedback=words or messages.ALGEBRA_WRONG,
+        feedback_source="llm" if words else "fixed", explanation=explanation,
+    )
 
 
 def stored_wrong_form(question, student, names, symbols):

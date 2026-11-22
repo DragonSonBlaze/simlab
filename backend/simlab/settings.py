@@ -130,6 +130,10 @@ LLM_STAGES["metadata_algebra"] = {
     "max_output_tokens": 3000,
     "deadline_s": 25,
 }
+# Feedback on a wrong algebra answer that no mistake module names (grading/algebra/explain.py). SymPy has
+# already decided it's wrong; the model only words code's findings. LLM_ALGEBRA_FEEDBACK = False: no call.
+LLM_STAGES["grade_algebra"] = {"model": "gpt-5.4-mini", "prompt": "prompts/grade_algebra_v1", "max_output_tokens": 800}
+LLM_ALGEBRA_FEEDBACK = True
 # Question metadata is made by the LLM when the author saves (challenges/metadata/). LLM_METADATA_ON_SAVE=0
 # in the environment turns it off. Always off under `manage.py test`, so no test can reach OpenAI by accident.
 RUNNING_TESTS = sys.argv[1:2] == ["test"]

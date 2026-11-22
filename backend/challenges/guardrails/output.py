@@ -60,6 +60,9 @@ GRADE_NEXT_ALL_MET = Policy("student", 300, verdict="positive")
 ALGEBRA_HINT = Policy("student", 160)
 ALGEBRA_WHY_CORRECT = Policy("student", 160, verdict="positive")
 ALGEBRA_IDEA = Policy(max_chars=300, **AUTHOR)  # a wrong form's idea, for the author
+# Algebra feedback when code can't name the mistake (grading/algebra/explain.py)
+ALGEBRA_RIGHT = Policy("student", 200, verdict="positive")
+ALGEBRA_NEXT = Policy("student", 200)
 # The student's own answer: moderated in the same request, so a teacher can be told; never checked or shown.
 STUDENT_INPUT = Policy("input", 100_000, min_words=0)
 
