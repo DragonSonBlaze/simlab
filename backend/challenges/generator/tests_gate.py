@@ -44,11 +44,23 @@ class OriginalsTests(GateBase):
                 plan, candidate = self.gate_example(example, index)
                 self.assertEqual([str(r) for r in gate.rejected(plan + candidate)], [])
 
-    def test_the_only_warnings_are_for_controls_with_no_range(self):
+    def test_the_only_warnings_are_for_controls_with_no_range_and_the_pendulum_sensor(self):
+        """G5 "no range" everywhere, plus one named G10 warning: the pendulum statement says "its gravity sensor
+        is broken", which is honest story text that happens to be a word of another sim's card."""
         for example, index, question in bank_questions(load_bank()):
             plan, candidate = self.gate_example(example, index)
-            with self.subTest(f"{example['simulation']['title']} {index + 1}"):
-                self.assertTrue(all(r.check == "G5" and "no range" in r.reason for r in gate.warnings(plan + candidate)))
+            title = example["simulation"]["title"]
+            with self.subTest(f"{title} {index + 1}"):
+                other = [r for r in gate.warnings(plan + candidate) if not (r.check == "G5" and "no range" in r.reason)]
+                if title == PENDULUM:
+                    self.assertEqual([(r.check, r.where) for r in other], [("G10", "statement")])
+                    self.assertIn("another simulation", other[0].reason)
+                else:
+                    self.assertEqual([str(r) for r in other], [])
+
+    def test_the_pendulum_statements_word_is_sensor(self):
+        statement = self.example(PENDULUM)["challenge"]["statement"]
+        self.assertIn("sensor", statement)
 
     def test_no_check_reaches_an_llm_or_moderation(self):
         from challenges import llm
@@ -378,6 +390,55 @@ class G10G11Tests(GateBase):
             self.run_gate(FARADAY, 0)
         self.assertTrue(spy.call_args_list)
         self.assertTrue(all(call.kwargs.get("moderate") is False for call in spy.call_args_list))
+
+    def test_g10_a_word_from_another_sim_in_the_prompt_or_steps_is_a_reject(self):
+        for where, text in (("prompt", "Time ten swings with the stopwatch."), ("setup_instructions", "Use the tape measure to check it.")):
+            title = PHOTO if where == "prompt" else PENDULUM
+            with self.subTest(where):
+                plan, candidate = self.run_gate(title, 0, lambda reply, c: c.update({where: c[where] + " " + text}))
+                found = [r for r in candidate if r.check == "G10" and "another simulation" in r.reason]
+                self.assertEqual([(r.level, r.where) for r in found], [("reject", where)])
+
+    def test_g10_the_same_words_in_other_student_text_are_a_warning(self):
+        def feedback(reply, candidate):
+            candidate["choice"]["options"][0]["feedback"] += " Time ten swings with the stopwatch to see it."
+
+        plan, candidate = self.run_gate(PHOTO, 0, feedback)
+        found = [r for r in candidate if r.check == "G10" and "another simulation" in r.reason]
+        self.assertEqual([(r.level, r.where) for r in found], [("warn", "choice.options.0.feedback")])
+        self.assertNotIn("G10", gate.fired(candidate))
+
+        def title(reply, candidate):
+            reply["title"] = "Timing swings with a stopwatch"
+
+        plan, _ = self.run_gate(PHOTO, 0, title)
+        self.assertEqual([(r.level, r.where) for r in plan if r.check == "G10"], [("warn", "title")])
+
+    def test_g10_faradays_own_magnetic_field_arrows_are_clean(self):
+        """Level (a) fired on "Magnetic Field arrows" because the card's own term had a double space, and a
+        Charges and Fields term, "field arrows", sat inside it."""
+        def mutate(reply, candidate):
+            candidate["prompt"] += " Look at the Magnetic Field arrows around the magnet."
+
+        plan, candidate = self.run_gate(FARADAY, 0, mutate)
+        self.assertEqual([r for r in plan + candidate if "another simulation" in r.reason], [])
+
+    def test_g10_the_other_sims_terms(self):
+        terms = gate.other_sim_terms(self.simulation(self.example(FARADAY)), gate.Card(self.simulation(self.example(FARADAY))))
+        self.assertIn("stopwatch", terms)
+        self.assertNotIn("field arrows", terms)  # inside Faraday's "magnetic field arrows"
+        self.assertNotIn("length", terms)  # a stop term
+        self.assertTrue(all(term == " ".join(term.split()) for term in terms))
+        pendulum = gate.other_sim_terms(self.simulation(self.example(PENDULUM)), gate.Card(self.simulation(self.example(PENDULUM))))
+        self.assertNotIn("stopwatch", pendulum)  # the pendulum's own tool
+
+    def test_g10_the_terms_are_read_once_per_reply(self):
+        from unittest import mock
+
+        example = self.example(FARADAY)
+        with mock.patch("challenges.generator.gate.other_sim_terms", wraps=gate.other_sim_terms) as spy:
+            gate.check_reply(self.simulation(example), self.reply(example), self.slots(example), bank=load_bank())
+        self.assertEqual(spy.call_count, 1)
 
     def test_g11_a_hidden_value_in_any_student_text(self):
         for where in ("prompt", "setup_instructions"):

@@ -24,7 +24,7 @@ from ..author_serializers import ChallengeWriteSerializer
 from ..checks import check_leaked_answers, check_setup, is_number, number_tokens
 from ..grading.algebra.derivation import steps_hold
 from ..grading.algebra.parse import Unreadable, read, read_relation, symbol_name
-from ..guardrails.output import check_outputs, context_for
+from ..guardrails.output import STOP_TERMS, card_terms, check_outputs, context_for
 from . import brief, novelty, policies, safety, schema
 from .bank import bank_questions, example_for, hidden_values, load_bank
 from .brief import Card, possible_hidden_numbers
@@ -103,10 +103,17 @@ class GateContext:
     possible_hidden: set  # number tokens that might be hidden, for a sim with no example file
     references: list  # (label, prompt) of every example and every question already on the sim (G12)
     candidate_schema: dict = field(default_factory=dict)
+    term_cache: dict = field(default_factory=dict)  # the other sims' terms, worked out once per run (other_terms)
 
     @property
     def answer_type(self):
         return self.slot["answer_type"]
+
+    def other_terms(self):
+        """The words of the other sims' cards that this card doesn't use (other_sim_terms), once per run."""
+        if "terms" not in self.term_cache:
+            self.term_cache["terms"] = other_sim_terms(self.simulation, self.card)
+        return self.term_cache["terms"]
 
 
 def fact_problems(facts, card):
@@ -128,11 +135,12 @@ def fact_problems(facts, card):
     return found
 
 
-def make_context(simulation, slot, plan, *, bank=None, skip=None, existing=()):
+def make_context(simulation, slot, plan, *, bank=None, skip=None, existing=(), term_cache=None):
     """The context for one slot's candidates.
 
     skip: (example title, question index) left out of the novelty references, so an example can be
-    checked against all the others; the seeded-defect tests use it. existing: prompts already on the sim."""
+    checked against all the others; the seeded-defect tests use it. existing: prompts already on the sim.
+    term_cache: a dict shared by the contexts of one run, so the other sims' terms are read once."""
     bank = load_bank() if bank is None else bank
     card = Card(simulation)
     known = example_for(bank, card.title)
@@ -157,7 +165,44 @@ def make_context(simulation, slot, plan, *, bank=None, skip=None, existing=()):
         possible_hidden=set() if known else possible_hidden_numbers(card),
         references=references,
         candidate_schema=schema.candidate_schema(card),
+        term_cache={} if term_cache is None else term_cache,
     )
+
+
+# --- The other sims' words (G10) ---------------------------------------------------------------------------------
+
+
+def collapse(text):
+    """One space between words: level (a)'s card_terms leaves two where it takes out "(B)"."""
+    return " ".join(str(text).split())
+
+
+def contains_term(text, term):
+    return re.search(r"(?<![a-z])" + re.escape(term) + r"(?![a-z])", text) is not None
+
+
+def other_sim_terms(simulation, card):
+    """The words of every OTHER sim's card that this sim's card doesn't use, for the off-context-term guard.
+
+    Built with level (a)'s card_terms, less its STOP_TERMS (generic physics words), with the spaces collapsed.
+    Level (a) compared the terms as they came and fired on two good examples: Faraday's own "Magnetic Field (B)
+    arrows" is stored with a double space, so it no longer matched itself and the other sim's "field arrows"
+    fired. A term that sits inside one of this card's own terms is dropped for that reason. Empty when this
+    card can't be read (the card check rejects it before this is used)."""
+    from ..models import Simulation  # here, so this module loads without the database
+
+    if card.problems:
+        return set()
+    own = {collapse(term) for term in card_terms(simulation)[0]}
+    found = set()
+    for other in Simulation.objects.exclude(pk=simulation.pk):
+        try:
+            terms = card_terms(other)[0]
+        except Exception:  # another sim's card that can't be read has no terms to offer
+            continue
+        found |= {collapse(term) for term in terms}
+    found -= STOP_TERMS | {""}
+    return {term for term in found if not any(contains_term(mine, term) for mine in own)}
 
 
 # --- Small helpers -----------------------------------------------------------------------------------
@@ -477,13 +522,24 @@ PROBLEM_WORDS = {
 }
 
 
+# The texts a student must follow word by word: a word from another sim there is a reject. In any other student
+# text (title, statement, goals, options, feedback) it may be honest story ("its gravity sensor is broken"), so
+# it is a warning.
+STEPS_AND_PROMPT = {"prompt", "setup_instructions"}
+
+
 def run_guard(items, context):
     """Level (a)'s output guard on `items`, with no moderation request (the runner makes that one)."""
     found = []
     for verdict in check_outputs(items, context, moderate=False):
         for code in verdict.problems:
             check = "G11" if code in G11_CODES else "G10"
-            found.append(reject(check, f"{verdict.key} {PROBLEM_WORDS.get(code, code)}", verdict.key))
+            reason = f"{verdict.key} {PROBLEM_WORDS.get(code, code)}"
+            if code == "off_context_term":
+                level = reject if verdict.key in STEPS_AND_PROMPT else warn
+                found.append(level(check, reason, verdict.key))
+            else:
+                found.append(reject(check, reason, verdict.key))
     return found
 
 
@@ -493,12 +549,12 @@ def guard_context(question, ctx, hidden, keys=()):
     - Only a written question's reference answers are "the key" the prompt and steps may not copy. Level (a)
       also counts the rubric points, but a rubric point naturally echoes the prompt ("the period for the
       light bob and the heavy bob"), and the bank's own Pendulum question does.
-    - The off-context-term check is off: it reads a card's names as words, so it fires on honest text in two
-      of the 15 examples ("a gravity sensor" on the pendulum page, "Magnetic Field arrows" on Faraday's).
+    - The other sims' words are built here (other_sim_terms), not by level (a)'s context_for, which compared
+      them badly (see other_sim_terms).
     """
     context = context_for(question, ctx.simulation, hidden=hidden)
     context.leak_sources = list(keys)
-    context.other_sim_terms = set()
+    context.other_sim_terms = ctx.other_terms()
     return context
 
 
@@ -786,12 +842,13 @@ def check_reply(simulation, reply, slots, *, bank=None, existing=()):
         problems = schema.card_problems(Card(simulation))
         if problems:
             return {"plan": [reject("G13", f"this sim's card can't be used for generation: {p}", "card") for p in problems], "slots": []}
-        plan_context = make_context(simulation, slots[0], reply, bank=bank, existing=existing)
+        terms = {}  # the other sims' words, read once for the whole reply
+        plan_context = make_context(simulation, slots[0], reply, bank=bank, existing=existing, term_cache=terms)
         out = {"plan": check_plan(reply, slots, plan_context), "slots": []}
         if any(issue.kind in BLOCKING for issue in plan_issues(reply, plan_context)):
             return out  # the plan can't be read, so neither can the slots
         for slot, entry in zip(slots, reply.get("slots", [])):
-            context = make_context(simulation, slot, reply, bank=bank, existing=existing)
+            context = make_context(simulation, slot, reply, bank=bank, existing=existing, term_cache=terms)
             out["slots"].append([check_candidate(candidate, context) for candidate in entry.get("candidates", [])])
         return out
     except Exception as exc:
