@@ -4,7 +4,7 @@ Three levels of tests cover everything I built: the author pages and API, gradin
 
 | Level | Where | Count | Needs the apps running? | Leaves data behind? |
 |---|---|---|---|---|
-| Backend unit tests | `backend/challenges/tests*.py` | 350 | the `api` container | no (Django uses a throwaway test database) |
+| Backend unit tests | `backend/challenges/tests*.py` | 366 | the `api` container | no (Django uses a throwaway test database) |
 | Frontend unit tests | `frontend/tests/*.test.js` | 161 | the `web` container, or Node on the host | no (pure functions only) |
 | End-to-end test | `frontend/tests/e2e/author-flow.e2e.js` | 8 steps | the backend (and makes three real metadata calls, choice, written-answer and algebra, each with a free moderation call) | no (deletes its own challenge, even when a step fails) |
 
@@ -29,7 +29,8 @@ docker compose exec api python manage.py test challenges
 | `tests_algebra.py` | algebra grading with SymPy: safe reading and hostile input, cut-off answers sent back, pasted text and Unicode read, `\varphi` as `\phi`, a worked solution and words or units each named, a lone `\boxed{}` unwrapped, the 500-character limit, a number put in for a symbol named, equivalent forms, each mistake module and its class, swapped before inverted, feedback that never shows the key, ungraded answers (`X = …` with a given symbol, typed maths, no value), symbols shown as students write them, and the author API for algebra keys and symbols |
 | `tests_stats.py` | the teacher's per-question results: option counts (an invalid pick counted apart), score distribution out of 10, average, the feedback given, latest answers with review flags, no answers, unknown challenge |
 | `tests_output_guard.py` | the output guard: every check with a text that trips it and one that mustn't ("point the ruler", "and/or", "class", "a simple model"), author text skipping the student-only checks, the correct option's text as a leak only in a wrong option, cleaning, one moderation request (clean, flagged, couldn't run), the vocabulary from every sim card, and every message template in `grading/messages.py` (all pass) |
-| `tests_guardrails.py` | the injection screen (injections caught, honest answers passed), the word-run leak check, moderation failing closed |
+| `tests_guardrails.py` | the injection screen (injections caught, honest answers passed), the screen on every submission of every type (choice, numeric, algebra, short and over-long written answers, no grader: flagged once, the grade unchanged; clean answers not flagged; the phrases kept for the Review page), the word-run leak check, moderation failing closed |
+| `tests_guard_coverage.py` | every string field in every LLM schema has an output-guard policy (or a named reason it needs none), and stored metadata is re-checked: a suggestion today's guard rejects is held back on the next Save with no LLM call, `recheck_metadata` finds and fixes it, moderation-hidden text stays hidden, and LaTeX that isn't LaTeX is held back |
 | `tests_review.py` | the teacher's review list: listing, marking reviewed and reopening, bad requests, nothing reaching students |
 | `tests_grading.py` | `grade()` without the LLM: text standardising, choice (the author's feedback first, then the stored AI suggestion only when usable and agreeing with the key, then the fallbacks; invalid responses; no LLM client is built), numeric (the tolerance edge, the author's common wrong answers first, half credit within 2× the tolerance, the five generic messages, invalid input, no answer key), text (empty, too long, exact match), feedback never containing the key, unexpected errors becoming "not graded", and the attempts endpoint saving the grade |
 
@@ -81,6 +82,22 @@ The steps:
 Its challenge is titled `[e2e] Gravity on Planet X`.
 
 **It makes real OpenAI calls on purpose:** the sample's choice and written-answer questions get their metadata on the POST (about 10 to 15 s together, with moderation). Step 2 asserts that the metadata is there and that the code checks give no warnings; the AI's own warnings are printed, not asserted, because a real model's wording varies. Step 6 checks that unchanged questions reuse their metadata, with no new calls. If OpenAI is down, the metadata is `failed` and the test still passes, as Save does.
+
+## The evals (real LLM calls)
+
+Each eval runs its cases through the real pipeline and saves a run for the **Evaluation** page. Unlike the unit tests, they call OpenAI: they need an OpenAI key in `backend/.env` (`OPENAI_API_KEY`), and each run costs a few cents. Run them from `backend/`:
+
+| Command | What it measures | Cases | Calls per run |
+|---|---|---|---|
+| `docker compose exec api python manage.py evaluate grade_text` | the written-answer grader, per rubric point | 16 labelled answers + 2 reference answers | 18, plus moderation |
+| `docker compose exec api python manage.py evaluate metadata_algebra` | whether the AI derives the right key without seeing it; two calls per case | 10 questions | 20, plus moderation |
+| `docker compose exec api python manage.py evaluate grade_algebra` | the feedback on wrong algebra answers code can't name | 10 answers | 10, plus moderation |
+
+- `--prompt prompts/<folder>` and `--model <model>` compare another prompt or model on the same cases; `--label` and `--notes` say what changed and why; `--limit N` runs the first N cases.
+- `evaluate` with no task runs all three.
+- `--judge` adds a judge model's verdict on grade_text's feedback. It needs a judge prompt at `evals/judges/feedback_v1.md`, which isn't written; no run has used it.
+- `evaluate --delete <run id>` removes a run and its LLM calls.
+- `manage.py recheck_metadata` (no key needed, no LLM call) re-checks every stored question's metadata with today's output guard; `--dry-run` saves nothing.
 
 ## Manual check in the browser (http://localhost:5173)
 

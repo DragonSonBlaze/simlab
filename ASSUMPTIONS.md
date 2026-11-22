@@ -81,6 +81,7 @@ It covers everything I built for level (a):
 - **Edits update questions in place**, matched by id, so students' attempts survive an edit. A question id must belong to the challenge being edited, and a create (POST) may not carry question ids at all.
 - **Removing a question deletes its attempts** (the starter's cascade). The editor asks first, shows how many attempts there are, and the removal only happens on the next Save. Deleting a challenge works the same way.
 - **Each save is one database transaction:** a challenge is never half saved.
+- **Saving an algebra question waits for its metadata call** when the question changed: measured, 4.0 s on average (3.0–6.5 s) for the call plus 0.9 s for moderation, so about 5 s with a key. With an empty key it makes two calls, about 10 s. The calls for a challenge's questions run one after another.
 - **Size limits** on every text and list (for example 50 questions, 10 options, 20 set-up values, 255 characters for a title), so one request can't store anything huge.
 
 ## Question metadata (made by an LLM on Save)
@@ -98,7 +99,7 @@ After the call with Sailesh, LLM-made metadata on each question is the default, 
 - **On by default; `LLM_METADATA_ON_SAVE=0` turns it off** (metadata `{"status": "off"}`). It is always off under `manage.py test`, so no unit test can reach OpenAI. The end-to-end test does make a real call.
 - **The multiple-choice prompt in use is `metadata_choice_v1`,** a first draft I wrote with Claude. My own `metadata_choice_v2` is saved next to it and is the next version; it needs a blind check in front of it and a different output shape, so it isn't wired in yet. The written-answer prompts (`grade_text_v1`, `metadata_text_v1`) are mine.
 - **With metadata turned off, Save keeps stored metadata** while it still fits the question (same change hash); a question that changed gets `{"status": "off"}`.
-- **The model is gpt-5.4-mini, except for algebra.** Both algebra stages (the blind derivation on Save and the feedback code can't word) use gpt-5.5, the metadata call at medium reasoning effort: algebra is the hard part, and an AI-written key grades students. It's slower (3.9–5.3 s per derivation against 2.6 s) and costs more, and the evals compare it with mini. For the rest, gpt-4.1-mini was timed on the same question at about the same speed (about 3.5 s a call for both), and tended to link every control on the sim card, not just the ones the question uses.
+- **The model is gpt-5.4-mini, at low reasoning effort, for every stage.** I measured gpt-5.5 for the algebra stages; on my evals it was no more accurate and several times slower, so every stage uses gpt-5.4-mini (measured against gpt-4.1-mini earlier: the same speed, tidier output). On the algebra evals, gpt-5.5 at medium effort passed 8/10 twice on deriving keys (mini: 10/10, 9/10) at 17–37 s per call (mini: about 4 s), and 8/10 twice on algebra feedback (mini: 7/10, 9/10). gpt-4.1-mini also tended to link every control on the sim card, not just the ones the question uses. gpt-5.5 is used only by the optional eval judge.
 
 ## Guardrails and review
 
@@ -126,6 +127,9 @@ Numeric grading (the tolerance, the author's common wrong answers, half credit, 
 - **"Correct" means equivalent:** the difference simplifies to zero, or both sides agree at 8 random positive values (relative tolerance 1e-8). A fixed random seed keeps the result the same on every submit.
 - **`X = …` is accepted only with the unknown on the left:** X must be a single symbol that isn't one of the allowed symbols ("g = …" in a question that gives L and T). "L = …" with L given is sent back ungraded, not marked correct.
 - **Not graded (sent back with a reason, score empty):** bad LaTeX, a symbol the question doesn't use, too large to check, maths typed without backslashes ("4*pi^2*L/T^2" asks for `\pi`), an expression with no value (it divides by zero), or a given symbol on the left of "=".
+- **A missing symbol is one of two kinds.** If some constant (not 0 or 1) put in for it makes the key equal the answer, the student put in a number: "Keep the symbols as symbols: don't put in numbers." Otherwise they left it out (hf − φ, the division by e forgotten): "Check the step where e comes in."
+- **A function takes only the next symbol:** `\sin\theta g` is g sin θ, and `\sin 2\theta` is sin(2θ). Anything longer needs brackets.
+- **Words in the box get the words message,** not a list of letters, when a run of three or more letters has at least two that aren't declared symbols.
 - **Each recognised mistake has a class**, assigned by code: a slip (sign, a constant factor, a term), procedural (upside down, a square root, two symbols swapped, a trig function) or conceptual (a variable's power).
 - **Symbols in messages are shown as a student writes them** (θ, φ, ℓ, m₁), never as LaTeX or a SymPy name.
 - **Every recognised mistake scores 0, slips included.** Partial credit (for a sign or a constant factor, say) is a decision for later; each mistake module can set its own score.
@@ -168,6 +172,10 @@ Numeric grading (the tolerance, the author's common wrong answers, half credit, 
 - **Code can't catch a giveaway in other words.** The checks catch copied words (a whole point or reference, or a run of 6 words), digits and backstage words, but a hint or misconception feedback that restates a point in other words gets through; the metadata eval has to measure it.
 - **Grading a written answer takes about 1 s more** because of the moderation request after the grading call (0.7–1.5 s measured).
 - **Saving takes a few seconds when a choice question changed:** about 4 s per changed choice question, one after another. The Save button says "Saving and checking questions…" meanwhile.
+- **The algebra box takes one final expression in LaTeX.** A pasted worked solution is sent back with its own message; checking a derivation line by line is future scope (`FUTURE_SCOPE.md` §10).
+- **Absolute-value bars aren't read** (`\left|q_1 q_2\right|`): the parser can't take them, so such an answer is sent back as unreadable. The AI wrote one in a metadata eval run.
+- **The measured value of g isn't graded.** Numeric questions are frozen, so the pendulum challenge asks for the formula, not the number.
+- **The choice and written-answer metadata calls have no eval of their own.** They're tested with fakes and were checked by hand on real runs; the algebra metadata call has one.
 - **Costs on the Evaluation page are estimates,** from OpenAI's standard-tier prices in `LLM_PRICES_PER_1M` (`backend/simlab/settings.py`, checked 2026-11-22). Cached tokens aren't recorded, so the cost shown is an upper bound. Tokens and latency are always shown.
 
 ## Grading
