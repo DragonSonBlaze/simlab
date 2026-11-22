@@ -24,8 +24,9 @@ from decimal import Decimal
 
 from ..author_serializers import ChallengeWriteSerializer
 from ..checks import check_leaked_answers, check_setup, fmt, is_number, number_tokens
+from ..grading.algebra.compare import equivalent
 from ..grading.algebra.derivation import steps_hold
-from ..grading.algebra.parse import Unreadable, read, read_relation, symbol_name
+from ..grading.algebra.parse import Unreadable, positive, read, read_relation, symbol_name
 from ..guardrails.output import STOP_TERMS, card_terms, check_outputs, context_for
 from . import brief, novelty, policies, safety, schema
 from .bank import bank_questions, example_for, hidden_values, load_bank
@@ -818,7 +819,8 @@ def g15_choice(block, ctx):
 
 
 def g16_derivation(candidate, ctx):
-    """The derivation holds line by line (level (a)'s steps_hold, 8 random points) and its last line is the key."""
+    """The derivation holds line by line (level (a)'s steps_hold, 8 random points), its last line is the key, and
+    it does some work: not every line is just the key again."""
     if ctx.answer_type != "algebra":
         return []
     block = candidate["algebra"]
@@ -837,7 +839,24 @@ def g16_derivation(candidate, ctx):
     unknown = getattr(left, "name", None)
     if not unknown or unknown in names or not steps_hold(block["derivation"], unknown, key, set(names)):
         return [reject("G16", "the derivation doesn't hold line by line and end at the key", where)]
+    if all(restates_key(line, unknown, key, names) for line in block["derivation"]):
+        return [reject("G16", "the derivation only restates the key", where)]
     return []
+
+
+def restates_key(line, unknown, key, names):
+    """Is this line just "unknown = the key" again, in other words (g = 4\\pi^2 L/T^2, then g = 4\\pi^2 L T^{-2})?
+
+    A line that can't be read with the declared symbols (one with an intermediate, like Faraday's
+    \\varepsilon = N\\varepsilon_1) is a line that does some work, so it is not a restatement."""
+    try:
+        left, right = read_relation(line, set(names))
+    except Unreadable:
+        return False
+    declared = {positive(name) for name in names}
+    if left != positive(unknown) or not right.free_symbols <= declared:
+        return False
+    return equivalent(right, key, declared)
 
 
 # --- Running the gate -------------------------------------------------------------------------------------------

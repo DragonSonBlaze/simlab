@@ -854,6 +854,38 @@ class G16Tests(GateBase):
         self.assertIn("G16", self.rejects(FARADAY, 2, lambda reply, c: c["algebra"].update(derivation=["\\varepsilon_1 = \\frac{\\Phi}{t}", "N\\Phi"])))
         self.assertIn("G16", self.rejects(FARADAY, 2, lambda reply, c: c["algebra"].update(derivation=["\\varepsilon_1 = \\frac{\\Phi}{t}", "N = \\frac{\\Phi}{t}"])))
 
+    def test_a_derivation_that_only_writes_the_key_twice_is_rejected(self):
+        def mutate(reply, candidate):
+            candidate["algebra"]["derivation"] = ["g = \\frac{4\\pi^2 L}{T^2}", "g = 4\\pi^2 L T^{-2}"]
+
+        plan, candidate = self.run_gate(PENDULUM, 2, mutate)
+        found = [r for r in candidate if r.check == "G16"]
+        self.assertEqual([(r.level, r.reason, r.where) for r in found], [("reject", "the derivation only restates the key", "algebra.derivation")])
+
+    def test_one_line_that_does_some_work_is_enough(self):
+        def works(reply, candidate):
+            candidate["algebra"]["derivation"] = ["T^2 = \\frac{4\\pi^2 L}{g}", "g = \\frac{4\\pi^2 L}{T^2}"]
+
+        self.assertNotIn("G16", self.rejects(PENDULUM, 2, works))
+
+    def test_a_line_with_an_intermediate_counts_as_work_and_never_crashes(self):
+        # Faraday's own derivation: \varepsilon_1 and \varepsilon aren't declared, so those lines can't be read as a restatement
+        self.assertNotIn("G16", self.rejects(FARADAY, 2, None))
+        names = [gate.symbol_name(n) for n in ("N", "\\Phi", "t")]
+        key = gate.read("\\frac{N\\Phi}{t}", set(names))
+        unknown = gate.read_relation("\\varepsilon = \\frac{N\\Phi}{t}", set(names))[0].name
+        for line in ("\\varepsilon = N\\varepsilon_1", "\\frac{N\\Phi", "", "x", "\\varepsilon = ", "N = 3"):
+            with self.subTest(line):
+                self.assertFalse(gate.restates_key(line, unknown, key, names))
+        self.assertTrue(gate.restates_key("\\varepsilon = N\\Phi t^{-1}", unknown, key, names))
+
+    def test_every_examples_derivation_does_some_work(self):
+        for example, index, question in bank_questions(load_bank()):
+            if question["answer_type"] == "algebra":
+                with self.subTest(example["simulation"]["title"]):
+                    plan, candidate = self.gate_example(example, index)
+                    self.assertEqual([r for r in candidate if r.check == "G16"], [])
+
     def test_it_is_not_run_on_a_choice_question(self):
         self.assertEqual(gate.g16_derivation(example_candidate(self.example(FARADAY), 0), gate.make_context(
             self.simulation(self.example(FARADAY)), self.slot(self.example(FARADAY), 0), {})), [])

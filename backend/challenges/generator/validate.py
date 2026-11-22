@@ -68,7 +68,7 @@ FIELDS = {
     C + "text.references.*": checked("at least one; author text policy; not copied into the prompt", "G2", "G3", "G10", "G11"),
     # an algebra question
     C + "algebra.symbols.*": checked("one LaTeX symbol, not d, mentioned in the prompt", "G2", "G3", "G10"),
-    C + "algebra.derivation.*": checked("holds line by line; the last line is the key", "G16", "G10"),
+    C + "algebra.derivation.*": checked("holds line by line; the last line is the key; not every line only restates the key", "G16", "G10"),
     C + "algebra.answer": checked("reads with the declared symbols; ends the derivation; not in the prompt", "G2", "G3", "G16", "G11"),
     # metadata
     C + "meta.topic": checked("author text policy", "G10"),
