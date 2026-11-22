@@ -1,18 +1,16 @@
 # Assumptions and decisions
 
-Where the task left a choice open, this file says what I assumed and why. Each point names where to change it if the assumption turns out to be wrong. The reasons behind the larger design choices are in `DESIGN.md`, and how to run the tests is in `TESTING.md`.
+Where the task left a choice open, this file says what I assumed and why, and where to change it if the assumption turns out to be wrong. The reasons behind the larger design choices are in `DESIGN.md`, how to run the tests is in `TESTING.md`, and what I would build next is in `FUTURE_SCOPE.md`.
 
-It covers what is built so far:
-- the author pages (`/author`)
-- the author API (`/api/author/challenges/`)
-- the save checks
-- grading without the LLM
-- question metadata made by an LLM on Save (choice questions so far)
-- the text grader, its eval, and the guardrails and teacher review around both
-- algebra answers in LaTeX, checked by SymPy
+It covers everything I built for level (a):
+- the author pages and API, and the save checks
+- grading for choice, numeric (frozen), algebra and written answers
+- question metadata made by an LLM on Save, for choice and written-answer questions
+- the text grader and its eval
+- the output guard, the injection screen and the teacher's review list
+- the Results and Evaluation pages
+- the two challenges I submitted
 - the tests
-
-The LLM grading of written answers and its eval will be added here when they land.
 
 ---
 
@@ -23,6 +21,7 @@ The LLM grading of written answers and its eval will be added here when they lan
 - **One place to lock the author API down later:** `AUTHOR_PERMISSIONS` in `backend/challenges/add_challenge_views.py`, currently `AllowAny`. Swap in an `IsAuthor` permission once logins exist.
 - **The author API is throttled** to 120 requests a minute per client (`ScopedRateThrottle`, scope `author`). Without logins it's the only brake on a script hammering it. The student endpoints are not throttled.
 - **Attempts are anonymous.** `Attempt` has no student field, so there's no per-student history. That's left as the starter has it.
+- **The teacher pages are open too.** Review (`/author/review`), Results (`/author/:id/results`) and Evaluation (`/evaluation`) show students' answers, so they would sit behind the same author login as the editor once logins exist.
 
 ## PhET simulations
 
@@ -91,13 +90,13 @@ After the call with Sailesh, LLM-made metadata on each question is the default, 
 - **One call per changed question, on Save,** and only for answer types that have a generator: choice and written answers. Numeric questions get empty metadata (`{}`). A question whose prompt, set-up, options or rubric, references and key haven't changed (and with the same prompt file and model) reuses its stored metadata, so editing a title or an option's feedback makes no call.
 - **Save never fails because of it.** A failed call (timeout, rate limit, a reply still malformed after one retry, a missing key) saves the question with metadata `{"status": "failed", …}` and a warning; the next Save tries again. I chose this over blocking Save, which would stop all authoring whenever OpenAI is down.
 - **A blind key check.** The model never sees the answer key, the option feedback or a rubric. It answers the question itself, and code compares its pick with the author's key. If they differ, the author gets a warning and students never see the AI's suggestions for that question. The LLM never changes the key.
-- **Students see AI text only when it passed the checks and the model agreed with the key,** and only for an option whose author feedback is blank. The author's own feedback always wins. A suggestion passes the checks when it is at most 300 characters, contains no number from the sim card's hidden physics model, and, on a wrong option, doesn't contain the correct option's text (only checked when that text is at least 2 words, so "Yes"/"No" options don't misfire). A paraphrase of the answer can't be caught by code; the prompt forbids it, and the metadata eval is meant to measure it.
+- **Students see AI text only when it passed the output guard and the model agreed with the key,** and only for an option whose author feedback is blank. The author's own feedback always wins. The guard rejects, among other things, anything over 300 characters, any digit, a hidden number, a copied answer and, on a wrong option, the correct option's text (only when that text is at least 2 words, so "Yes"/"No" options don't misfire). A paraphrase of the answer can't be caught by code; the prompt forbids it, and a metadata eval would measure it (future scope).
 - **The model sees the sim card's `physics_model`,** because answering needs it. Its numbers are kept out of student text by the check above.
 - **Sim-card links are kept only if they are exact `name`s on the card.** The rest are dropped and recorded in `dropped_links`, without a warning: it's the model's mistake, not the author's.
 - **The metadata is never sent to students,** and any `metadata` a client sends is ignored. Only the author API returns it (read-only).
 - **`LLMCall.challenge` is empty for a create.** The calls run before the challenge exists, so only calls made on an edit are linked to their challenge.
 - **On by default; `LLM_METADATA_ON_SAVE=0` turns it off** (metadata `{"status": "off"}`). It is always off under `manage.py test`, so no unit test can reach OpenAI. The end-to-end test does make a real call.
-- **The multiple-choice prompt in use is `metadata_choice_v1`** (Claude's DRAFT). My own `metadata_choice_v2` is saved next to it and is the next version; it needs a blind check and a different output shape, so it isn't wired in yet. The warning wording (`challenges/metadata/messages.py`) is a DRAFT too.
+- **The multiple-choice prompt in use is `metadata_choice_v1`,** a first draft I wrote with Claude. My own `metadata_choice_v2` is saved next to it and is the next version; it needs a blind check in front of it and a different output shape, so it isn't wired in yet. The written-answer prompts (`grade_text_v1`, `metadata_text_v1`) are mine.
 - **With metadata turned off, Save keeps stored metadata** while it still fits the question (same change hash); a question that changed gets `{"status": "off"}`.
 - **The model is gpt-5.4-mini.** gpt-4.1-mini was timed on the same question at about the same speed (about 3.5 s a call for both), and tended to link every control on the sim card, not just the ones the question uses.
 
@@ -105,7 +104,7 @@ After the call with Sailesh, LLM-made metadata on each question is the default, 
 
 - **The model has no tools and no write access,** so the risk is what it writes. **Every piece of LLM-written text goes through one output guard** (`guardrails/output.py`) before anyone sees it, with a policy per kind of field: empty or too long or too short, code or markup, garbled text, swear words, praise or blame aimed at the student, the model talking about itself, words students never see (rubric, card names), hidden numbers, digits, maths symbols, option numbers, a verdict that contradicts the grade ("Correct" on a wrong option), a copied answer (whole, or a run of 6 words), and tools or controls from another simulation's card. Then one moderation request. Author-facing text gets the safety checks but not the student-only ones.
 - **Code can't catch a fluent, false physics claim.** A well-written sentence that states wrong physics passes every check. That's left to the eval, the teacher's review and the author reading the metadata panel.
-- **The draft message templates must pass the same rules as the LLM.** A test runs every template in `grading/messages.py` through the guard; the ones that don't pass yet (they contain "=" or LaTeX) are listed in the test for me to reword.
+- **My own message templates pass the same rules as the LLM.** A test runs every template in `grading/messages.py` through the guard, and all of them pass.
 - **Moderation fails closed.** If it can't run, unchecked model text is never shown: written-answer feedback uses the hint or a fixed message, and metadata is stored as failed and retried on the next Save.
 - **The injection screen never blocks.** It's a phrase list, so it can't prove an injection and an honest student may match it. A hit marks the attempt for review; the student still gets their grade.
 - **What marks an attempt for review:** injection-like phrases in the answer, the moderation check flagging the answer, the moderation check not running, or the answer not being graded (a failed LLM call or a bug). Blocked feedback and quote failures don't, to keep the list short; they're recorded in eval runs.
@@ -131,6 +130,16 @@ Numeric grading (the tolerance, the author's common wrong answers, half credit, 
 - **An answer that can't be read** (bad LaTeX, a symbol the question doesn't use, too large to check) is sent back ungraded with a reason, never marked wrong.
 - **No LLM in algebra grading yet.** Unexplained wrong answers get a general nudge.
 
+## The two challenges I submitted
+
+- **"What Frees an Electron?"** (Photoelectric Effect): a prediction (red light at full brightness), an explanation (why dim blue light frees electrons when bright red doesn't) and an algebra question (the stopping voltage, `\frac{hf-\phi}{e}`).
+- **"Gravity on Planet X"** (Pendulum Lab): a prediction (four times the length), an explanation using forces (why the mass doesn't change the period) and an algebra question (g in terms of L and T), which the student then uses with their own Planet X measurement.
+- **Each challenge uses all three graded types** I kept after the call with Sailesh: multiple choice, a written answer and algebra.
+- **Planet X's gravity stays hidden.** It's never in a prompt, a set-up step or a hint, so the only way to it is measuring.
+- **Friction is set to None in the pendulum questions,** because the sim's friction term depends on the mass and would muddy the mass comparison.
+- **The photoelectric hints quote numbers a student can work out** (a 650 nm photon carries about 1.9 eV) **or that are textbook values** (sodium needs about 2.5 eV). The sim card hides only the Mystery metal's value, and that never appears.
+- **The expected readings were worked out from the sim's own physics:** about 1.68 s for the mass question, about 1.18 s on Planet X at 0.50 m (which gives g ≈ 14.2), and zero current for red light on sodium at any brightness.
+
 ## Tests and test data
 
 - **The end-to-end test runs against the live dev database**, not a copy, because it checks the real running API and the real frontend code together. It titles its challenge `[e2e] …` and deletes it at the end, even when a step fails.
@@ -150,17 +159,18 @@ Numeric grading (the tolerance, the author's common wrong answers, half credit, 
 - **The server reports choice errors once for the whole option list**, not per option, and reports a question's answer-key errors only after its basic fields (prompt, set-up steps) are valid. The form's own checks catch these first, so an author rarely sees this.
 - **Attempts don't record which version of a question they answered.** Edits update questions in place, so after an edit an old attempt's grade may reflect the old answer key. How I would have added versioning with more time is in `FUTURE_SCOPE.md`.
 - **The checks can't tell whether a question's prose fits the sim**, only its structured set-up values and `measured_with`. `FUTURE_SCOPE.md` sketches how question metadata could close that gap, and how student and teacher access could be separated.
-- **Written answers are graded live** with my prompt (`prompts/grade_text_v1/`): about 3.5–6.5 s per answer including moderation, measured on four real answers. The eval cases that measure it are still to be written.
+- **Written answers are graded live** with my prompt (`prompts/grade_text_v1/`): about 3.5–6.5 s per answer including moderation. The eval has 16 labelled answers for the photoelectric question, drafted with Claude; its agreement numbers are only as good as those labels, which is why each run's notes say so.
 - **A written-answer question's metadata uses the challenge's learning goals** (as `topics`), so editing a learning goal makes every written-answer question's metadata again on the next Save. Choice questions don't use them.
 - **Saving a new challenge makes its metadata calls one after another:** about 5.5 s per changed choice or written-answer question, including moderation (11 s for the sample challenge).
 - **Code can't catch a giveaway in other words.** The checks catch copied words (a whole point or reference, or a run of 6 words), digits and backstage words, but a hint or misconception feedback that restates a point in other words gets through; the metadata eval has to measure it.
 - **Grading a written answer takes about 1 s more** because of the moderation request after the grading call (0.7–1.5 s measured).
 - **Saving takes a few seconds when a choice question changed:** about 4 s per changed choice question, one after another. The Save button says "Saving and checking questions…" meanwhile.
-- **The student-facing feedback messages are a first draft** (`backend/challenges/grading/messages.py`). They follow the rules below but will be reworded.
+- **Costs show as "–" on the Evaluation page** until `LLM_PRICES_PER_1M` in `backend/simlab/settings.py` holds the current prices. Tokens and latency are always shown.
 
-## Grading (code only, no LLM)
+## Grading
 
-- **Choice and numeric answers never use an LLM.** Code decides them instantly and for free, so they need unit tests but no eval.
+- **Choice, numeric and algebra answers never use an LLM.** Code decides them instantly and for free, so they need unit tests but no eval.
+- **Written answers use one LLM call,** after code has handled the empty, the too long and the exact matches. Code checks every quote, computes the score and picks what the student reads (see `DESIGN.md`).
 - **Choice:**
   - The student's answer must be an option index sent as a whole number.
   - The feedback is the author's text for the option picked. If that text is blank, the AI check's suggestion is used when it passed the checks and the AI agreed with the key (see "Question metadata"). Otherwise a general "correct" or "try it in the sim" message is shown, which never names the right option.

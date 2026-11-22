@@ -1,6 +1,12 @@
 # Future scope
 
-If I had more time, these are the things I would have built next, and how I would have approached them. Parts of sections 1 and 5 have since been built, as question metadata on Save; each section says what. What's built and why is in `DESIGN.md`, and the current assumptions and limits are in `ASSUMPTIONS.md`.
+If I had more time, these are the things I would have built next, and how I would have approached them. Some of them have since been partly built (sections 1 and 5, as question metadata on Save); each section says what. What's built and why is in `DESIGN.md`, and the current assumptions and limits are in `ASSUMPTIONS.md`.
+
+The order below is roughly the order I'd take them in, after the first four, which matter most:
+1. evals for the two metadata calls (section 11)
+2. the next multiple-choice prompt and author-approved hints (section 12)
+3. student and teacher logins (section 3)
+4. level (b), built on what's here (section 14)
 
 ---
 
@@ -30,7 +36,7 @@ The checks could then go beyond the set-up values:
 
 ## 2. Hints that get more specific on later tries
 
-**Today.** Every try at a question gets the same kind of feedback: the author's hint for a recognised wrong answer, or one of a few polite generic messages. A student who is stuck after several tries sees the same level of help each time.
+**Today.** Every try at a question gets the same kind of feedback: the author's hint for an option, the grader's next step for a written answer, the named mistake for an algebra answer, or a polite generic message. A student who is stuck after several tries sees the same level of help each time.
 
 **With more time, I would have added hint levels that escalate with each wrong try**, along these lines:
 1. **First wrong try:** the diagnosis only. This is the author's hint for that wrong answer, or the general one.
@@ -128,6 +134,7 @@ The guardrails built so far are in `DESIGN.md` ("Guardrails"). With more time, I
 - **A relevance check on quotes.** Today a quote only has to appear in the answer. An injection can make the model quote the injected sentence itself as evidence. Requiring a met point's quote to share a content word with that point or a reference answer would catch that; the eval would decide whether to downgrade or only flag, because an honest paraphrase can share no words.
 - **A trained injection classifier** in place of (or next to) the phrase list, measured with the same two eval numbers: injections caught, and false alarms on honest answers.
 - **Moderation in parallel with the grading call** for the student's answer, so it adds no time; only the model's own sentences would then need checking after the call.
+- **A verifier for fluent, false claims.** The output guard catches what code can see, but a well-written sentence with wrong physics passes it. A second, small call that only answers "does this hint state anything the reference answers contradict?" would catch some of those, at authoring time for metadata, where a few extra seconds don't matter.
 
 ## 10. Question metadata with the relevant equations, and retrieval (RAG)
 
@@ -149,4 +156,39 @@ The LLM would draft this metadata at authoring time, never while a student waits
 - **Storing the parsed form.** The LaTeX of the key and of each answer is stored today; a canonical SymPy form next to it would let a teacher group identical wrong answers and spot the most common mistake per question.
 - **A hard time limit on SymPy,** by running the check in a separate process. Today size limits keep every expression small enough to check quickly.
 - **Other input formats** in front of the same checker: a visual math editor that writes LaTeX, plain typed math, or a photo of handwriting transcribed and confirmed by the student.
+
+## 11. Evaluate the metadata calls too
+
+**Today.** The task asks for an eval for every LLM task. The text grader has one: labelled answers, a per-point pass rule, runs compared on the Evaluation page. The two metadata calls on Save (multiple choice and written answers) don't have their own yet. They are tested with fakes, held to the output guard, and I ran and wrote up real runs by hand, but there is no `evaluate metadata` command.
+
+**With more time, I would have added one,** on the same `EvalRun` and `EvalResult` tables:
+- **Cases:** six to eight questions per type, each with its key, and labels for what good metadata looks like (the misconception behind each wrong option, the points a hint must not give away).
+- **Scored mostly by code:** the blind pick agreeing with the key, the share of suggestions the output guard lets through and the reasons it holds the rest back, valid sim links.
+- **Plus a judge, or my own read,** for what code can't see: a hint that gives the answer away in other words, or a misconception that isn't one.
+- **Compared on the Evaluation page,** for example my `metadata_choice_v1` against `v2`, or gpt-5.4-mini against gpt-4.1-mini.
+
+## 12. The next multiple-choice prompt, and hints the author approves
+
+**Today.** The multiple-choice metadata uses `metadata_choice_v1`, a first draft. My own `metadata_choice_v2` is saved next to it. When an author leaves an option's feedback blank, a suggestion that passed every check reaches students straight away.
+
+**With more time, I would have:**
+- **Wired in v2 with a blind check in front of it.** v2 is told the author's key, which makes it better at explaining, but a model shown the key tends to agree with it. So a small first call would answer the question without the key, and v2 would write the hints only when that answer matches. A wrong key then gets a warning, not a confident wrong explanation.
+- **Shown every option's hint after the first pick,** as v2 is designed for, with the first pick graded and the question then locked, so the hints teach the whole question.
+- **Let AI hints reach students only after the author adopts them** with **Use this**. In my own runs, a few wrong-option hints gave the answer away in other words, which code can't catch. With adoption, the author is the last check, and the AI still saves them the typing.
+
+## 13. Faster saves
+
+**Today.** Each changed choice or written-answer question gets its metadata call on Save, one after another: about 5 to 6 seconds each with moderation, so a new three-question challenge takes 10 to 15 seconds to save.
+
+**With more time, I would have run the calls in parallel,** one thread per question, each with its own database connection for the `LLMCall` log. A new challenge would then save in about the time of its slowest question.
+
+## 14. Level (b): generate challenges from a simulation
+
+**Today.** Level (b) isn't built, but most of what it needs is.
+
+**With more time, I would have built it on what's here:**
+- **The generator's output goes through the same doors as an author's:** `ChallengeWriteSerializer` for errors, `check_challenge()` for warnings, the metadata calls for the blind key check, and the output guard for every text.
+- **Answer keys are checked by code, not trusted:** algebra keys with SymPy, and numeric keys computed from a formula the model picks rather than a number it writes.
+- **A draft status,** so a generated challenge stays hidden until an author opens it in the existing editor, fixes what's needed and approves it.
+- **Its own eval:** how many generated questions pass every check, and how many the author had to change.
 
