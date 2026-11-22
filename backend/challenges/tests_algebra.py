@@ -106,6 +106,10 @@ class ReadTests(SimpleTestCase):
             with self.subTest(answer=answer):
                 self.assertTrue(graded(answer).is_correct)
         self.assertEqual(graded(r"\frac{L³}{T^2}").detail["symbol"], "L")  # read as L^3: a power off
+        coulomb = {"answer": r"\frac{kq_1q_2}{r^2}", "symbols": ("k", "q_1", "q_2", "r")}
+        for answer in [r"k\frac{q₁ q₂}{r^2}", r"k\frac{q₁q₂}{r^2}"]:  # subscript digits, as the AI wrote them
+            with self.subTest(answer=answer):
+                self.assertTrue(graded(answer, **coulomb).is_correct)
         self.assertEqual(graded("$ $").detail, {"code": "empty"})
         self.assertEqual(graded(r"$\frac{4\pi^2 L}{T^2}$ and $L$").detail["code"], "unreadable")  # only one outer pair
 

@@ -30,6 +30,8 @@ DELIMITERS = [("$$", "$$"), ("$", "$"), ("\\(", "\\)"), ("\\[", "\\]")]
 UNICODE = str.maketrans({
     "π": "\\pi ", "φ": "\\phi ", "θ": "\\theta ", "λ": "\\lambda ", "ν": "\\nu ", "ω": "\\omega ", "μ": "\\mu ",
     "²": "^2", "³": "^3", "\u2212": "-", "×": "\\times ", "·": "\\cdot ", "\u00a0": " ",
+    # Subscript digits, as feedback and the AI prompt show symbols (q₁): q₁ becomes q_1, then a space.
+    **{chr(0x2080 + d): f"_{d} " for d in range(10)},
 })
 # A worked solution pasted in (from notes, Overleaf or a chatbot): line breaks, an environment, an
 # alignment &, a display block or several equations. Only the final expression is checked.
