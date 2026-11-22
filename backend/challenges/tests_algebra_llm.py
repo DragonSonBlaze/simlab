@@ -219,6 +219,26 @@ class AlgebraMetadataTests(MetadataSaveBase):
         self.assertIn("answer", response.data["questions"][0])
 
 
+class PayloadVersionTests(SimpleTestCase):
+    def test_v2_sends_each_symbol_in_both_forms_and_v1_as_before(self):
+        question = {"prompt": "Write F.", "setup_instructions": "", "symbols": ["k", "q_1", r"\phi"]}
+        v1 = algebra.payload(question, prompt="prompts/metadata_algebra_v1")
+        v2 = algebra.payload(question, prompt="prompts/metadata_algebra_v2")
+        self.assertEqual(v1["symbols"], ["k", "q₁", "φ"])
+        self.assertEqual(v2["symbols"], [{"latex": "k", "shown": "k"}, {"latex": "q_1", "shown": "q₁"}, {"latex": r"\phi", "shown": "φ"}])
+        self.assertEqual(set(v2), {"question", "setup", "symbols"})  # still blind: no key
+
+    def test_the_v2_prompts_exist_and_differ_from_v1_only_where_planned(self):
+        from .llm import load_prompt
+
+        meta = load_prompt("prompts/metadata_algebra_v2")
+        self.assertIn('never the word "unknown"', meta)
+        self.assertIn("no \\text, no \\sum", meta)
+        feedback = load_prompt("prompts/grade_algebra_v2")
+        self.assertIn("a relation with an equals sign", feedback)
+        self.assertIn('("L", not "the length")', feedback)
+
+
 class StepChecksTests(SimpleTestCase):
     def test_a_chain_with_an_intermediate_holds(self):
         names = ["h", "f", "phi", "e"]

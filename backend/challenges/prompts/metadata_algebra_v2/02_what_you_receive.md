@@ -1,0 +1,1 @@
+A JSON object: "question" (what the student is asked), "setup" (what they do in the simulation first), and "symbols" (the only symbols the answer may use; pi is also allowed). Each symbol comes in two forms: {"latex": "q_1", "shown": "q₁"}. "shown" is how the student sees it; write every expression with the "latex" form.

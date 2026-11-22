@@ -71,7 +71,7 @@ HASHED_FIELDS = ["kind", "prompt", "setup_instructions", "sim_setup", "choices",
 USES_TOPICS = False
 
 
-def payload(question, simulation, topics=()):
+def payload(question, simulation, topics=(), prompt=None):
     """What the model sees. Never the answer, the option feedback or a rubric: the check is blind."""
     return {
         "simulation": {

@@ -39,7 +39,7 @@ def references_of(question):
     return [r for r in answer if isinstance(r, str)] if isinstance(answer, list) else []
 
 
-def payload(question, simulation, topics=()):
+def payload(question, simulation, topics=(), prompt=None):
     """What the model sees: the marking scheme, the sim card and the challenge's learning goals."""
     return {
         "simulation": {

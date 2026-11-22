@@ -19,6 +19,8 @@ answer becomes the key, recorded as ai_key at the top level of Question.metadata
 confirms it (build_metadata in __init__.py does the bookkeeping).
 """
 
+import re
+
 from ..grading.algebra import shown
 from ..grading.algebra.compare import equivalent
 from ..grading.algebra.derivation import steps_hold
@@ -59,13 +61,24 @@ def key_of(question):
     return answer.strip() if isinstance(answer, str) else ""
 
 
-def payload(question, simulation=None, topics=()):
-    """Blind: the question, its set-up and its symbols as a student sees them. Never the key."""
-    return {
-        "question": question["prompt"],
-        "setup": question.get("setup_instructions") or "",
-        "symbols": [shown(s) for s in question.get("symbols") or []],
-    }
+def prompt_version(prompt):
+    """prompts/metadata_algebra_v2 -> 2 (1 when the path has no version)."""
+    found = re.search(r"_v(\d+)/?$", prompt or "")
+    return int(found.group(1)) if found else 1
+
+
+def payload(question, simulation=None, topics=(), prompt=None):
+    """Blind: the question, its set-up and its symbols. Never the key.
+
+    The symbols' format is part of the prompt version: v1 was evaluated with them as a student sees
+    them (q₁); from v2 each comes in both forms, {"latex": "q_1", "shown": "q₁"}, because a model shown
+    only q₁ wrote q₁ in its LaTeX (eval run 9)."""
+    symbols = question.get("symbols") or []
+    if prompt_version(prompt) >= 2:
+        listed = [{"latex": s, "shown": shown(s)} for s in symbols]
+    else:
+        listed = [shown(s) for s in symbols]
+    return {"question": question["prompt"], "setup": question.get("setup_instructions") or "", "symbols": listed}
 
 
 def strings():

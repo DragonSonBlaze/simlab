@@ -108,7 +108,7 @@ def one_call(generator, stage, question, simulation, challenge, topics=(), eval_
     result = complete_json(
         generator.STAGE,
         load_prompt(stage["prompt"]),
-        generator.payload(question, simulation, list(topics)),
+        generator.payload(question, simulation, list(topics), prompt=stage["prompt"]),
         generator.SCHEMA,
         validate=generator.validator(question),
         model=stage["model"],
