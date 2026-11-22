@@ -129,16 +129,58 @@ def gate_rejected_report(run):
 
 
 def gate_counts(run):
-    """How many times each gate check fired, at each level, over every candidate and the plan."""
+    """How many candidates, and the plan, each gate check fired for, at each level: a check that fired several times
+    on one candidate (two texts, say) counts once for it."""
     counts = {"reject": Counter(), "warn": Counter()}
-    outcomes = [r for r in (run.gated.get("plan") if isinstance(run.gated.get("plan"), list) else [])]
+    groups = [plan_results(run)]
     for slot in run.gated.get("slots", []) if isinstance(run.gated.get("slots"), list) else []:
         for results in slot if isinstance(slot, list) else []:
-            outcomes += results if isinstance(results, list) else []
-    for result in outcomes:
-        if isinstance(result, gate.Result):
-            counts[result.level][result.check] += 1
+            groups.append([r for r in results if isinstance(r, gate.Result)] if isinstance(results, list) else [])
+    for results in groups:
+        for level in counts:
+            counts[level].update({r.check for r in results if r.level == level})
     return {level: dict(sorted(found.items())) for level, found in counts.items()}
+
+
+def slot_counts(run):
+    """The slots by what became of them, for the headline "how many passed": a slot passed when its question was
+    kept, was graded by pass B, and the challenge itself wasn't dropped. Strong, Review and not evaluated are the
+    kept slots by their display."""
+    kept = [r for r in run.slot_results if r["status"] == "kept"]
+    graded = [r for r in kept if r["evaluated"]]
+    return {
+        "slots_passed": 0 if run.challenge.get("dropped") else len(graded),
+        "slots_strong": sum(r["display"] == verdict.DISPLAY_STRONG for r in graded),
+        "slots_review": sum(r["display"] != verdict.DISPLAY_STRONG for r in graded),
+        "slots_not_evaluated": len(kept) - len(graded),
+        "slots_empty": sum(r["status"] == "empty" for r in run.slot_results),
+    }
+
+
+def part_named(found, name):
+    """A verdict's part from the name `set_by` uses: "answer", "options_as_a_set", "feedback of option 2"."""
+    if " of option " in name:
+        part, number = name.split(" of option ")
+        option = next((o for o in found["options"] if str(o["option"]) == number), None)
+        return option["parts"].get(part) if option else None
+    return found["parts"].get(name)
+
+
+def has_evidence(part):
+    """Did something other than the model's grade lower this part: a core criterion that is a verified no (a quote
+    code found), or a cap code applied (a comparison, a resolution or a flagged pair)?"""
+    return bool(part) and (bool(part["capped_by"]) or any(c["core"] and c["counts_as"] == "no" for c in part["checks"]))
+
+
+def drops_on_grade_alone(run, graded):
+    """Questions, and the challenge, dropped where no part that set the overall had that evidence: the model's
+    grade was below what its own checks allow (a grade under its band is kept and can drop: criteria.grade_part)."""
+    found = sum(1 for v in graded if verdict.is_dropped(v) and not any(has_evidence(part_named(v, name)) for name in v["set_by"]))
+    challenge = run.challenge
+    grade = challenge.get("grade")
+    if challenge.get("dropped") and grade is not None and grade < run.cfg["drop_below"]:
+        found += not any(has_evidence(challenge["parts"].get(name)) for name in challenge["set_by"])
+    return found
 
 
 def part_name(label):
@@ -162,6 +204,7 @@ def counts(run, candidates, calls):
         "comparisons": dict(Counter(e["comparison"] for e in entries)),
         "resolutions": dict(Counter(v["resolution"] for v in graded)),
         "questions": {name: shown.get(name, 0) for name in ("strong", "review", "dropped", "not_evaluated")},
+        "drops_on_grade_alone": drops_on_grade_alone(run, graded),
         "drops_by_part": dict(Counter(part_name(name) for v in graded if verdict.is_dropped(v) for name in v["set_by"])),
         "grades_lower_than_their_checks": sum("lower than its checks" in part["flags"] for part in all_parts),
         "grades_above_their_band_capped": sum(part["given"] > part["band"][1] for part in all_parts),
@@ -169,6 +212,7 @@ def counts(run, candidates, calls):
         "unverified_quotes": unverified,
         "texts_held_back": sum(len(v["held_back"]) for v in graded) + sum(len(e["held_back"]) for e in entries) + len(run.challenge.get("held_back", [])),
         "slots": dict(Counter(r["status"] for r in run.slot_results)),
+        **slot_counts(run),
         "calls": dict(Counter(call["stage"] for call in calls)),
         "calls_failed": sum(1 for call in calls if not call["ok"]),
     }

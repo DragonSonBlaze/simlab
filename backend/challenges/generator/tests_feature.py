@@ -77,6 +77,8 @@ class F1CleanEndToEnd(FeatureBase):
         self.assertEqual(counts["resolutions"], {"agreed": 3})
         self.assertEqual(counts["questions"], {"strong": 3, "review": 0, "dropped": 0, "not_evaluated": 0})
         self.assertEqual((counts["slots"], counts["calls"], counts["calls_failed"]), ({"kept": 3}, {"evaluate_solve": 1, "evaluate_audit": 1}, 0))
+        self.assertEqual([counts[k] for k in ("slots_passed", "slots_strong", "slots_review", "slots_not_evaluated", "slots_empty")], [3, 3, 0, 0, 0])
+        self.assertEqual(counts["drops_on_grade_alone"], 0)
         self.assertEqual(counts["gate"], {"reject": {}, "warn": {"G5": 6}})  # Loops has no range on the card
         # the option permutation round trip: what pass A saw, what code mapped back
         first = made["candidates"][0]
@@ -110,6 +112,8 @@ class F2OneSlotEmpty(FeatureBase):
         self.assertEqual((ch["dropped"], ch["display"], ch["empty_slots"], ch["slots"], ch["reasons"], ch["evaluated"]), (False, "Kept", 1, 3, [], True))
         self.assertEqual(made["counts"]["gate"]["reject"], {"G5": 2, "G7": 2})
         self.assertEqual(made["counts"]["slots"], {"kept": 2, "empty": 1})
+        counts = made["counts"]
+        self.assertEqual([counts[k] for k in ("slots_passed", "slots_strong", "slots_review", "slots_not_evaluated", "slots_empty")], [2, 2, 0, 0, 1])
         self.assertEqual(sorted((c["slot"], c["index"]) for c in made["candidates"] if c["status"] == "gate_rejected"), [(2, 0), (2, 1)])
 
 
@@ -124,6 +128,7 @@ class F3TwoSlotsEmpty(FeatureBase):
         self.assertEqual((ch["dropped"], ch["display"], ch["reasons"], ch["empty_slots"], ch["slots"]), (True, "Dropped", ["2 of 3 slots are empty, more than 50%"], 2, 3))
         self.assertTrue(ch["evaluated"] and ch["grade"] == 9)  # graded fine, dropped for emptiness
         self.assertEqual(made["counts"]["slots"], {"empty": 2, "kept": 1})
+        self.assertEqual((made["counts"]["slots_passed"], made["counts"]["slots_empty"]), (0, 2), "a dropped challenge passes nothing")
         self.assertEqual(len(self.fake.calls), 2)  # note: both passes still run for the one surviving question
 
 
@@ -143,6 +148,8 @@ class F4LeaderDroppedTwinKept(FeatureBase):
         self.assertEqual(made["counts"]["drops_by_part"], {"question": 1})
         self.assertEqual(made["counts"]["grades_above_their_band_capped"], 1)
         self.assertEqual(made["counts"]["calls"], {"evaluate_solve": 1, "evaluate_audit": 2})
+        self.assertEqual((made["counts"]["slots_passed"], made["counts"]["slots_strong"], made["counts"]["slots_empty"]), (3, 3, 0))
+        self.assertEqual(made["counts"]["drops_on_grade_alone"], 0, "c1 was dropped on a verified core no")
         self.assertEqual(made["counts"]["resolutions"], {"agreed": 4})
         # NOTE: counts.questions counts audited candidates, not slots: 3 strong + 1 dropped for a 3-slot challenge
         self.assertEqual(made["counts"]["questions"], {"strong": 3, "review": 0, "dropped": 1, "not_evaluated": 0})
@@ -168,7 +175,7 @@ class F5HiddenValueThroughSimSetup(FeatureBase):
         self.assertEqual((first["id"], first["slot"], first["index"]), ("c1", 1, 1), "the surviving twin is reply candidate 1, numbered c1")
         rejected = [c for c in made["candidates"] if c["status"] == "gate_rejected"]
         self.assertEqual([(c["slot"], c["index"]) for c in rejected], [(1, 0)])
-        self.assertEqual(made["counts"]["gate"]["reject"], {"G11": 2})  # two Results of one candidate: counts are per Result, not per candidate
+        self.assertEqual(made["counts"]["gate"]["reject"], {"G11": 1})  # two Results of one candidate: counted once per candidate
         for payload in self.fake.calls_of("evaluate_solve") + self.fake.calls_of("evaluate_audit"):
             self.assertNotIn("14.2", json.dumps(payload["candidates"]))
 
@@ -250,6 +257,8 @@ class F7PassBFails(FeatureBase):
         ch = made["challenge"]
         self.assertEqual((ch["evaluated"], ch["grade"], ch["dropped"], ch["why_not_evaluated"]), (False, None, False, "pass B failed (timeout)"))
         self.assertEqual(made["counts"]["questions"], {"strong": 0, "review": 0, "dropped": 0, "not_evaluated": 3})
+        counts = made["counts"]
+        self.assertEqual([counts[k] for k in ("slots_passed", "slots_strong", "slots_review", "slots_not_evaluated", "slots_empty")], [0, 0, 0, 3, 0])
         self.assertEqual((made["counts"]["calls_failed"], made["counts"]["calls"]), (1, {"evaluate_solve": 1, "evaluate_audit": 1}))
         self.assertEqual(len(self.fake.calls), 2)  # no retry on a timeout, no twins call
         for c in made["candidates"]:
@@ -342,7 +351,8 @@ class Holes(FeatureBase):
 
     def test_documents_current_behaviour_a_grade_below_its_band_drops_without_evidence(self):
         def edit(payload, honest):
-            next(p for p in honest["questions"][0]["parts"] if p["part"] == "question")["grade"] = 1  # every check is yes
+            if honest["questions"][0]["id"] == "c1":  # not the twin's call
+                next(p for p in honest["questions"][0]["parts"] if p["part"] == "question")["grade"] = 1  # every check is yes
             return honest
 
         self.fake.edits["evaluate_audit"] = edit
@@ -350,6 +360,7 @@ class Holes(FeatureBase):
         c1 = made["candidates"][0]
         self.assertEqual((c1["status"], c1["pass_b"]["overall"]), ("dropped", 1))
         self.assertEqual(c1["pass_b"]["parts"]["question"]["flags"], ["lower than its checks"])
+        self.assertEqual(made["counts"]["drops_on_grade_alone"], 1)
 
     def test_documents_current_behaviour_the_challenge_drops_on_the_models_grade_alone(self):
         def edit(payload, honest):
@@ -359,3 +370,4 @@ class Holes(FeatureBase):
         self.fake.edits["evaluate_audit"] = edit
         made = self.report()
         self.assertEqual((made["challenge"]["dropped"], made["challenge"]["parts"]["builds"]["band"]), (True, [9, 10]))
+        self.assertEqual(made["counts"]["drops_on_grade_alone"], 1)
