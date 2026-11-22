@@ -1,0 +1,42 @@
+# Secrets: never commit a real .env (the .env.example files stay tracked)
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+db.sqlite3
+
+# Node and Vite
+node_modules/
+dist/
+.vite/
+coverage/
+npm-debug.log*
+
+# End-to-end test output
+test-results/
+playwright-report/
+
+# Editors and OS files
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# Local backups and dumps (the submission data is only challenges/fixtures/submission.json)
+*.bak
+*-backup.json
+/backups/
+
+# AI working notes, kept locally and not part of the submission
+CLAUDE.local.md
+HANDOFF.md
+*_BRIEF.md
