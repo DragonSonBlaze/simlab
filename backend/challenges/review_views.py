@@ -33,6 +33,7 @@ def review_item(attempt):
         "feedback": attempt.feedback,
         # A code the page can style, plus the sentence a teacher reads.
         "reasons": [{"code": code, "label": REVIEW_LABELS.get(code, code)} for code in attempt.review_reasons],
+        "injection_signals": attempt.injection_signals,  # the screen's phrase names, e.g. grading_command
         "reviewed_at": attempt.reviewed_at,
         "question": {"id": question.id, "number": question.order + 1, "prompt": question.prompt, "answer_type": question.answer_type},
         "challenge": {"id": challenge.id, "title": challenge.title},

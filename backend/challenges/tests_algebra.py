@@ -303,7 +303,7 @@ class NotGradedTests(SimpleTestCase):
     def test_grade_dispatches_algebra_with_no_review(self):
         self.assertEqual(
             grade(question(), r"4\pi^2 L/T^2"),
-            {"is_correct": True, "score": 1.0, "feedback": messages.ALGEBRA_CORRECT, "review_reasons": []},
+            {"is_correct": True, "score": 1.0, "feedback": messages.ALGEBRA_CORRECT, "review_reasons": [], "injection_signals": []},
         )
 
 

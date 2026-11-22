@@ -20,7 +20,7 @@ from .llm import LLMError
 from .models import Attempt, Challenge, Question
 
 GRADER_KEYS = {"is_correct", "score", "feedback"}  # what each answer type's grader returns
-KEYS = GRADER_KEYS | {"review_reasons"}  # what grade() returns: the attempt's fields
+KEYS = GRADER_KEYS | {"review_reasons", "injection_signals"}  # what grade() returns: the attempt's fields
 
 
 def choice_question(**fields):
@@ -297,14 +297,14 @@ class TextTests(SimpleTestCase):
 class GradeTests(SimpleTestCase):
     def test_unknown_type_has_no_key(self):
         result = grade(Question(answer_type="", answer=None), "anything")
-        self.assertEqual(result, {"is_correct": False, "score": None, "feedback": messages.NO_KEY, "review_reasons": []})
+        self.assertEqual(result, {"is_correct": False, "score": None, "feedback": messages.NO_KEY, "review_reasons": [], "injection_signals": []})
 
     def test_a_bug_is_not_graded_and_does_not_raise(self):
         broken = mock.Mock(side_effect=ValueError("bug"))
         with mock.patch.dict(GRADERS, {"numeric": broken}), self.assertLogs("challenges.grading", "ERROR"):
             result = grade(numeric_question(), "1.18")
         # A bug leaves the answer ungraded, so a teacher should know.
-        expected = {"is_correct": False, "score": None, "feedback": messages.NOT_GRADED, "review_reasons": [GRADING_FAILED]}
+        expected = {"is_correct": False, "score": None, "feedback": messages.NOT_GRADED, "review_reasons": [GRADING_FAILED], "injection_signals": []}
         self.assertEqual(result, expected)
 
     def test_not_implemented_passes_through(self):
@@ -412,7 +412,7 @@ class NullScoreTests(SimpleTestCase):
         ]
         for question, response, feedback in cases:
             with self.subTest(feedback=feedback):
-                expected = {"is_correct": False, "score": None, "feedback": feedback, "review_reasons": []}
+                expected = {"is_correct": False, "score": None, "feedback": feedback, "review_reasons": [], "injection_signals": []}
                 self.assertEqual(grade(question, response), expected)
         with mock.patch.dict(GRADERS, {"numeric": broken}), self.assertLogs("challenges.grading", "ERROR"):
             self.assertIsNone(grade(numeric_question(), "1.18")["score"])

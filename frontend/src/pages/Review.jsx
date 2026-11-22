@@ -46,6 +46,11 @@ function ReviewItem({ item, onToggle, busy }) {
             </Tooltip>
           ))}
         </Stack>
+        {item.injection_signals?.length > 0 && (
+          <Typography variant="caption" color="text.secondary">
+            Phrases the screen found: {item.injection_signals.map((name) => name.replaceAll("_", " ")).join(", ")}
+          </Typography>
+        )}
         <Typography variant="body2" color="text.secondary">
           {item.question.prompt}
         </Typography>
