@@ -36,7 +36,7 @@ Level (b) is a separate design on a separate branch. It **reads** level (a)'s co
 - `evaluation.py`: one new entry in `TASKS` (`generate_challenge`), for the eval (next).
 - `tests_llm.py` (level (a)'s test): one line exempts the `generate_challenge` stage from the check that no stage overrides its model's settings, because call 1 needs reasoning off and a temperature.
 - `models.py` + a migration: a new `GenerationRun` table, and a nullable `generation_run` link on `LLMCall` (the README asks for every call to be linked to its challenge or eval run; a generation's calls happen before there is a challenge). `complete_json()` gains an optional `generation_run=` argument; existing callers don't pass it.
-- Frontend: a route `/author/generate`, a **Generate** button on the author list, and in `AddChallenge.jsx` one more starting state (`?generated=<id>`, next to the existing `?sample=1`) plus a read-only report panel.
+- Frontend (built, b6): a **Generate with AI** button and dialog on the author list (`AuthorList.jsx`), one function in `api.js`, and in `AddChallenge.jsx` one more starting state (the generated challenge passed in router state, next to the existing `?sample=1`) plus a one-line note. The design's full report panel and a `?generated=<run id>` address wait for the stored run (b3).
 
 **Not used:** level (a)'s question metadata on Save (the blind key check, AI hints, wrong forms) is not part of level (b)'s checks; using it as a second check is future scope. It still runs when the author presses Save on a generated challenge, because from then on it's an ordinary challenge.
 
@@ -178,10 +178,10 @@ Plus one moderation request per run, over all the text the model wrote (fail clo
 
 ### Step 6 (author): review in the level (a) editor, then Save
 
-- The author list shows the run; **Open in the editor** goes to `/author/new?generated=<run id>`. The editor loads the chosen questions with the same converter it uses for an existing challenge (`fromAuthorChallenge`; the questions have no ids, so Save creates a new challenge). Nothing is saved yet: **a generated challenge is not a `Challenge` until the author presses Save, so no student page can show it.**
-- Next to the form, a read-only **"What was checked"** panel: per question, the checks it passed, its warnings, the blind answer against the key, and pass B's parts with their grades, checks (each "no" with its quoted words highlighted), reasons and one-line fixes; a dropped question or an empty slot shows why.
+- **As built (b6):** **Generate with AI** on the author list asks for a sim and a topic, waits for the endpoint (about a minute), then opens `/author/new` with the generated challenge in router state, under a one-line note saying how many questions passed. **As designed, once runs are stored (b3):** the author list shows the run, and **Open in the editor** goes to `/author/new?generated=<run id>`. Either way the editor loads the chosen questions with the same converter it uses for an existing challenge (`fromAuthorChallenge`; the questions have no ids, so Save creates a new challenge). Nothing is saved yet: **a generated challenge is not a `Challenge` until the author presses Save, so no student page can show it.**
+- Next to the form, a read-only **"What was checked"** panel (designed, not built: today a one-line note): per question, the checks it passed, its warnings, the blind answer against the key, and pass B's parts with their grades, checks (each "no" with its quoted words highlighted), reasons and one-line fixes; a dropped question or an empty slot shows why.
 - The live simulation and the sim card are already next to the form in the editor (level (a)), so the author can try each set-up before publishing. This is the one check that sees the real sim.
-- **Save is level (a)'s Save**, unchanged: validation, warnings, the metadata calls, status `ready`. After Save, the page tells the run which challenge it became (`POST …/generations/<id>/saved/`), so the eval can measure how much the author changed.
+- **Save is level (a)'s Save**, unchanged: validation, warnings, the metadata calls, status `ready`. After Save, the page would tell the stored run which challenge it became (`POST …/generations/<id>/saved/`, with b3), so the eval can measure how much the author changed.
 
 **Why not a `draft` status on `Challenge`.** It would change level (a)'s model and every student view (each would have to filter drafts). An unsaved, prefilled editor gives "the author reviews before students see it" with no change to level (a) at all. The cost: an author can't save half-reviewed work as a hidden draft; the run keeps the generated version, so they can reopen it. A real draft status is FUTURE_SCOPE §6.
 
@@ -244,10 +244,13 @@ A new table, `GenerationRun`:
 
 ## 8. API and background work
 
+**As built (b4):** `POST /api/author/generate/` with `{"simulation": id, "topic": optional}`. It runs the whole pipeline **synchronously** (about a minute: brief, call 1, gate, pass A, pick, pass B, twins, report) and returns `{ok, error, payload, summary, report, seed}`: the unsaved challenge in the author API's shape, the "x of y passed" summary and the full report. Nothing is saved. A failure at any stage comes back as `ok: false` with a reason, never a 500. Author permissions and throttling as level (a)'s author API. Every call is logged in `LLMCall`, not yet linked to a run.
+
+**As designed, next (b3, b5):**
 - `POST /api/author/generations/` → validates the inputs, creates a `queued` run, starts it in a background thread (the starter's `start_generation` idea), returns its id. The author isn't held on one long request.
 - `GET /api/author/generations/<id>/` → status, then the chosen questions and the report. The Generate page polls every 3 seconds, like the student page does for a generating challenge.
 - `POST /api/author/generations/<id>/saved/` → links the run to the challenge the author saved.
-- A run still `running` after 5 minutes is marked `failed` on the next read (a thread dies with the server). Author permissions and throttling as level (a)'s author API.
+- A run still `running` after 5 minutes is marked `failed` on the next read (a thread dies with the server).
 
 ## 9. Code layout
 
@@ -266,10 +269,12 @@ backend/challenges/generator/
   evaluate.py, report.py  the pick, the run, the report                                                             (built, b2)
   fakes.py, exampleruns.py, harness.py  test helpers (fake clients, example runs)                                   (built)
   examples/             the example bank
-  generate.py, runner.py, views.py      call 1, the background run, the API                                         (next)
+  generate.py, views.py, urls.py        call 1 and the synchronous POST /api/author/generate/                       (built, b4)
+  runner.py                             the background run                                                           (next)
 backend/challenges/management/commands/evaluate_examples.py   passes A and B over the 5 examples (built; not yet run for real)
-backend/challenges/prompts/generate_challenge_v1/, solve_blind_v1/, audit_challenge_v1/   drafts, never run
-frontend/src/pages/GenerateChallenge.jsx, components/author/GenerationReport.jsx                                   (next)
+backend/challenges/prompts/generate_challenge_v1/, solve_blind_v1/, audit_challenge_v1/   draft 1, each run for real
+frontend/src/pages/AuthorList.jsx (Generate with AI), AddChallenge.jsx (the generated start), authoring/generated.js   (built, b6)
+frontend/src/components/author/GenerationReport.jsx (the full report panel)                                   (next)
 ```
 
 Tests fake the client: no unit test reaches OpenAI.

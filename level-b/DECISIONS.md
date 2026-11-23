@@ -13,9 +13,9 @@
    - a `TASKS` entry
    - new level (b) models and migrations, and a nullable link on `LLMCall`
    - management commands
-   - a route, a button and `?generated=` in the frontend
+   - a button, a dialog, an API function and a generated starting state in the frontend (built as router state; `?generated=` waits for stored runs)
 
-   Level (a)'s 366 backend and 161 frontend tests always pass.
+   Level (a)'s 366 backend tests always pass, and the frontend suite (161 of level (a)'s, 163 with level (b)'s two) passes. One level (a) test, `tests_llm.py`, gained a one-line exemption for the `generate_challenge` stage's model settings.
 3. **No paid OpenAI call without Max's explicit "go" in chat.** Say the number of calls and the cost first. Tests never reach OpenAI: the harness patches stay on.
 4. **Never print, log or stage `backend/.env`.** Never run `docker compose down -v`.
 5. **Commit each part separately,** with the tests green before each commit.

@@ -1,6 +1,6 @@
 # solve_blind_v1: level (b) pass A, solve blind (DRAFT 1)
 
-**Status: first draft, not wired, never run.** Max reads the wording before any real call. The contract (payload, every field, the code check for each) is in `level-b/EVALUATE_CALL.md` §3; when an eval or real run uses this folder it's frozen, and a change goes in `solve_blind_v2/`.
+**Status: first draft, wired (`generator/solve.py`) and run for real (2026-11-23, evaluator runs 1–3 and the first generation): it answered every question and matched every key.** The contract (payload, every field, the code check for each) is in `level-b/EVALUATE_CALL.md` §3; when an eval or real run uses this folder it's frozen, and a change goes in `solve_blind_v2/`.
 
 The model answers every candidate question as a strong student would, using only the card, and never sees a key, feedback, misconception, rubric, reference, derivation or the generator's facts (a test proves it for every example). Options arrive shuffled; code maps the pick back. Explain, then decide: the facts it needs, then its working, then the answer, then three reports (one_answer, doable, clear), each with its reason before its yes/no.
 

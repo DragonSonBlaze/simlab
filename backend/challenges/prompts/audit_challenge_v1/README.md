@@ -1,6 +1,6 @@
 # audit_challenge_v1: level (b) pass B, audit with the answer (DRAFT 1)
 
-**Status: first draft, not wired, never run.** Max reads the wording before any real call. The contract is in `level-b/EVALUATE_CALL.md` §4–§6; when an eval or real run uses this folder it's frozen, and a change goes in `audit_challenge_v2/`.
+**Status: first draft, wired (`generator/audit.py`) and run for real (2026-11-23).** Runs 1 and 2 failed on its format (parts left out, then criteria in the wrong part); part 03 and the format were fixed, and run 3 graded all 15 example questions. The contract is in `level-b/EVALUATE_CALL.md` §4–§6; when an eval or real run uses this folder it's frozen, and a change goes in `audit_challenge_v2/`.
 
 The model grades each part of each audited question, and the challenge as a whole, with the key in front of it and the blind answer beside it. Every part is explain-then-decide: checks (criterion, met, quote), reason, grade, confidence, fix. Code keeps each grade inside the band its checks allow, verifies every quote, and makes every overall, drop and pick: the model grades, code decides.
 

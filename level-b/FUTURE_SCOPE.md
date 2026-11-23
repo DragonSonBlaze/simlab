@@ -126,7 +126,7 @@ Generated simulations report their state over `postMessage`, so a headless brows
 
 ## 17. Time to iterate on the prompts
 
-**First version.** I didn't get to tweak the prompts much: I had to make quick calls to finish in the hackathon's time. `generate_challenge_v1` is a first draft, written to the design and checked against the format, but never run on real cases or improved from an eval.
+**First version.** I didn't get to tweak the prompts much: I had to make quick calls to finish in the hackathon's time. All three prompts are first drafts: `generate_challenge_v1` has been run for real once (2026-11-23), and the two evaluator prompts were fixed only where their real runs failed (the format, and which criteria each part checks), never improved from an eval.
 
 **With more time, I would have iterated on it the way I did for level (a)'s prompts:** run the eval, read every failure, change one thing in a new version folder (`generate_challenge_v2`), and keep the change only if the numbers improve, with each run's notes saying what changed and why.
 

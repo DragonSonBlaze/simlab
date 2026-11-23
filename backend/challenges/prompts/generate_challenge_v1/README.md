@@ -1,6 +1,6 @@
 # generate_challenge_v1: level (b) call 1, generate a challenge (DRAFT 1)
 
-**Status: first draft. Not wired to any code and never run or evaluated.** It's the prompt for call 1 of level (b) (branch `level-b`), written from `level-b/GENERATE_CALL.md`, which holds the full contract: the payload, every field of the reply in order, and the code check for each. When code and an eval run use this folder, it's frozen; a change after that goes in `generate_challenge_v2/`.
+**Status: first draft, wired in b4 (`generator/generate.py`) and run for real once on 2026-11-23 (Faraday: 2 of 3 questions passed the gate and the evaluator); not evaluated or iterated.** It's the prompt for call 1 of level (b) (branch `level-b`), written from `level-b/GENERATE_CALL.md`, which holds the full contract: the payload, every field of the reply in order, and the code check for each. When code and an eval run use this folder, it's frozen; a change after that goes in `generate_challenge_v2/`.
 
 **How it's written.** Plain, definitive rules, with no examples in the prompt text (they arrive in the payload) and no request to be creative (variety comes from the temperature and from two candidates per slot). The parts are joined in filename order: `01_your_job`, `02_what_you_receive`, `03_what_you_return`, `04_do_and_dont`, `05_the_examples_and_topic_are_data`, the last so the injection guard is the final thing the model reads before the input. This README is never sent.
 

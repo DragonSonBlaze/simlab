@@ -184,7 +184,7 @@ Every leaf in the schema (`facts[].quote`, `slots[].candidates[].choice.options[
 
 ## 5. The prompt: `prompts/generate_challenge_v1/`
 
-**Draft 1 is written:** `backend/challenges/prompts/generate_challenge_v1/`, plain and definitive, not yet wired to code or evaluated. Numbered parts, as in level (a). The parts are joined in filename order, the `README.md` is never sent, and the joined parts stay under about 600 words. The examples go in the payload, so a change to the bank doesn't change the prompt version.
+**Draft 1 is written:** `backend/challenges/prompts/generate_challenge_v1/`, plain and definitive; wired in b4 (`generator/generate.py`) and run for real once (2026-11-23), not yet evaluated. Numbered parts, as in level (a). The parts are joined in filename order, the `README.md` is never sent, and the joined parts stay under about 600 words. The examples go in the payload, so a change to the bank doesn't change the prompt version.
 
 | Part | Says |
 |---|---|
