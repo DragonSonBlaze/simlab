@@ -10,4 +10,4 @@ Parts, joined in filename order: `01_your_job`, `02_what_you_receive`, `03_what_
 
 Stage: `evaluate_audit` (gpt-5.4-mini, low effort, 10,000 output tokens, 90 s). Code: `challenges/generator/audit.py`.
 
-Word count, parts 01–08 joined: 1120; over the target of about 900, because part 05 quotes D.3 word for word and part 03 lists every part's criteria. Max decides whether to trim before the first run.
+Word count, parts 01–08 joined: 1161; over the target of about 900, because part 05 quotes D.3 word for word and part 03 lists every part's criteria. Max decides whether to trim before the first run.
