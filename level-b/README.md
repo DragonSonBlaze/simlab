@@ -88,7 +88,12 @@ flowchart TD
 - Pass B failed on all 10 calls: its format was a free list of parts, so the model left most of them out; my validator rejected every reply, and every question ended "not evaluated" (failing closed, as designed: nothing was kept or dropped wrongly).
 - The fix: every part is now a named, required field, so strict mode won't let the model skip one.
 
-**Run 2:** after the fix; results added here.
+**Run 2 (2026-11-23), after making every part a named, required field:** 15 calls, about $0.33.
+- Pass A again answered all 15 questions (5 of 5 calls); OpenAI accepted pass B's larger format under strict mode (112 properties, checked live first).
+- Every pass B reply now had every part, so the format fix worked. My validator still rejected all 10, for a narrower reason: the model put some criteria in the wrong part (written-answer criteria on an algebra question; "no giveaway" on the right option's feedback; one part's criterion inside another's).
+- The fix: a criterion in the wrong part is ignored and flagged (it can't affect a grade, since only a part's own criteria count), and the prompt now says which criteria each part checks.
+
+**Run 3:** after that fix; results added here.
 
 ## Run it
 
