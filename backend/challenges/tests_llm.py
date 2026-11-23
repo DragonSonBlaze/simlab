@@ -126,7 +126,8 @@ class CompleteJsonTests(TestCase):
         for stage, config in settings.LLM_STAGES.items():
             with self.subTest(stage=stage):
                 self.assertEqual(config["model"], "gpt-5.5" if stage == "judge_feedback" else "gpt-5.4-mini")
-                self.assertNotIn("model_settings", config)
+                if stage != "generate_challenge":  # level (b) call 1: effort none so that temperature is accepted
+                    self.assertNotIn("model_settings", config)
 
     def test_timeout_is_the_time_left(self):
         self.call(reply())

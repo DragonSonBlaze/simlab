@@ -35,3 +35,7 @@ export const setReviewed = (attemptId, reviewed) =>
 
 // Per-question results for the teacher: option counts, scores, the feedback students got, latest answers.
 export const getChallengeStats = (id) => api.get(`/author/challenges/${id}/stats/`).then((r) => r.data);
+
+// Level (b): "Generate with AI". Takes a minute or two and saves nothing; the payload goes to the editor.
+export const generateChallenge = (simulationId, topic) =>
+  api.post("/author/generate/", { simulation: simulationId, topic: topic || "" }, { timeout: 300000 }).then((r) => r.data);

@@ -1,5 +1,5 @@
 import { useEffect, useReducer, useState } from "react";
-import { Link as RouterLink, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { Link as RouterLink, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
   Alert,
   Button,
@@ -35,6 +35,7 @@ import {
   setGoals,
   updateQuestion,
 } from "../authoring/formReducer";
+import { formFromGenerated, generatedNote } from "../authoring/generated";
 import sampleForm from "../authoring/sampleForm";
 import { validateForm } from "../authoring/validate";
 import SimulationFrame from "../components/SimulationFrame";
@@ -83,8 +84,15 @@ export default function AddChallenge() {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   // ?sample=1 starts from the sample challenge instead of an empty form (dev and demos).
+  // location.state.generated (from "Generate with AI" on the list) starts from the generated challenge, unsaved.
+  const generated = useLocation().state?.generated;
+  const generatedSummary = useLocation().state?.summary;
   const [form, dispatch] = useReducer(formReducer, null, () =>
-    !id && searchParams.get("sample") === "1" ? sampleForm : emptyForm()
+    !id && generated
+      ? formFromGenerated(generated)
+      : !id && searchParams.get("sample") === "1"
+        ? sampleForm
+        : emptyForm()
   );
 
   const [loadError, setLoadError] = useState("");
@@ -311,6 +319,7 @@ export default function AddChallenge() {
   return (
     <Stack spacing={3}>
       {header}
+      {!id && generated && <Alert severity="info">{generatedNote(generatedSummary)}</Alert>}
 
       <Grid container spacing={3}>
         <Grid item xs={12} md={7}>

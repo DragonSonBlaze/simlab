@@ -1,9 +1,15 @@
 import { useCallback, useEffect, useState } from "react";
-import { Link as RouterLink } from "react-router-dom";
+import { Link as RouterLink, useNavigate } from "react-router-dom";
 import {
   Alert,
   Button,
   CircularProgress,
+  Dialog,
+  DialogActions,
+  DialogContent,
+  DialogTitle,
+  MenuItem,
+  TextField,
   List,
   ListItem,
   ListItemText,
@@ -12,7 +18,8 @@ import {
   Typography,
 } from "@mui/material";
 import AddIcon from "@mui/icons-material/Add";
-import { deleteChallenge, listAuthorChallenges, listReview } from "../api";
+import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
+import { deleteChallenge, generateChallenge, listAuthorChallenges, listReview, listSimulations } from "../api";
 import { openCountText } from "../authoring/reviewView";
 import StatusChip from "../components/StatusChip";
 import ConfirmDialog from "../components/author/ConfirmDialog";
@@ -21,7 +28,73 @@ import { challengeDeleteMessage } from "../components/author/deleteMessages";
 const titleOf = (challenge) => challenge.title || `Challenge ${challenge.id}`;
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
+// "Generate with AI": pick a simulation and an optional topic; on success the editor opens with the result, unsaved.
+function GenerateDialog({ open, onClose }) {
+  const navigate = useNavigate();
+  const [sims, setSims] = useState([]);
+  const [simId, setSimId] = useState("");
+  const [topic, setTopic] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    if (open && sims.length === 0) listSimulations().then(setSims).catch(() => setError("Could not load simulations."));
+  }, [open, sims.length]);
+
+  const run = () => {
+    setBusy(true);
+    setError("");
+    generateChallenge(simId, topic.trim())
+      .then((body) => {
+        if (body.ok) navigate("/author/new", { state: { generated: body.payload, summary: body.summary } });
+        else setError(body.error || "Nothing usable was generated. Try again.");
+      })
+      .catch((e) => setError(e.response?.data?.error || "The request failed. Try again."))
+      .finally(() => setBusy(false));
+  };
+
+  return (
+    <Dialog open={open} onClose={busy ? undefined : onClose} fullWidth maxWidth="sm">
+      <DialogTitle>Generate with AI</DialogTitle>
+      <DialogContent>
+        <Stack spacing={2} sx={{ pt: 1 }}>
+          <TextField select label="Simulation" value={simId} onChange={(e) => setSimId(e.target.value)} disabled={busy}>
+            {sims.map((s) => (
+              <MenuItem key={s.id} value={s.id}>
+                {s.title}
+              </MenuItem>
+            ))}
+          </TextField>
+          <TextField
+            label="Topic (optional)"
+            value={topic}
+            onChange={(e) => setTopic(e.target.value)}
+            disabled={busy}
+            inputProps={{ maxLength: 200 }}
+          />
+          {busy && (
+            <Stack direction="row" spacing={2} alignItems="center">
+              <CircularProgress size={24} />
+              <Typography>This takes a minute or two</Typography>
+            </Stack>
+          )}
+          {error && <Alert severity="error">{error}</Alert>}
+        </Stack>
+      </DialogContent>
+      <DialogActions>
+        <Button onClick={onClose} disabled={busy}>
+          Cancel
+        </Button>
+        <Button variant="contained" onClick={run} disabled={busy || simId === ""}>
+          Generate
+        </Button>
+      </DialogActions>
+    </Dialog>
+  );
+}
+
 export default function AuthorList() {
+  const [generating, setGenerating] = useState(false);
   const [challenges, setChallenges] = useState(null); // null = still loading
   const [error, setError] = useState("");
   const [toDelete, setToDelete] = useState(null); // the challenge whose delete dialog is open
@@ -77,9 +150,14 @@ export default function AuthorList() {
     <Stack spacing={2}>
       <Stack direction="row" alignItems="center" justifyContent="space-between">
         <Typography variant="h5">Author challenges</Typography>
-        <Button variant="contained" component={RouterLink} to="/author/new" startIcon={<AddIcon />}>
-          New challenge
-        </Button>
+        <Stack direction="row" spacing={1}>
+          <Button variant="outlined" startIcon={<AutoAwesomeIcon />} onClick={() => setGenerating(true)}>
+            Generate with AI
+          </Button>
+          <Button variant="contained" component={RouterLink} to="/author/new" startIcon={<AddIcon />}>
+            New challenge
+          </Button>
+        </Stack>
       </Stack>
       {reviewCount > 0 && (
         <Alert
@@ -135,6 +213,7 @@ export default function AuthorList() {
           </List>
         </Paper>
       )}
+      <GenerateDialog open={generating} onClose={() => setGenerating(false)} />
       <ConfirmDialog
         open={toDelete !== null}
         title="Delete challenge?"
