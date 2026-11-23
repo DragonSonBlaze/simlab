@@ -212,6 +212,7 @@ def counts(run, candidates, calls):
         "grades_above_their_band_capped": sum(part["given"] > part["band"][1] for part in all_parts),
         "grades_capped_by_a_rule": sum(bool(part["capped_by"]) for part in all_parts),
         "unverified_quotes": unverified,
+        "criteria_ignored": sum(" isn't a criterion of " in flag for part in all_parts for flag in part["flags"]),
         "texts_held_back": sum(len(v["held_back"]) for v in graded) + sum(len(e["held_back"]) for e in entries) + len(run.challenge.get("held_back", [])),
         "slots": dict(Counter(r["status"] for r in run.slot_results)),
         **slot_counts(run),

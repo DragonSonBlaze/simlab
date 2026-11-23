@@ -258,14 +258,11 @@ def resolution_problem(comparison, resolution):
 
 
 def part_problems(name, part, answer_type, *, right=False):
-    """Every reason a part is wrong, [] when it is fine: a criterion that isn't one of its own, a grade that isn't a whole
-    number from 1 to 10. A criterion left out or named twice is not a reason to refuse the reply: criteria.band_checks
-    counts a missing one as unsure (and the report says so) and a repeated one once."""
+    """Every reason a part is wrong, [] when it is fine: a grade that isn't a whole number from 1 to 10. A criterion left
+    out or named twice, or one that isn't the part's own (no_giveaway on the keyed option, a written-answer criterion on
+    an algebra answer, a criterion of another part), is not a reason to refuse the reply: criteria.band_checks counts a
+    missing one as unsure and a repeated one once, never looks at a foreign one, and verdict.judge_part flags it as ignored."""
     found = []
-    wanted = [criterion for criterion, _ in criteria.criteria_for(name, answer_type, right=right)]
-    extra = sorted({check["criterion"] for check in part["checks"] if check["criterion"] not in wanted})
-    if extra:
-        found.append(f"{name} may check only {', '.join(wanted)} (not allowed: {', '.join(extra)})")
     if part["grade"] not in GRADES:
         found.append(f"{name}'s grade must be a whole number from 1 to 10")
     return found
@@ -318,7 +315,7 @@ def validator(audited, chosen):
     problem found, for every question, joined with "; ".
 
     The reply matches the schema (which makes every named part present); every audited id appears once; each part has
-    only its own criteria (one left out counts as unsure) and a grade that is a whole number 1-10; the resolution agrees with
+    a grade that is a whole number 1-10 (a criterion left out counts as unsure, one that isn't the part's own is ignored and flagged); the resolution agrees with
     code's comparison; a choice question has options_as_a_set and one entry per option, any other question's are ignored;
     a pair names two different chosen ids. `audited` is [(Cand, comparison)]."""
     by_id = {cand.id: (cand, comparison) for cand, comparison in audited}

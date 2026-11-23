@@ -354,6 +354,41 @@ class Holes(FeatureBase):
         self.assertEqual(value["band"], [7, 8], "one non-core criterion unsure")
         self.assertTrue([c for c in value["checks"] if c["criterion"] == "idea_is_new"][0]["missing"])
 
+    def test_a_criterion_that_isnt_the_parts_own_is_ignored_and_flagged_and_never_changes_a_band(self):
+        """no_giveaway on the keyed option's feedback, a criterion of another part, written-answer criteria on a choice
+        answer: the reply is accepted (one call), each is dropped from the part's checks and flagged, and a "no" with a
+        quote code can find, on a criterion that isn't the part's, moves nothing."""
+        def edit(payload, honest):
+            first = honest["questions"][0]
+            prompt = next(c for c in payload["candidates"] if c["id"] == first["id"])["prompt"]
+            quote = " ".join(prompt.split()[:5])
+            key = next(o for o in first["options"] if o["type"] == "key")
+            key["feedback"]["checks"].append({"criterion": "no_giveaway", "met": "no", "quote": quote})
+            first["question"]["checks"].append({"criterion": "answers_the_question", "met": "no", "quote": quote})
+            first["answer"]["checks"].append({"criterion": "references_correct", "met": "no", "quote": quote})
+            honest["challenge"]["fits_the_sim"]["checks"].append({"criterion": "every_goal_served", "met": "no", "quote": quote})
+            return honest
+
+        self.fake.edits["evaluate_audit"] = edit
+        made = self.report()
+        self.assertEqual(made["status"], "evaluated")
+        self.assertEqual(len(self.fake.calls_of("evaluate_audit")), 1, "not malformed: no retry")
+        c1 = made["candidates"][0]["pass_b"]
+        self.assertEqual((c1["overall"], c1["display"]), (9, "Strong"))
+        self.assertIn("answers_the_question isn't a criterion of question: ignored", c1["parts"]["question"]["flags"])
+        self.assertIn("references_correct isn't a criterion of answer: ignored", c1["parts"]["answer"]["flags"])
+        key = next(o for o in c1["options"] if o["right"])
+        self.assertIn("no_giveaway isn't a criterion of feedback: ignored", key["parts"]["feedback"]["flags"])
+        self.assertIn("feedback of option 2: no_giveaway isn't a criterion of feedback: ignored", made["candidates"][0]["flags"])
+        for part in (c1["parts"]["question"], c1["parts"]["answer"], key["parts"]["feedback"]):
+            self.assertEqual((part["grade"], part["band"]), (9, [9, 10]))
+            self.assertEqual(part["capped_by"], "")
+            self.assertTrue(all(c["met"] == "yes" for c in part["checks"]), "the ignored one isn't among the checks")
+        goals = made["challenge"]["parts"]["fits_the_sim"]
+        self.assertIn("every_goal_served isn't a criterion of fits_the_sim: ignored", goals["flags"])
+        self.assertEqual((goals["grade"], made["challenge"]["dropped"]), (9, False))
+        self.assertEqual(made["counts"]["criteria_ignored"], 4)
+
     def test_a_grade_below_its_band_is_raised_not_dropped_without_evidence(self):
         """Was a documented hole (b2f): a bare 1 dropped the question. Since 2026-11-23 a grade of 1 or 2 needs a
         verified core no or a code cap (D.2), so the question is kept as Review, flagged, and no twin is audited."""

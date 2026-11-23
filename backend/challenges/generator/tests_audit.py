@@ -333,14 +333,14 @@ class TheValidatorTests(AuditBase):
         self.assertIsNone(self.broken(lambda r: r["questions"][0]["answer"]["checks"].pop(0)))
         self.assertIsNone(self.broken(lambda r: r["questions"][0]["answer"]["checks"].append(dict(r["questions"][0]["answer"]["checks"][0]))))
 
-    def test_a_criterion_of_another_part_is_malformed(self):
-        problem = self.broken(lambda r: r["questions"][0]["answer"]["checks"].append({"criterion": "one_task", "met": "yes", "quote": ""}))
-        self.assertIn("answer may check only key_follows_from_card, explanation_supports_key, holds_for_real_setup (not allowed: one_task)", problem)
+    def test_a_criterion_that_isnt_the_parts_own_is_accepted_here_and_flagged_later(self):
+        """Not malformed any more: verdict.judge_part ignores it and flags it (tests_verdict)."""
+        self.assertIsNone(self.broken(lambda r: r["questions"][0]["answer"]["checks"].append({"criterion": "one_task", "met": "no", "quote": "x"})))
 
     def test_conventions_stated_is_required_for_algebra_only(self):
         self.assertIn("conventions_stated", [c["criterion"] for c in self.good["questions"][2]["question"]["checks"]])
         self.assertIsNone(self.broken(lambda r: r["questions"][2]["question"]["checks"].pop()), "a missing one counts as unsure")
-        self.assertIn("not allowed", self.broken(lambda r: r["questions"][0]["question"]["checks"].append({"criterion": "conventions_stated", "met": "yes", "quote": ""})))
+        self.assertIsNone(self.broken(lambda r: r["questions"][0]["question"]["checks"].append({"criterion": "conventions_stated", "met": "yes", "quote": ""})), "ignored and flagged, not malformed")
 
     def test_a_written_question_has_the_written_answer_criteria(self):
         answer = self.good["questions"][1]["answer"]
@@ -388,23 +388,22 @@ class TheValidatorTests(AuditBase):
     def test_each_option_has_its_option_and_feedback_parts(self):
         for name in criteria.OPTION_PARTS:
             self.assertIn(f"questions.0.options.1.{name} is missing", self.broken(lambda r: r["questions"][0]["options"][1].pop(name)), name)
-        self.assertIn("option 1: option may check only", self.broken(lambda r: r["questions"][0]["options"][1]["option"]["checks"].append({"criterion": "one_task", "met": "yes", "quote": ""})))
+        self.assertIsNone(self.broken(lambda r: r["questions"][0]["options"][1]["option"]["checks"].append({"criterion": "one_task", "met": "yes", "quote": ""})))
 
     def test_no_giveaway_is_for_wrong_options_only(self):
         wrong, right = self.good["questions"][0]["options"][0], self.good["questions"][0]["options"][2]
         self.assertIn("no_giveaway", [c["criterion"] for c in wrong["feedback"]["checks"]])
         self.assertNotIn("no_giveaway", [c["criterion"] for c in right["feedback"]["checks"]])
-        self.assertIn("option 2: feedback may check only", self.broken(lambda r: r["questions"][0]["options"][2]["feedback"]["checks"].append({"criterion": "no_giveaway", "met": "yes", "quote": ""})))
+        self.assertIsNone(self.broken(lambda r: r["questions"][0]["options"][2]["feedback"]["checks"].append({"criterion": "no_giveaway", "met": "yes", "quote": ""})), "the keyed option's no_giveaway is ignored and flagged")
         self.assertIsNone(self.broken(lambda r: r["questions"][0]["options"][0]["feedback"]["checks"].pop(1)), "a missing one counts as unsure")
 
     def test_the_challenge_has_its_three_parts(self):
-        self.assertIn("challenge: builds may check only", self.broken(lambda r: r["challenge"]["builds"]["checks"].append({"criterion": "one_task", "met": "yes", "quote": ""})))
+        self.assertIsNone(self.broken(lambda r: r["challenge"]["builds"]["checks"].append({"criterion": "every_goal_served", "met": "yes", "quote": ""})))
         self.assertIn("challenge: goals_covered's grade must be a whole number from 1 to 10", self.broken(lambda r: r["challenge"]["goals_covered"].update(grade=0)))
 
     def test_every_problem_of_every_question_is_listed_together(self):
         def edit(r):
             r["questions"][0]["answer"].update(grade=0)
-            r["questions"][0]["question"]["checks"].append({"criterion": "key_follows_from_card", "met": "yes", "quote": ""})
             r["questions"][0]["resolution"] = "key_right"
             r["questions"][0]["options"].pop()
             r["questions"][1]["value"].update(grade=11)
@@ -415,7 +414,6 @@ class TheValidatorTests(AuditBase):
         problem = self.broken(edit)
         for part in (
             "c1: answer's grade must be a whole number from 1 to 10",
-            "c1: question may check only",
             "c1: the comparison agreed, so the resolution must be agreed",
             "c1: options must have one entry for each option",
             "c3: value's grade must be a whole number from 1 to 10",
@@ -424,7 +422,7 @@ class TheValidatorTests(AuditBase):
             "challenge: a pair must name two different chosen questions",
         ):
             self.assertIn(part, problem)
-        self.assertEqual(problem.count("; "), 7, "eight problems, joined")
+        self.assertEqual(problem.count("; "), 6, "seven problems, joined")
 
     def test_a_pair_names_two_different_chosen_questions(self):
         pair = {"ids": ["c1", "c3"], "problem": "gives_away_another", "quote": "the bulb", "why": "It gives it away."}

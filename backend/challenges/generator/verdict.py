@@ -61,7 +61,13 @@ def judge_part(part, answer_type, verify, *, right=False, extra_flags=(), checks
     """A part, banded: the grade pass B gave, the band its checks allow, the grade kept inside it, every check with
     its evidence (a quote and whether code found it), and the flags. The part's texts are filled in later."""
     rows = criteria.criteria_for(part["part"], answer_type, right=right)
-    banded = criteria.grade_part(rows, part["checks"] if checks is None else checks, part["grade"], verify)
+    checks = part["checks"] if checks is None else checks
+    banded = criteria.grade_part(rows, checks, part["grade"], verify)
+    # A criterion that isn't one of this part's own (no_giveaway on the keyed option, a criterion of another part) is not
+    # malformed: band_checks never looks at it, so it can't change a band; it is flagged here.
+    own = {name for name, _ in rows}
+    foreign = list(dict.fromkeys(c["criterion"] for c in checks if isinstance(c, dict) and c.get("criterion") not in own))
+    ignored = [f"{name} isn't a criterion of {part['part']}: ignored" for name in foreign]
     return {
         "part": part["part"],
         "given": banded.given,
@@ -70,7 +76,7 @@ def judge_part(part, answer_type, verify, *, right=False, extra_flags=(), checks
         "grade": banded.grade,
         "confidence": part["confidence"],
         "checks": banded.checks,
-        "flags": list(extra_flags) + banded.flags,
+        "flags": list(extra_flags) + ignored + banded.flags,
         "reason": "",
         "fix": "",
         "capped_by": "",

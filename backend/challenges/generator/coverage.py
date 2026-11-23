@@ -75,11 +75,11 @@ def part_rows(prefix):
     """The seven leaves of the one part shape, wherever it is used. Each part is a named, required field of its question
     or of the challenge, so none can be left out or named twice (strict mode: every property is required)."""
     return {
-        prefix + "checks.*.criterion": Checked((audit.part_problems,), "an enum; only the criteria of its part (a criterion not its own is malformed); one left out counts as unsure, one named twice counts once (criteria.band_checks)"),
+        prefix + "checks.*.criterion": Checked((verdict.judge_part, criteria.band_checks), "an enum; only the criteria of its part count: one that isn't the part's own is ignored and flagged (verdict.judge_part), one left out counts as unsure, one named twice counts once (criteria.band_checks); none is malformed"),
         prefix + "checks.*.met": Checked((criteria.band_checks,), "an enum (yes, no, unsure); decides the band the grade is kept inside"),
         prefix + "checks.*.quote": Quoted((criteria.Verifier, criteria.count_as), "a core no counts only when the quote is found in the question, the challenge or the card"),
         prefix + "reason": Guarded(policies.AUDIT_REASON, "author text policy; held back if it fails, the grade stands"),
-        prefix + "grade": Checked((audit.part_problems, criteria.grade_part), "a whole number 1-10; kept inside its band: capped above it, kept and flagged below it"),
+        prefix + "grade": Checked((audit.part_problems, criteria.grade_part), "a whole number 1-10 (anything else is malformed); kept inside its band: capped above it, kept and flagged below it"),
         prefix + "confidence": Checked((verdict.core_low,), "an enum (high, medium, low); a low one on a core part shows Review"),
         prefix + "fix": Guarded(policies.AUDIT_FIX, "author text policy; blank is fine; held back if it fails"),
     }
