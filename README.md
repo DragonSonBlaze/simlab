@@ -171,7 +171,7 @@ After "Run it from scratch" above, open http://localhost:5173:
 - No logins yet, so the author and teacher pages are open, and answers aren't linked to students (`FUTURE_SCOPE.md` §3).
 - The choice and written-answer metadata calls don't have their own eval yet (the algebra one does), and code can't catch a hint that gives the answer away in other words; the output guard catches the copies, the rest needs a person or a judge.
 - The algebra checker takes one final expression in LaTeX; the preview shows LaTeX errors before Submit. A visual maths editor is future scope.
-- Levels (b) and (c) aren't built; `FUTURE_SCOPE.md` §14 shows how (b) would reuse what's here.
+- Level (c) isn't built. Level (b) is in progress on this branch (`level-b`): the gate and the two-pass evaluator are built and tested with fake clients, with no real model call yet; see [`level-b/README.md`](level-b/README.md).
 
 ---
 
