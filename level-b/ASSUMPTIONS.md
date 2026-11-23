@@ -5,6 +5,7 @@ Where the task left a choice open, what I assumed, and the limits I know of. Lev
 ## Scope
 
 - **Level (b) is separate from level (a).** Level (a) is frozen on `submission-manav`. Level (b) builds on the same code on its own branch, reads level (a)'s code as a library, and changes none of its behaviour; the few additive touch points are in `DESIGN.md` §0.
+- **Not usable yet:** nobody can generate a question with AI, because call 1 isn't wired to the model; what's built and tested is everything around it, and the evaluator runs on the real model on my hand-written examples (FUTURE_SCOPE §0).
 - **Built so far: the generator's pure-code core** (the brief, the reply schema, the converters, the gate G1–G18, the crash-proofing and the example bank), all tested with no model call. The model calls, the pick, the editor hand-off and the eval are next. **Level (c) isn't attempted:** aiPlato's README calls it a stretch, and a solid level (a) and (b) come first.
 - **No problem PDFs in this version.** The author can give a topic. The three sample PDFs (a block on an incline, a block sliding down an incline, vector addition) match none of the five PhET sims, so there is nothing to test PDF-guided generation on until level (c) adds sims for them.
 - **Question types: multiple choice, written and algebra.** Numeric stays frozen, as in level (a). A question that uses a measurement is written the level (a) way: the student derives the formula, then uses it with their own measurement (like "Gravity on Planet X").

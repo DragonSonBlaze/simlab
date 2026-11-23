@@ -87,3 +87,10 @@ Each file is one example activity:
 ## Adding a simulation
 
 Write one activity in this format, run it through the same checks, try it in the sim, and drop the file in [`backend/challenges/generator/examples/`](../../backend/challenges/generator/examples/). No code changes: the generator also works for a sim with no file, using other sims' examples.
+
+## Known issues found by the checks (not fixed yet)
+
+- **Faraday, question 1 (predict):** level (a)'s AI check on Save (2026-11-23) said the set-up has the student drag the magnet in and let go, while the prompt asks about the magnet sitting still, so the moment to watch should be stated more clearly.
+- **Faraday, question 2 (explain):** in the real evaluator run, the blind pass said the question could have two answers, because which way the needle swings depends on how the meter is wired. The rubric never asks for a direction, so I think the question is fine, but the wording could say "how far" rather than leave direction open.
+- The 9 new examples (Faraday, Wave Interference, Charges and Fields) still haven't been tried in the live sims by me.
+

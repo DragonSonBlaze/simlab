@@ -2,7 +2,11 @@
 
 This branch, `level-b`, is my work on level (b). My level (a) submission is on `submission-manav`, unchanged, and can be reviewed without reading anything here. Level (b) *reads* level (a)'s code as a library (validation, the save checks, the LaTeX reader, the output guard, the LLM layer, `grade()`) and changes none of its behaviour. Level (c) isn't attempted: the task calls it a stretch.
 
-## Status, honestly
+## In short, honestly
+
+**Level (b) isn't usable yet: nobody can generate a question with AI.** There's no button, no endpoint and no command that does it, because the generating call (call 1) has never been wired to the model. What is built is everything around it: the brief from the sim card, call 1's prompt and its strict format, 18 code checks on whatever it writes, and a two-pass evaluator with code that decides keep or drop. The evaluator is the one part that runs on the real model today, and I ran it on my own **hand-written** example questions, not on AI-generated ones. If I had more time, the next step would be a command and then a "Generate with AI" button (about an hour of work); it's at the top of `FUTURE_SCOPE.md`.
+
+## Status
 
 | Part | Status |
 |---|---|
@@ -46,7 +50,7 @@ flowchart TD
 
 Green: code, built and tested. Blue: model calls, built (run for real on the examples). Orange, dashed: not built yet (call 1 against the model, the editor hand-off).
 
-**The rule throughout: what code can do, code does.** The model writes and grades; code decides. Every name the generator uses comes from a list built from the sim card, so it can't invent a control. Every value is checked against the card's ranges and options. Every algebra key is checked by SymPy. Every "no" the evaluator gives needs a quote code finds in the question or the card, or it counts as "unsure". Nothing reaches students until an author saves it.
+The diagram is the design; the status table above says which parts exist. **The rule throughout: what code can do, code does.** The model writes and grades; code decides. Every name the generator uses comes from a list built from the sim card, so it can't invent a control. Every value is checked against the card's ranges and options. Every algebra key is checked by SymPy. Every "no" the evaluator gives needs a quote code finds in the question or the card, or it counts as "unsure". Nothing reaches students until an author saves it.
 
 ### How one question is graded
 
@@ -94,7 +98,7 @@ flowchart TD
 - The fix: a criterion in the wrong part is ignored and flagged (it can't affect a grade, since only a part's own criteria count), and the prompt now says which criteria each part checks.
 
 **Run 3 (2026-11-23), after that fix: it works.** 10 calls (one pass A and one pass B per example), no failure, no retry, about $0.18; pass A 5–7 s and pass B 15–17 s per call.
-- **All 15 example questions were graded and kept: 15 of 15 passed** (`slots_passed`). 10 are Strong (9–10) and 5 are Review (4). All 5 challenges were kept, each graded 10 for how its questions build, fit the sim and cover the goals.
+- **All 15 example questions were graded and kept: 15 of 15 passed** (`slots_passed`). These are my hand-written examples, not AI-generated questions: the run shows the evaluator works, not yet how good the generator is. 10 are Strong (9–10) and 5 are Review (4). All 5 challenges were kept, each graded 10 for how its questions build, fit the sim and cover the goals.
 - **Every key was confirmed by two independent routes:** pass A, blind, matched all 10 choice and algebra keys, and pass B agreed with every key, including the 5 written questions in substance. No disagreement, nothing it couldn't compare.
 - **All 5 Reviews come from the model skipping checks, not from a flaw it found.**
   - In 3 algebra questions it used the written-question criteria for the answer, even though the prompt says not to. Code ignored those, so the real ones counted as missing, which means "unsure", which means a 4.
