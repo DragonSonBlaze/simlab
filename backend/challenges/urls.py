@@ -1,4 +1,4 @@
-from django.urls import path
+from django.urls import include, path
 
 from .add_challenge_views import AuthorChallengeDetailView, AuthorChallengeListView
 from .eval_views import EvalRunDetailView, EvalRunListView, LlmUsageView
@@ -31,4 +31,5 @@ urlpatterns = [
     path("evals/runs/", EvalRunListView.as_view()),
     path("evals/runs/<int:pk>/", EvalRunDetailView.as_view()),
     path("llm-usage/", LlmUsageView.as_view()),
+    path("author/", include("challenges.generator.urls")),  # level (b): POST author/generate/
 ]

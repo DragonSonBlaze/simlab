@@ -138,6 +138,15 @@ LLM_STAGES["metadata_algebra"] = {
 # effort (LLM_MODEL_SETTINGS), like every stage.
 LLM_STAGES["evaluate_solve"] = {"model": "gpt-5.4-mini", "prompt": "prompts/solve_blind_v1", "max_output_tokens": 6000, "deadline_s": 60}
 LLM_STAGES["evaluate_audit"] = {"model": "gpt-5.4-mini", "prompt": "prompts/audit_challenge_v1", "max_output_tokens": 10000, "deadline_s": 90}
+# Level (b), call 1 (challenges/generator/generate.py): writes the activity. Reasoning off so that temperature 0.7 is
+# accepted (it is rejected unless effort is none); the override applies to this stage only (llm.model_settings_for).
+LLM_STAGES["generate_challenge"] = {
+    "model": "gpt-5.4-mini",
+    "prompt": "prompts/generate_challenge_v1",
+    "max_output_tokens": 12000,
+    "deadline_s": 120,
+    "model_settings": {"reasoning": {"effort": "none"}, "temperature": 0.7},
+}
 # What code does with the evaluator's grades (EVALUATE_CALL §5-§6). Recorded with every run.
 # Max, 2026-11-22: decided, not tuned (level-b/DECISIONS.md D.1)
 GENERATOR_EVALUATOR = {
