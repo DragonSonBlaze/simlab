@@ -6,7 +6,7 @@ This branch, `level-b`, is my work on level (b). My level (a) submission is on `
 
 **An author can generate a challenge with AI, in a basic form.** On the author list, **Generate with AI** asks for a simulation and an optional topic; about a minute later the challenge opens in the level (a) editor, **unsaved**, with a note saying how many of its questions passed the checks. The author reviews it and presses Save as usual; nothing reaches students before that. Behind the button: one generating call, the 18 code checks, the two-pass evaluator and code that decides keep or drop.
 
-**What it is and isn't, yet:** it has been run for real once (2026-11-23, Faraday: 2 of 3 questions passed, the third slot empty because the code checks rejected both its versions; see "The real runs"). The evaluator has been run on my 15 hand-written examples (15 of 15 kept). There's no eval over many generated challenges yet, so no "x of N generated questions passed" figure beyond that one try; the generation runs synchronously (no stored run, no background job); and the "what was checked" panel in the editor is a one-line note, not the full report.
+**What it is and isn't, yet:** it has been run for real (2026-11-23, Faraday: 2 of 3 questions passed, the third slot empty because the code checks rejected both its versions; see "The real runs"), and I've checked it in the browser: the button generates a challenge and the editor opens it, unsaved, with its summary. The evaluator has been run on my 15 hand-written examples (15 of 15 kept). There's no eval over many generated challenges yet, so no "x of N generated questions passed" figure beyond that one try; the generation runs synchronously (no stored run, no background job); and the "what was checked" panel in the editor is a one-line note, not the full report.
 
 ## Status
 
@@ -19,7 +19,7 @@ This branch, `level-b`, is my work on level (b). My level (a) submission is on `
 | Every known failure exits gracefully (a permanent crash test) | built |
 | The evaluator on the real model | **works** (run 3, 2026-11-23): all 15 example questions graded, 15 of 15 kept (10 Strong, 5 Review), every key confirmed by the blind pass, no failed call. Runs 1 and 2 found two format problems, fixed in between: see "The real runs" below |
 | Call 1, the generating call, against the real model | **built** (b4): `POST /api/author/generate/`; run once for real |
-| The "Generate with AI" button and the editor hand-off | **built, basic** (b6): the result opens unsaved in the editor with a one-line summary |
+| The "Generate with AI" button and the editor hand-off | **built, basic** (b6), and checked in the browser: the result opens unsaved in the editor with a one-line summary |
 | Storing a generation run, a background runner, the full report in the editor | **designed, not built**: the endpoint is synchronous (about a minute) |
 | The eval ("how many problems passed", over many generated challenges) | **designed, not built**; one real generation so far |
 
