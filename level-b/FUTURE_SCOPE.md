@@ -137,4 +137,6 @@ Generated simulations report their state over `postMessage`, so a headless brows
 - **A moderation request for the evaluator's own texts,** in the runner's per-run request.
 - **A cheaper pass A for twins:** solve only the leaders first, and the twins only when one is dropped.
 - **Another model as the evaluator** (gpt-5.5), compared in the eval on how often its verdicts match mine.
+- **One exact list of criteria per part and per question type** in pass B's format (an algebra answer's criteria enum lists only its three; the right option's feedback has no `no_giveaway`). Run 3 showed the model still mixing criteria between parts despite the prompt; a format built per question would make that impossible, as named fields did for missing parts, and would also cut the enum count from about 487 to about 120.
+- **Watch for grade inflation:** run 3 graded almost every part 9–10 on good examples. On generated questions, compare its grades with mine before trusting the Strong label.
 

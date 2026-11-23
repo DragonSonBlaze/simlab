@@ -1,6 +1,6 @@
 # Level (b) design: generating a challenge from a simulation
 
-**Status (2026-11-23): the gate (b1–b1d) and the evaluator arm (b2) are built and tested (568 generator tests, level (a)'s 366 unchanged). The evaluator has run for real on the 5 examples (`README.md`, "The real runs"); call 1 isn't wired to the model yet.** Next: wiring call 1, the generation run, the runner, the editor hand-off and the eval.
+**Status (2026-11-23): the gate (b1–b1d) and the evaluator arm (b2) are built and tested (584 generator tests, level (a)'s 366 unchanged). The evaluator works on the real model: run 3 graded all 15 example questions, 15 of 15 kept, 10 Strong, every key confirmed (`README.md`, "The real runs"); call 1 isn't wired to the model yet.** Next: wiring call 1, the generation run, the runner, the editor hand-off and the eval.
 
 The task (aiPlato's README): the author picks a simulation, optionally with a topic or a problem PDF; the system generates the challenge from the sim card (statement, learning goals, questions, set-up steps and answer keys); the author reviews and edits it before students see it; it works for any simulation with a sim card, without code changes. Check that every answer is correct and that the simulation can show every scenario, say how, and say how many problems passed. Grade the answers.
 

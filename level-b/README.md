@@ -11,12 +11,12 @@ This branch, `level-b`, is my work on level (b). My level (a) submission is on `
 | The evaluator: pass A solves blind, pass B audits with the key, code decides | built and tested with fake model replies |
 | End-to-end tests of the whole pipeline (card → brief → reply → gate → evaluator → report) | built: `tests_feature.py`, 24 cases |
 | Every known failure exits gracefully (a permanent crash test) | built |
-| The evaluator on the real model | first run 2026-11-23: pass A worked on all 5 examples; pass B's format let the model skip parts, so nothing was graded. Fixed and re-run: see "The real runs" below |
+| The evaluator on the real model | **works** (run 3, 2026-11-23): all 15 example questions graded, 15 of 15 kept (10 Strong, 5 Review), every key confirmed by the blind pass, no failed call. Runs 1 and 2 found two format problems, fixed in between: see "The real runs" below |
 | Call 1, the generating call, against the real model | **not wired yet**: the prompt and every check on its reply are built |
 | Storing a generation run, the background runner, the editor hand-off | **designed, not built** |
 | The eval ("how many problems passed") | **designed, not built**: it needs call 1 |
 
-Tests: 934 backend tests pass (level (a)'s 366 unchanged). No unit test reaches OpenAI.
+Tests: 950 backend tests pass (level (a)'s 366 unchanged). No unit test reaches OpenAI.
 
 ## How it works
 
@@ -93,7 +93,17 @@ flowchart TD
 - Every pass B reply now had every part, so the format fix worked. My validator still rejected all 10, for a narrower reason: the model put some criteria in the wrong part (written-answer criteria on an algebra question; "no giveaway" on the right option's feedback; one part's criterion inside another's).
 - The fix: a criterion in the wrong part is ignored and flagged (it can't affect a grade, since only a part's own criteria count), and the prompt now says which criteria each part checks.
 
-**Run 3:** after that fix; results added here.
+**Run 3 (2026-11-23), after that fix: it works.** 10 calls (one pass A and one pass B per example), no failure, no retry, about $0.18; pass A 5–7 s and pass B 15–17 s per call.
+- **All 15 example questions were graded and kept: 15 of 15 passed** (`slots_passed`). 10 are Strong (9–10) and 5 are Review (4). All 5 challenges were kept, each graded 10 for how its questions build, fit the sim and cover the goals.
+- **Every key was confirmed by two independent routes:** pass A, blind, matched all 10 choice and algebra keys, and pass B agreed with every key, including the 5 written questions in substance. No disagreement, nothing it couldn't compare.
+- **All 5 Reviews come from the model skipping checks, not from a flaw it found.**
+  - In 3 algebra questions it used the written-question criteria for the answer, even though the prompt says not to. Code ignored those, so the real ones counted as missing, which means "unsure", which means a 4.
+  - In 1 choice question it left out "no giveaway" on three wrong options' feedback. Its reasons said the feedback doesn't give the answer away, but a missing core check is "unsure" by design.
+  - The rule did its job: no grade was kept above what its checks support. The fix would be a format with exactly one list of criteria per part and per question type (FUTURE_SCOPE §19).
+- **One question for a person:** pass A judged the Faraday written question to have two answers (which way the needle swings depends on how the meter is wired). The rubric never asks for a direction, so I think the question is fine.
+- **The model grades high.** Almost every part it graded was 9 or 10. These examples were chosen to be good, so that's expected here, but it's the first thing to watch when it grades generated questions (calibration: FUTURE_SCOPE §19).
+
+**All three runs cost about $0.74 in total.**
 
 ## Run it
 
