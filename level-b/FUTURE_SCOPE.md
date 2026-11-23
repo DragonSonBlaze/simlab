@@ -2,15 +2,14 @@
 
 What I would build after the first version of level (b), and how. Level (a)'s future scope is in the root `FUTURE_SCOPE.md`.
 
-## 0. Make it usable: generate a challenge with AI
+## 0. From basic to complete
 
-**Today.** Nobody can generate a question with AI: call 1 (the generating call) has never been wired to the model, and there's no command, endpoint or button. Everything around it is built and tested.
+**Built (2026-11-23):** call 1 is wired, `POST /api/author/generate/` runs the whole pipeline synchronously, and a Generate with AI button opens the result unsaved in the editor with a one-line summary.
 
-**With more time, I would have done, in this order:**
-1. **Wire call 1:** a `generate_challenge` stage in settings (reasoning off, temperature 0.7, 12,000 output tokens, 120 s) and a small `generate.py`: build the brief, send call 1 through `complete_json` with the per-sim format, then the gate, the evaluator and the report.
-2. **A command,** `manage.py generate_challenge --sim <id> [--topic …]`, printing the report ("x of 3 passed, and how each was checked") and the challenge. Then run it on the five sims for the README's "how many problems passed" (about 15 runs, under a dollar).
-3. **An endpoint** (`POST /api/author/generate/`) returning the unsaved challenge and its report.
-4. **A "Generate with AI" button** on the author list: pick a sim and a topic, wait a minute or two, and the result opens in the level (a) editor, unsaved, with the report beside it; the author edits and presses Save. Nothing reaches students before that.
+**With more time, I would have added:**
+1. **A command** (`manage.py generate_challenge --sim <id>`) and **the eval:** generate on the five sims with and without a topic (about 15 runs, under a dollar) and report "x of N generated questions passed", with my own labels on one run.
+2. **The stored run and a background job** (b3, b5): the request returns at once, the page polls, and the full report is kept.
+3. **The full "what was checked" panel** in the editor: per question, the gate's checks, the blind answer against the key, and pass B's parts with their quotes.
 
 ## 1. Ask the author what kind of question they want, and pick the examples at run time
 

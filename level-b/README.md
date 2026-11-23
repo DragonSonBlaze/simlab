@@ -4,7 +4,9 @@ This branch, `level-b`, is my work on level (b). My level (a) submission is on `
 
 ## In short, honestly
 
-**Level (b) isn't usable yet: nobody can generate a question with AI.** There's no button, no endpoint and no command that does it, because the generating call (call 1) has never been wired to the model. What is built is everything around it: the brief from the sim card, call 1's prompt and its strict format, 18 code checks on whatever it writes, and a two-pass evaluator with code that decides keep or drop. The evaluator is the one part that runs on the real model today, and I ran it on my own **hand-written** example questions, not on AI-generated ones. If I had more time, the next step would be a command and then a "Generate with AI" button (about an hour of work); it's at the top of `FUTURE_SCOPE.md`.
+**An author can generate a challenge with AI, in a basic form.** On the author list, **Generate with AI** asks for a simulation and an optional topic; about a minute later the challenge opens in the level (a) editor, **unsaved**, with a note saying how many of its questions passed the checks. The author reviews it and presses Save as usual; nothing reaches students before that. Behind the button: one generating call, the 18 code checks, the two-pass evaluator and code that decides keep or drop.
+
+**What it is and isn't, yet:** it has been run for real once (2026-11-23, Faraday: 2 of 3 questions passed, the third slot empty because the code checks rejected both its versions; see "The real runs"). The evaluator has been run on my 15 hand-written examples (15 of 15 kept). There's no eval over many generated challenges yet, so no "x of N generated questions passed" figure beyond that one try; the generation runs synchronously (no stored run, no background job); and the "what was checked" panel in the editor is a one-line note, not the full report.
 
 ## Status
 
@@ -16,11 +18,12 @@ This branch, `level-b`, is my work on level (b). My level (a) submission is on `
 | End-to-end tests of the whole pipeline (card → brief → reply → gate → evaluator → report) | built: `tests_feature.py`, 24 cases |
 | Every known failure exits gracefully (a permanent crash test) | built |
 | The evaluator on the real model | **works** (run 3, 2026-11-23): all 15 example questions graded, 15 of 15 kept (10 Strong, 5 Review), every key confirmed by the blind pass, no failed call. Runs 1 and 2 found two format problems, fixed in between: see "The real runs" below |
-| Call 1, the generating call, against the real model | **not wired yet**: the prompt and every check on its reply are built |
-| Storing a generation run, the background runner, the editor hand-off | **designed, not built** |
-| The eval ("how many problems passed") | **designed, not built**: it needs call 1 |
+| Call 1, the generating call, against the real model | **built** (b4): `POST /api/author/generate/`; run once for real |
+| The "Generate with AI" button and the editor hand-off | **built, basic** (b6): the result opens unsaved in the editor with a one-line summary |
+| Storing a generation run, a background runner, the full report in the editor | **designed, not built**: the endpoint is synchronous (about a minute) |
+| The eval ("how many problems passed", over many generated challenges) | **designed, not built**; one real generation so far |
 
-Tests: 950 backend tests pass (level (a)'s 366 unchanged). No unit test reaches OpenAI.
+Tests: 953 backend and 163 frontend tests pass (level (a)'s 366 backend tests unchanged). No unit test reaches OpenAI.
 
 ## How it works
 
@@ -43,12 +46,11 @@ flowchart TD
     classDef built fill:#e6f4ea,stroke:#2e7d32,color:#1b1b1b
     classDef llm fill:#e8f0fe,stroke:#1a73e8,color:#1b1b1b
     classDef next fill:#fff4e5,stroke:#e8710a,color:#1b1b1b,stroke-dasharray: 5 3
-    class B,D,F,G,I,K built
-    class E,H,J llm
-    class C,L,M next
+    class B,D,F,G,I,K,L,M built
+    class C,E,H,J llm
 ```
 
-Green: code, built and tested. Blue: model calls, built (run for real on the examples). Orange, dashed: not built yet (call 1 against the model, the editor hand-off).
+Green: code, built and tested. Blue: model calls, built and run for real. (The orange style marks steps not built yet; none of these are.)
 
 The diagram is the design; the status table above says which parts exist. **The rule throughout: what code can do, code does.** The model writes and grades; code decides. Every name the generator uses comes from a list built from the sim card, so it can't invent a control. Every value is checked against the card's ranges and options. Every algebra key is checked by SymPy. Every "no" the evaluator gives needs a quote code finds in the question or the card, or it counts as "unsure". Nothing reaches students until an author saves it.
 
@@ -109,6 +111,13 @@ flowchart TD
 
 **All three runs cost about $0.74 in total.**
 
+**Run 4 (2026-11-23), the first AI-generated challenge, through `POST /api/author/generate/` on Faraday:** 3 calls (generate, pass A, pass B), no failure, about $0.05.
+- The generator wrote "Induced Current in a Pickup Coil": two candidates for each of three questions.
+- **2 of 3 questions passed, both Strong (10):** a prediction ("If the magnet is strong but held still near the coil, what happens to the bulb?") and an explanation ("What do you observe when the magnet moves slowly, and what changes when it moves faster? Explain why.").
+- **The third slot is empty:** the code checks rejected both algebra versions before any model graded them: one used `\Delta\Phi` (not one LaTeX symbol) and its set-up steps left out a value; the other's derivation didn't hold line by line. That's the gate doing its job: nothing broken reached the editor.
+- One run is a demonstration, not an eval: the "how many passed" figure over many generations is the next step.
+
+
 ## Run it
 
 From `backend/`, with the containers up (setup as in the root README):
@@ -119,6 +128,8 @@ docker compose exec api python manage.py test challenges              # everythi
 docker compose exec api python manage.py evaluate_examples            # what a real run would do, no call
 docker compose exec api python manage.py evaluate_examples --yes      # the evaluator on the 5 examples: 10–15 calls, about 25 cents
 ```
+
+To generate with AI: open http://localhost:5173/author and press **Generate with AI** (about a minute and 5 cents per challenge), or `curl -X POST http://localhost:8000/api/author/generate/ -H 'Content-Type: application/json' -d '{"simulation": 2}'`.
 
 ## What I'd most like you to look at
 
@@ -149,10 +160,12 @@ backend/challenges/generator/
   validate.py, coverage.py                     every field of every model reply has a code check (tested)
   criteria.py, solve.py, audit.py, verdict.py  the evaluator: criteria and bands, pass A, pass B, grades → decisions
   evaluate.py, report.py                       the pick, the run, the report
+  generate.py, views.py, urls.py               call 1 and POST /api/author/generate/ (the whole pipeline, synchronous)
   examples/                                    the example bank (5 JSON files)
   tests_*.py                                   level (b)'s tests
 backend/challenges/prompts/generate_challenge_v1/, solve_blind_v1/, audit_challenge_v1/   the three prompts (drafts)
 backend/challenges/management/commands/evaluate_examples.py                             the evaluator over the examples
+frontend/src/pages/AuthorList.jsx (Generate with AI), AddChallenge.jsx (opens the result unsaved), authoring/generated.js
 ```
 
 ## Reading order

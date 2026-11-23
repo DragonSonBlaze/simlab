@@ -1,6 +1,6 @@
 # Level (b) design: generating a challenge from a simulation
 
-**Status (2026-11-23): not usable yet: nobody can generate a question with AI, because call 1 isn't wired to the model (no command, endpoint or button).** The gate (b1–b1d) and the evaluator arm (b2) are built and tested (584 generator tests, level (a)'s 366 unchanged), and the evaluator works on the real model: on my 15 hand-written example questions it kept 15 of 15, 10 Strong, every key confirmed (`README.md`, "The real runs"). Everything below §3 step 2 that depends on a generated challenge (the run record, the runner, the editor hand-off, the eval) is design. Next: FUTURE_SCOPE §0.
+**Status (2026-11-23): usable in a basic form.** An author can press Generate with AI; call 1, the gate (b1–b1d), the evaluator (b2) and a synchronous endpoint (b4) produce a challenge that opens unsaved in the editor (b6). Run for real once (Faraday: 2 of 3 passed, one slot empty by the gate), and the evaluator on my 15 hand-written examples (15 of 15 kept). Not built: the stored generation run (b3), a background runner (b5), the full report in the editor, the eval (b7). 953 backend and 163 frontend tests; level (a)'s 366 unchanged.
 
 The task (aiPlato's README): the author picks a simulation, optionally with a topic or a problem PDF; the system generates the challenge from the sim card (statement, learning goals, questions, set-up steps and answer keys); the author reviews and edits it before students see it; it works for any simulation with a sim card, without code changes. Check that every answer is correct and that the simulation can show every scenario, say how, and say how many problems passed. Grade the answers.
 
@@ -33,7 +33,8 @@ Level (b) is a separate design on a separate branch. It **reads** level (a)'s co
 **Additive touch points in level (a) files** (each a new line or a new branch; no existing behaviour changes, and level (a)'s 366 backend and 161 frontend tests must still pass):
 - `challenges/urls.py`: include the generator's URLs.
 - `simlab/settings.py`: new entries in `LLM_STAGES` (`generate_challenge`, `evaluate_solve`, `evaluate_audit`) and one dict, `GENERATOR_EVALUATOR` (the evaluator's thresholds; `DECISIONS.md` D.1). The two evaluator entries and the dict are added (b2).
-- `evaluation.py`: one new entry in `TASKS` (`generate_challenge`).
+- `evaluation.py`: one new entry in `TASKS` (`generate_challenge`), for the eval (next).
+- `tests_llm.py` (level (a)'s test): one line exempts the `generate_challenge` stage from the check that no stage overrides its model's settings, because call 1 needs reasoning off and a temperature.
 - `models.py` + a migration: a new `GenerationRun` table, and a nullable `generation_run` link on `LLMCall` (the README asks for every call to be linked to its challenge or eval run; a generation's calls happen before there is a challenge). `complete_json()` gains an optional `generation_run=` argument; existing callers don't pass it.
 - Frontend: a route `/author/generate`, a **Generate** button on the author list, and in `AddChallenge.jsx` one more starting state (`?generated=<id>`, next to the existing `?sample=1`) plus a read-only report panel.
 
@@ -313,9 +314,9 @@ About 5 cents and one to one and a half minutes per challenge on mini; about 7×
 | b1d | The gate tightened (Prompt 1: G4, G6, G7, G8, G10, G11, G16, the length cue, the Wave example) | no | built (`ed60d71`…`107ad8e`) |
 | b2 | The evaluator: pass A, pass B, verdict, the pick, the report, coverage, the golden regression; `manage.py evaluate_examples`; then an end-to-end review's fix round (b2f) and the feature tests; then b2g, no drop without evidence and `fits_the_sim` core (DECISIONS D.2) | faked in tests | built (`2a117c2`, `f5a3bae`…`4b0e463`, `6a66ef1`…`c9b7e34`, `299f272`) |
 | b3 | `GenerationRun`, the `LLMCall` link, migration | no | next |
-| b4 | Call 1 wired: the request with `generate_challenge_v1` | faked in tests | next |
+| b4 | Call 1 wired: `generate.py` and a synchronous `POST /api/author/generate/` (brief → call 1 → gate → evaluator → the editor's form) | faked in tests; run once for real | built (`15e9f5d`) |
 | b5 | Runner and API; the runner wraps the whole run, so any error (including the database) marks it failed with a reason | faked in tests | next |
-| b6 | Frontend: Generate page, `?generated=` in the editor, the report panel | no | next |
+| b6 | Frontend: a Generate with AI button and dialog on the author list; the result opens unsaved in the editor with a one-line summary (router state, not `?generated=`); the full report panel is next | no | built, basic (`dcbe61a`) |
 | b7 | The eval, first real runs | yes, small | next |
 | b8 | Docs updated with the results | no | next |
 
