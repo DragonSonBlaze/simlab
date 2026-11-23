@@ -1,73 +1,144 @@
 # SimLab level (b): generate a challenge from a simulation
 
-**Status (2026-11-23): the gate (b1–b1d) and the evaluator arm (b2) are built and tested with fake clients; no real model call has been made.** Built: the brief, the reply schema, the converters, the gate G1–G18, every known failure exiting gracefully, and the two-pass evaluator (pass A solves blind, pass B audits with the key; code turns their grades into drops, the pick and the report). Next: Max reads the prompt drafts, then the evaluator runs for real on the 5 examples; then the generation run, wiring call 1, the runner, the editor hand-off and the eval. Build steps and commits: `DESIGN.md` §12.
+This branch, `level-b`, is my work on level (b). My level (a) submission is on `submission-manav`, unchanged, and can be reviewed without reading anything here. Level (b) *reads* level (a)'s code as a library (validation, the save checks, the LaTeX reader, the output guard, the LLM layer, `grade()`) and changes none of its behaviour. Level (c) isn't attempted: the task calls it a stretch.
 
-**Separate from level (a).** My level (a) submission is on the branch `submission-manav` and is unchanged. Level (b) lives on the branch `level-b`, which starts from the same commit. It *reads* level (a)'s code as a library (validation, the save checks, the LaTeX reader, the output guard, the LLM layer, the editor) and changes none of level (a)'s behaviour. The few additive touch points (a route, a button, a settings entry) are listed in [`DESIGN.md`](DESIGN.md) §0. Level (a) can be reviewed without reading anything here, and this folder can be read without knowing level (a) in detail.
+## Status, honestly
 
-## The idea in one paragraph
+| Part | Status |
+|---|---|
+| Design, assumptions, research, the example bank (15 questions over the 5 sims) | done |
+| The gate: 18 code checks on everything the generator writes (G1–G18) | built and tested |
+| The evaluator: pass A solves blind, pass B audits with the key, code decides | built and tested with fake model replies |
+| End-to-end tests of the whole pipeline (card → brief → reply → gate → evaluator → report) | built: `tests_feature.py`, 24 cases |
+| Every known failure exits gracefully (a permanent crash test) | built |
+| The evaluator on the real model | first run 2026-11-23: pass A worked on all 5 examples; pass B's format let the model skip parts, so nothing was graded. Fixed and re-run: see "The real runs" below |
+| Call 1, the generating call, against the real model | **not wired yet**: the prompt and every check on its reply are built |
+| Storing a generation run, the background runner, the editor hand-off | **designed, not built** |
+| The eval ("how many problems passed") | **designed, not built**: it needs call 1 |
 
-**Examples first.** Each simulation has a small bank of example questions, checked by code, each with a short description of what it uses: the topic, the concepts, the controls it sets, what the student observes. To generate a challenge, code builds a brief from the sim card (every control with its range or its options) and picks examples; **one creative call** writes two candidate questions for each slot in the same shape as the examples; **code checks the format and every value against the card**; **one careful, blind call** answers each surviving candidate without seeing its key and flags anything a student couldn't do in the sim; code keeps the best candidate per slot. The result opens **in the level (a) editor, unsaved**: the author reviews it next to the live simulation, edits it, and publishes it with Save. Until then, no student can see it.
+Tests: 934 backend tests pass (level (a)'s 366 unchanged). No unit test reaches OpenAI.
 
+## How it works
+
+```mermaid
+flowchart TD
+    A["Author picks a sim<br/>(+ topic, number of questions)"] --> B["CODE · brief<br/>card → controls with ranges or options,<br/>observables, physics; pick examples"]
+    B --> C["CALL 1 · generate<br/>facts and goals first, then 2 candidates per slot,<br/>every reason before its decision · strict JSON"]
+    C --> D["CODE · the gate, G1–G18<br/>format · names · ranges · options · observables ·<br/>keys parse · quotes on the card · leaks · copies"]
+    D --> E["CALL 2a · pass A, solve blind<br/>answers every candidate without the key;<br/>options shuffled"]
+    E --> F["CODE · compare with the key<br/>agreed / disagreed / couldn't compare"]
+    F --> G["CODE · pick a leader per slot"]
+    G --> H["CALL 2b · pass B, audit with the key<br/>grades each leader part by part,<br/>and the challenge as a whole"]
+    H --> I["CODE · verdict<br/>bands · caps · overall · drop under 2.5"]
+    I -->|"a leader dropped"| J["CALL 2b again · its twin"]
+    J --> I
+    I --> K["CODE · the report<br/>how each question was checked; how many passed"]
+    K --> L["The level (a) editor, unsaved,<br/>with a 'what was checked' panel"]
+    L -->|"the author edits and presses Save"| M["Students see it"]
+
+    classDef built fill:#e6f4ea,stroke:#2e7d32,color:#1b1b1b
+    classDef llm fill:#e8f0fe,stroke:#1a73e8,color:#1b1b1b
+    classDef next fill:#fff4e5,stroke:#e8710a,color:#1b1b1b,stroke-dasharray: 5 3
+    class B,D,F,G,I,K built
+    class E,H,J llm
+    class C,L,M next
 ```
-author: sim (+ topic, number of questions, mix)
-   │
-   ▼
-CODE   brief: card → controls with ranges/options, observables; pick examples
-   │
-   ▼
-CALL 1 generate (creative: temperature on, reasoning off): facts and goals first,
-       then 2 candidates per slot, every reason written before its decision
-   │
-   ▼
-CODE   gate: format, names, ranges, options, observables, keys parse, leaks, novelty
-   │
-   ▼
-CALL 2 evaluate, in two passes (careful: reasoning low, no temperature):
-       pass A answers every candidate blind; pass B grades each slot's leader part by part,
-       with the key in front of it and the blind answer beside it
-   │
-   ▼
-CODE   compare blind answers with the keys; bands, caps, the overall, drops; the pick;
-       a dropped leader's twin gets one more pass B; empty slots stay empty
-   │
-   ▼
-EDITOR the level (a) editor, prefilled and unsaved, with a "what was checked" panel
-   │ author edits, then Save (level (a)'s own save, checks and metadata)
-   ▼
-students see it
+
+Green: code, built and tested. Blue: model calls, built (run for real on the examples). Orange, dashed: not built yet (call 1 against the model, the editor hand-off).
+
+**The rule throughout: what code can do, code does.** The model writes and grades; code decides. Every name the generator uses comes from a list built from the sim card, so it can't invent a control. Every value is checked against the card's ranges and options. Every algebra key is checked by SymPy. Every "no" the evaluator gives needs a quote code finds in the question or the card, or it counts as "unsure". Nothing reaches students until an author saves it.
+
+### How one question is graded
+
+```mermaid
+flowchart LR
+    P["Pass B, one part<br/>(e.g. 'the sim can show it')"] --> C1["checks:<br/>each criterion yes / no / unsure,<br/>with a quote"]
+    C1 --> V{"Code verifies<br/>each quote"}
+    V -->|"found"| BND["The band its checks allow<br/>all yes → 9–10<br/>core yes, 1 other not → 7–8<br/>core yes, more not → 5–6<br/>core unsure → 3–4<br/>core no, quote verified → 1–2"]
+    V -->|"not found"| U["the 'no' counts<br/>as 'unsure'"] --> BND
+    BND --> CAP["grade capped<br/>at the band's top"]
+    CAP --> ANS["the answer part is also capped by<br/>pass A vs the key, and pass B's verdict"]
+    ANS --> OV["overall = the lowest core part"]
+    OV --> D{"under 2.5?"}
+    D -->|"yes"| DR["Dropped, with the part that set it"]
+    D -->|"no"| KP["Kept · Strong 8–10 · Review 3–7"]
 ```
 
-Two calls per challenge, one to generate and one to evaluate what was generated (pass A once, pass B once or twice: up to four model requests), all logged in `LLMCall`; everything else is code. The generating call explains before it decides (the facts it uses, quoted from the card, then each reason before its answer), in strict JSON, and code validates every field it returns.
+### How each slot gets its question
 
-## What's here
+```mermaid
+flowchart TD
+    S["A slot: 2 candidates"] --> G{"passed the gate?"}
+    G -->|"neither"| E["Empty slot, with the reasons"]
+    G -->|"one or both"| L["Leader: agreed with pass A first,<br/>then pass A's reports, then fewer warnings"]
+    L --> B["Pass B audits the leader"]
+    B -->|"kept"| K["The slot's question"]
+    B -->|"dropped"| T{"a twin that<br/>passed the gate?"}
+    T -->|"yes"| TB["Pass B audits the twin"] -->|"kept"| K
+    TB -->|"dropped"| E
+    T -->|"no"| E
+    E --> CH{"more than half<br/>the slots empty?"}
+    CH -->|"yes"| X["The challenge is dropped:<br/>nothing opens in the editor"]
+```
+
+## The real runs
+
+**Run 1 (2026-11-23), the evaluator on the 5 example activities:** 15 calls, about $0.24.
+- Pass A, blind, answered all 15 questions; it matched every choice and algebra key (10 of 10), and the 5 written ones went to pass B to compare in substance.
+- Pass B failed on all 10 calls: its format was a free list of parts, so the model left most of them out; my validator rejected every reply, and every question ended "not evaluated" (failing closed, as designed: nothing was kept or dropped wrongly).
+- The fix: every part is now a named, required field, so strict mode won't let the model skip one.
+
+**Run 2:** after the fix; results added here.
+
+## Run it
+
+From `backend/`, with the containers up (setup as in the root README):
+
+```bash
+docker compose exec api python manage.py test challenges.generator    # level (b)'s tests, no OpenAI call
+docker compose exec api python manage.py test challenges              # everything, level (a)'s 366 included
+docker compose exec api python manage.py evaluate_examples            # what a real run would do, no call
+docker compose exec api python manage.py evaluate_examples --yes      # the evaluator on the 5 examples: 10–15 calls, about 25 cents
+```
+
+## What I'd most like you to look at
+
+- **The evaluator's design** ([`EVALUATE_CALL.md`](EVALUATE_CALL.md)): a blind pass, an audit with the key, and code that keeps every grade inside what its own checklist allows. It's the answer to "check that every answer is correct and that the simulation can show every scenario".
+- **The gate** ([`DESIGN.md`](DESIGN.md) §3 step 3): 18 checks, all code, built from the sim card, so the same code works for any sim with a card.
+- **The examples first** ([`examples/README.md`](examples/README.md)): 15 hand-checked questions that are the few-shot data, the base for tests that break them on purpose, and the reference for copies.
+- **The tests:** `tests_feature.py` runs the whole pipeline end to end; `tests_seeded_defects.py` breaks every example in 14 ways and checks each is caught; `tests_never_crash.py` breaks every field of a reply in 16 ways.
+
+## The documents
 
 | File | What it holds |
 |---|---|
-| [`DESIGN.md`](DESIGN.md) | The system design: inputs, the pipeline step by step, both calls with their checklists, every code check, the hand-off to the author, the data model, the planned code layout, the eval, cost, and the decisions still open |
-| [`EVALUATE_CALL.md`](EVALUATE_CALL.md) | Call 2 in full: pass A (solve blind) and pass B (audit with the answer), every field and its code check, the criteria and bands, the caps, the overall, the pick and failing closed |
+| [`DESIGN.md`](DESIGN.md) | The system design: inputs, the pipeline step by step, every code check, the evaluator, the hand-off to the author, the data, the code layout, the eval, cost, the build steps and the open decisions |
+| [`GENERATE_CALL.md`](GENERATE_CALL.md) | Call 1 in full: "explain, then decide", what it receives, every field it returns with its code check, the prompt's outline, a worked candidate |
+| [`EVALUATE_CALL.md`](EVALUATE_CALL.md) | Call 2 in full: pass A and pass B, every field and its code check, the criteria and bands, the caps, the overall, the pick, failing closed, the report |
 | [`DECISIONS.md`](DECISIONS.md) | The evaluator's thresholds, its scale, and the definitions of a good question, a wrong option and good feedback |
-| [`GENERATE_CALL.md`](GENERATE_CALL.md) | Call 1 in full: the "explain, then decide" philosophy, what it receives, every field it returns in order with the code check for each, the prompt's outline and a worked candidate |
 | [`ASSUMPTIONS.md`](ASSUMPTIONS.md) | Where the task left a choice open, what I assumed, and the known limits |
-| [`FUTURE_SCOPE.md`](FUTURE_SCOPE.md) | What I would build after this version, and how |
-| [`RESEARCH.md`](RESEARCH.md) | What I studied, what I took from it, the temperature check and what checking the examples taught me |
-| [`examples/`](examples/) (the JSON files are in [`backend/challenges/generator/examples/`](../backend/challenges/generator/examples/)) | One basic activity of three questions per simulation (15 questions), with metadata. [`examples/README.md`](examples/README.md) explains the format and how they were checked |
+| [`RESEARCH.md`](RESEARCH.md) | What I studied and what I took from it |
+| [`FUTURE_SCOPE.md`](FUTURE_SCOPE.md) | What I would build next, and how |
+| [`examples/README.md`](examples/README.md) | The example bank's format and how it was checked; the files are in [`backend/challenges/generator/examples/`](../backend/challenges/generator/examples/) |
 
 ## Code layout
 
 ```
-backend/challenges/generator/        the level (b) package (built: brief, schema, convert, gate, criteria,
-                                     solve, audit, verdict, evaluate, report, coverage, safety; next: generate, runner, views)
-backend/challenges/generator/examples/   the example bank
-backend/challenges/prompts/generate_challenge_v1/, solve_blind_v1/, audit_challenge_v1/   drafts, never run
-backend/challenges/management/commands/evaluate_examples.py   the evaluator over the 5 examples (built; not run for real yet)
-backend/challenges/evals/generate_challenge/        cases, seeded defects, my labels (next)
-frontend/src/pages/GenerateChallenge.jsx             the Generate form and progress (next)
-frontend/src/components/author/GenerationReport.jsx  "what was checked", shown in the editor (next)
+backend/challenges/generator/
+  brief.py, bank.py, schema.py, convert.py     the brief from the card, the example bank, call 1's format, conversions
+  gate.py, folding.py, policies.py, safety.py  the 18 checks, quote tolerance, text policies, the never-crash net
+  validate.py, coverage.py                     every field of every model reply has a code check (tested)
+  criteria.py, solve.py, audit.py, verdict.py  the evaluator: criteria and bands, pass A, pass B, grades → decisions
+  evaluate.py, report.py                       the pick, the run, the report
+  examples/                                    the example bank (5 JSON files)
+  tests_*.py                                   level (b)'s tests
+backend/challenges/prompts/generate_challenge_v1/, solve_blind_v1/, audit_challenge_v1/   the three prompts (drafts)
+backend/challenges/management/commands/evaluate_examples.py                             the evaluator over the examples
 ```
 
 ## Reading order
 
 1. This file.
-2. [`examples/README.md`](examples/README.md), then one example file, e.g. [`faradays-pickup-coil.json`](../backend/challenges/generator/examples/faradays-pickup-coil.json).
-3. [`DESIGN.md`](DESIGN.md), then [`GENERATE_CALL.md`](GENERATE_CALL.md).
+2. [`examples/README.md`](examples/README.md), then one example, e.g. [`faradays-pickup-coil.json`](../backend/challenges/generator/examples/faradays-pickup-coil.json).
+3. [`DESIGN.md`](DESIGN.md), then [`GENERATE_CALL.md`](GENERATE_CALL.md) and [`EVALUATE_CALL.md`](EVALUATE_CALL.md).
 4. [`ASSUMPTIONS.md`](ASSUMPTIONS.md), [`RESEARCH.md`](RESEARCH.md), [`FUTURE_SCOPE.md`](FUTURE_SCOPE.md).

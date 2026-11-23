@@ -1,5 +1,7 @@
 # SimLab: my level (a) submission
 
+> **This branch (`level-b`) adds my level (b) work: start at [`level-b/README.md`](level-b/README.md).** My level (a) submission below is unchanged; it's also on `submission-manav`.
+
 Thank you for taking the time to review this. This part of the README is my submission: what I built, how it fits together, and where to look first. aiPlato's original README follows below, unchanged, with the setup steps.
 
 **In one paragraph.** Authors write simulation-based challenges in an editor that sits next to the live PhET simulation and its sim card. Every question is graded with useful feedback, and code decides everything it can: multiple-choice answers never touch an LLM, SymPy makes every algebra verdict and score (an LLM only words the feedback when code can't name the mistake), and written answers use exactly one LLM call whose output code checks before a student sees it. LLM work is moved to authoring time wherever possible, every LLM-written sentence passes one output guard, every call is logged, and the text grader and both algebra LLM tasks have evals whose runs can be compared.
