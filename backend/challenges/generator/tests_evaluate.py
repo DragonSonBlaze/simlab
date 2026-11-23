@@ -40,7 +40,7 @@ def drop(*cand_ids):
     def edit(payload, honest):
         for cand_id in cand_ids:
             if any(q["id"] == cand_id for q in honest["questions"]):
-                part = next(p for p in find(honest, cand_id)["parts"] if p["part"] == "question")
+                part = find(honest, cand_id)["question"]
                 check = next(c for c in part["checks"] if c["criterion"] == "one_task")
                 check.update(met="no", quote=quote_of(payload, cand_id))
         return honest
@@ -234,7 +234,7 @@ class TheTwinTests(EvaluateBase):
 class TheChallengeTests(EvaluateBase):
     def challenge_grade(self, name, grade):
         def edit(payload, honest):
-            next(p for p in honest["challenge"]["parts"] if p["part"] == name)["grade"] = grade
+            honest["challenge"][name]["grade"] = grade
             return honest
 
         self.fake.edits["evaluate_audit"] = edit
@@ -244,7 +244,7 @@ class TheChallengeTests(EvaluateBase):
         statement = " ".join(self.reply_["statement"].split()[:5])
 
         def edit(payload, honest):
-            part = next(p for p in honest["challenge"]["parts"] if p["part"] == "fits_the_sim")
+            part = honest["challenge"]["fits_the_sim"]
             part["checks"][0].update(met="no", quote=statement)
             part["grade"] = 2
             return honest

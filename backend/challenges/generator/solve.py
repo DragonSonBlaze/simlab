@@ -9,6 +9,7 @@ passes the result to pass B. Pass A's answer is never trusted: it is one more in
 Everything the model returns is checked by code; the table of checks is in coverage.py (§8).
 """
 
+import json
 import random
 from dataclasses import dataclass, field
 
@@ -344,6 +345,16 @@ class SolveResult:
     error: str = ""  # the short code when it failed: timeout, rate_limit, bad_json, invalid: ..., incomplete:...
     entries: dict = field(default_factory=dict)  # candidate id -> the checked entry (read_item)
     payload: dict = field(default_factory=dict)  # what was sent, for the report
+    reply_excerpt: str = ""  # when the call failed validation after its retry: the last reply, cut short (never kept for a call that worked)
+
+
+EXCERPT_CHARS = 4000
+
+
+def excerpt(reply):
+    """A failed reply as text, cut to EXCERPT_CHARS, for the report (never kept for a call that worked)."""
+    text = json.dumps(reply, ensure_ascii=False)
+    return text if len(text) <= EXCERPT_CHARS else text[:EXCERPT_CHARS] + "..."
 
 
 def run(card, plan, cands, *, challenge=None, eval_run=None):
@@ -353,20 +364,29 @@ def run(card, plan, cands, *, challenge=None, eval_run=None):
     if not cands:
         return SolveResult(ok=True)
     sent = payload(card, plan, cands)
+    last = {}
+
+    def validate(result):
+        last["reply"] = result  # the reply of the latest attempt that reached the validator
+        check(result)
+
     try:
+        check = validator(cands)
         result = llm.complete_json(
             STAGE,
             llm.load_prompt(settings.LLM_STAGES[STAGE]["prompt"]),
             sent,
             reply_schema([cand.id for cand in cands]),
-            validate=validator(cands),
+            validate=validate,
             challenge=challenge,
             eval_run=eval_run,
         )
         by_id = {cand.id: cand for cand in cands}
         return SolveResult(ok=True, entries={item["id"]: read_item(by_id[item["id"]], item, card) for item in result["candidates"]}, payload=sent)
     except llm.LLMError as error:
-        return SolveResult(ok=False, error=str(error), payload=sent)
+        # Only a failure of the validator (its message starts "invalid:") has a reply worth keeping.
+        kept = excerpt(last["reply"]) if "reply" in last and str(error).startswith("invalid:") else ""
+        return SolveResult(ok=False, error=str(error), payload=sent, reply_excerpt=kept)
     except Exception as exc:
         if not safety.net_on():
             raise

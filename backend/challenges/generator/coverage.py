@@ -71,15 +71,15 @@ SOLVE = {
 # --- Pass B (audit.py, verdict.py) ----------------------------------------------------------------------------
 
 
-def part_rows(prefix, where):
-    """The seven leaves of the one part shape, wherever it is used (`where` names it in the reasons)."""
+def part_rows(prefix):
+    """The seven leaves of the one part shape, wherever it is used. Each part is a named, required field of its question
+    or of the challenge, so none can be left out or named twice (strict mode: every property is required)."""
     return {
-        prefix + "part": Checked((audit.parts_problem,), f"an enum; each part {where} requires appears exactly once, no other"),
-        prefix + "checks.*.criterion": Checked((audit.part_problem,), "an enum; only the criteria of its part (a criterion not its own is malformed); one left out counts as unsure, one named twice counts once (criteria.band_checks)"),
+        prefix + "checks.*.criterion": Checked((audit.part_problems,), "an enum; only the criteria of its part (a criterion not its own is malformed); one left out counts as unsure, one named twice counts once (criteria.band_checks)"),
         prefix + "checks.*.met": Checked((criteria.band_checks,), "an enum (yes, no, unsure); decides the band the grade is kept inside"),
         prefix + "checks.*.quote": Quoted((criteria.Verifier, criteria.count_as), "a core no counts only when the quote is found in the question, the challenge or the card"),
         prefix + "reason": Guarded(policies.AUDIT_REASON, "author text policy; held back if it fails, the grade stands"),
-        prefix + "grade": Checked((audit.part_problem, criteria.grade_part), "a whole number 1-10; kept inside its band: capped above it, kept and flagged below it"),
+        prefix + "grade": Checked((audit.part_problems, criteria.grade_part), "a whole number 1-10; kept inside its band: capped above it, kept and flagged below it"),
         prefix + "confidence": Checked((verdict.core_low,), "an enum (high, medium, low); a low one on a core part shows Review"),
         prefix + "fix": Guarded(policies.AUDIT_FIX, "author text policy; blank is fine; held back if it fails"),
     }
@@ -89,7 +89,7 @@ Q = "questions.*."
 AUDIT = {
     Q + "id": Checked((audit.validator,), "an enum of the audited ids; each exactly once"),
     Q + "resolution": Checked((audit.resolution_problem, verdict.answer_caps), "an enum; consistent with code's comparison; sets the answer's cap (§6.1)"),
-    Q + "options.*.option": Checked((audit.question_problem,), "one entry per option, numbered 0 to n-1, for a choice question; none for the others"),
+    Q + "options.*.number": Checked((audit.question_problems,), "one entry per option, numbered 0 to n-1, for a choice question; null or ignored for the others (audit.internal)"),
     Q + "options.*.type": Checked((criteria.apply_type_rules,), "an enum of the option types; also_correct forces is_what_it_claims to no, filler forces plausible to no"),
     Q + "overall_feedback": Guarded(policies.AUDIT_OVERALL, "author text policy; held back if it fails"),
     "challenge.pairs.*.ids.*": Checked((audit.validator, verdict.judge_challenge), "two different chosen ids; a pair naming a question no longer chosen is ignored"),
@@ -97,6 +97,9 @@ AUDIT = {
     "challenge.pairs.*.quote": Quoted((criteria.Verifier, verdict.judge_challenge), "a pair counts (caps builds) only when the quote is found in the challenge's or a chosen question's text"),
     "challenge.pairs.*.why": Guarded(policies.AUDIT_PAIR_WHY, "author text policy; held back if it fails, the pair stands"),
 }
-AUDIT.update(part_rows(Q + "parts.*.", "needs"))
-AUDIT.update(part_rows(Q + "options.*.parts.*.", "(option and feedback) needs"))
-AUDIT.update(part_rows("challenge.parts.*.", "(builds, fits_the_sim, goals_covered) needs"))
+for name in (*criteria.QUESTION_PARTS, criteria.SET_PART):
+    AUDIT.update(part_rows(Q + name + "."))
+for name in criteria.OPTION_PARTS:
+    AUDIT.update(part_rows(Q + "options.*." + name + "."))
+for name in criteria.CHALLENGE_PARTS:
+    AUDIT.update(part_rows("challenge." + name + "."))

@@ -196,9 +196,10 @@ def measure(node, depth=0):
     return deepest, properties, enums, chars
 
 
-def strict_problems(node, path="the reply"):
+def strict_problems(node, path="the reply", max_properties=MAX_OBJECT_PROPERTIES):
     """What strict mode would refuse in this schema: unsupported keywords, an object that isn't strict, an
-    empty enum, or a schema over the limits above. [] when it's fine."""
+    empty enum, or a schema over the limits above. [] when it's fine. `max_properties` is for a schema OpenAI was
+    checked live to accept above the old limit (pass B's: audit.MAX_PROPERTIES)."""
     found = []
 
     def walk(sub, where):
@@ -221,8 +222,8 @@ def strict_problems(node, path="the reply"):
     deepest, properties, enums, chars = measure(node)
     if deepest > MAX_NESTING:
         found.append(f"the schema nests {deepest} levels deep, over {MAX_NESTING}")
-    if properties > MAX_OBJECT_PROPERTIES:
-        found.append(f"the schema has {properties} properties, over {MAX_OBJECT_PROPERTIES}")
+    if properties > max_properties:
+        found.append(f"the schema has {properties} properties, over {max_properties}")
     if enums > MAX_ENUM_VALUES:
         found.append(f"the schema has {enums} allowed values, over {MAX_ENUM_VALUES}")
     if chars > MAX_SCHEMA_CHARS:

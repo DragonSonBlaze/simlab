@@ -16,7 +16,28 @@ class ReportTests(EvaluateBase):
     def test_the_report_is_json_safe_and_has_every_section(self):
         made = self.make()
         self.assertEqual(json.loads(json.dumps(made)), made)
-        self.assertEqual(list(made), ["status", "error", "plan", "slots", "candidates", "challenge", "calls", "counts", "versions"])
+        self.assertEqual(list(made), ["status", "error", "plan", "slots", "candidates", "challenge", "calls", "pass_a_failures", "pass_b_failures", "counts", "versions"])
+
+    def test_a_failed_pass_keeps_the_last_reply_it_refused_and_a_good_run_keeps_none(self):
+        made = self.make()
+        self.assertEqual((made["pass_a_failures"], made["pass_b_failures"]), ([], []))
+        bad = lambda payload, honest: honest["questions"][0]["answer"].update(grade=11) or honest
+        self.fake.script["evaluate_audit"] = [bad, bad]
+        made = self.make()
+        self.assertEqual(made["pass_a_failures"], [])
+        (failure,) = made["pass_b_failures"]
+        self.assertEqual(failure["call"], 1)
+        self.assertTrue(failure["error"].startswith("invalid: c1: answer's grade must be a whole number from 1 to 10"), failure["error"])
+        self.assertIn('"grade": 11', failure["reply_excerpt"])
+        self.assertLessEqual(len(failure["reply_excerpt"]), 4003)
+        self.assertEqual(json.loads(json.dumps(made)), made)
+        broken = lambda payload, honest: {"candidates": honest["candidates"][:-1]}
+        self.fake.script["evaluate_solve"] = [broken, broken]
+        made = self.make()
+        (failure,) = made["pass_a_failures"]
+        self.assertTrue(failure["error"].startswith("invalid: c5 not answered") or failure["error"].startswith("invalid:"), failure["error"])
+        self.assertTrue(failure["reply_excerpt"].startswith('{"candidates"'))
+        self.assertEqual(made["pass_b_failures"], [], "pass B never ran")
 
     def test_per_slot(self):
         made = self.make()
@@ -64,7 +85,7 @@ class ReportTests(EvaluateBase):
         def edit(payload, honest):
             for question in honest["questions"]:
                 if question["id"] == "c3":
-                    part = next(p for p in question["parts"] if p["part"] == "question")
+                    part = question["question"]
                     part["checks"][0].update(met="no", quote="words nobody wrote")
                     part["grade"] = 2
             return honest

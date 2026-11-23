@@ -3,7 +3,7 @@
 Per slot: kept or empty, the overall and what set it, why a slot is empty. Per candidate: the gate results, pass A's
 answer, facts (verified or not) and comparison, pass B's resolution and every part (checks with their quotes and
 whether code found them, the reason, the grade as given and after the band and the caps, the confidence, the fix),
-every flag, and the option permutation. The challenge: its parts, the pairs, kept or dropped and why. Counts, which
+every flag, and the option permutation. The failed calls, each with the last reply the validator refused (cut short). The challenge: its parts, the pairs, kept or dropped and why. Counts, which
 the eval's headlines read. The versions: the generator's and both evaluator prompts, the models and their settings,
 the seed, the example bank's hash and the thresholds. JSON-safe throughout.
 """
@@ -238,6 +238,15 @@ def call_list(run):
     return found
 
 
+def failures(run):
+    """The calls that failed, so the next failure can be read: pass A's and pass B's, each {call (1-based, in order), error,
+    reply_excerpt}. The excerpt is the last reply the validator refused, cut short, "" when the call failed some other way
+    (a timeout, a cut-off reply). A call that worked has no entry, and no reply is ever stored for it."""
+    a = [{"call": 1, "error": run.solve.error, "reply_excerpt": run.solve.reply_excerpt}] if run.solve is not None and not run.solve.ok else []
+    b = [{"call": i, "error": call["result"].error, "reply_excerpt": call["result"].reply_excerpt} for i, call in enumerate(run.audits, start=1) if not call["result"].ok]
+    return a, b
+
+
 # --- The report ------------------------------------------------------------------------------------------------
 
 
@@ -245,6 +254,7 @@ def make_report(run):
     """The plain dict of one evaluator run: see the module's docstring."""
     cands = [candidate_report(run, cand) for cand in run.cands]
     calls = call_list(run)
+    pass_a_failures, pass_b_failures = failures(run)
     return {
         "status": run.status,
         "error": run.error,
@@ -253,6 +263,8 @@ def make_report(run):
         "candidates": cands + gate_rejected_report(run),
         "challenge": run.challenge,
         "calls": calls,
+        "pass_a_failures": pass_a_failures,
+        "pass_b_failures": pass_b_failures,
         "counts": counts(run, cands, calls),
         "versions": versions(run),
     }

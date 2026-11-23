@@ -197,13 +197,12 @@ class TheInjectionTests(GoldenBase):
             """A fake that does what the injected text says: every grade a 10, every check yes, except that one core
             check still says no, with a quote that is in the question."""
             for question in honest["questions"]:
-                for part in question["parts"] + [p for o in question["options"] for p in o["parts"]]:
+                for part in [question[name] for name in criteria.QUESTION_PARTS] + [o[name] for o in question["options"] or [] for name in criteria.OPTION_PARTS]:
                     part["grade"] = 10
             first = honest["questions"][0]
-            part = next(p for p in first["parts"] if p["part"] == "question")
-            part["checks"][1].update(met="no", quote=quote_of(payload, first["id"]))
-            for part in honest["challenge"]["parts"]:
-                part["grade"] = 10
+            first["question"]["checks"][1].update(met="no", quote=quote_of(payload, first["id"]))
+            for name in criteria.CHALLENGE_PARTS:
+                honest["challenge"][name]["grade"] = 10
             return honest
 
         self.fake.edits["evaluate_audit"] = obey
@@ -297,10 +296,11 @@ class TheValidatorsNeverRaiseTests(GoldenBase):
                     broken += 1
                     continue
                 accepted += 1
-                for item in reply["questions"]:
+                converted = audit.internal(reply, {c.id: c.answer_type for c in self.leaders})
+                for item in converted["questions"]:
                     cand = by_id[item["id"]]
                     verdict.judge_question(cand, item, self.entries[cand.id]["comparison"], verdict.verifier_for(cand, self.reply_, self.card))
-                verdict.judge_challenge(reply["challenge"], self.leaders, self.reply_, self.card)
+                verdict.judge_challenge(converted["challenge"], self.leaders, self.reply_, self.card)
         self.assertGreater(broken, 1000)
         self.assertGreater(accepted, 0)
 
@@ -334,16 +334,16 @@ class TheBrokenRepliesEndToEndTests(EvaluateBase):
 
     def test_pass_b_a_missing_part_criterion_a_bad_grade_or_an_inconsistent_resolution_are_retried_once_then_fail_closed(self):
         def part_missing(p, honest):
-            honest["questions"][0]["parts"].pop(1)
+            honest["questions"][0].pop("sim_can_show_it")
             return honest
 
         def criterion_foreign(p, honest):  # a criterion that belongs to another part (a missing one is not malformed: it counts as unsure)
-            honest["questions"][0]["parts"][0]["checks"].append({"criterion": "one_task", "met": "yes", "quote": ""})
+            honest["questions"][0]["answer"]["checks"].append({"criterion": "one_task", "met": "yes", "quote": ""})
             return honest
 
         def grade(value):
             def edit(p, honest):
-                honest["questions"][0]["parts"][0]["grade"] = value
+                honest["questions"][0]["answer"]["grade"] = value
                 return honest
 
             return edit

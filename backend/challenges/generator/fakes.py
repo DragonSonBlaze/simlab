@@ -112,8 +112,7 @@ class FakeLLM:
     def audit(self, payload):
         views = {c["id"]: c for c in payload["candidates"]}
         questions = [self.audited(item, views[item["id"]]) for item in payload["audit"]]
-        parts = [self.part(name, "choice") for name in criteria.CHALLENGE_PARTS]
-        return {"questions": questions, "challenge": {"parts": parts, "pairs": []}}
+        return {"questions": questions, "challenge": {**{name: self.part(name, "choice") for name in criteria.CHALLENGE_PARTS}, "pairs": []}}
 
     def part(self, name, answer_type, *, right=False, met=None, grade=9, confidence="high"):
         """A part with every check yes (or `met`: {criterion: (met, quote)}) and a grade."""
@@ -121,7 +120,6 @@ class FakeLLM:
         rows = criteria.criteria_for(name, answer_type, right=right)
         checks = [{"criterion": c, "met": met.get(c, ("yes", ""))[0], "quote": met.get(c, ("yes", ""))[1]} for c, _ in rows]
         return {
-            "part": name,
             "checks": checks,
             "reason": "It follows from the card and the steps.",
             "grade": grade,
@@ -139,8 +137,9 @@ class FakeLLM:
         agrees = self.key_is_true(item, kind, q)
         comparison = item["comparison"]
         resolution = "agreed" if comparison == "agreed" or (comparison == "in_substance" and agrees) else ("key_right" if agrees else "blind_right")
-        options = []
+        options = None  # null unless it's a choice question
         if kind == "choice":
+            options = []
             right_text = item["options"][item["key"]]["text"]
             for i, option in enumerate(item["options"]):
                 right = i == item["key"]
@@ -153,18 +152,17 @@ class FakeLLM:
                     met_feedback["no_giveaway"] = ("no", echoed)
                 options.append(
                     {
-                        "option": i,
+                        "number": i,
                         "type": option_type,
-                        "parts": [
-                            self.part("option", kind, met=met_option, grade=grade_for(met_option)),
-                            self.part("feedback", kind, right=right, met=met_feedback, grade=grade_for(met_feedback)),
-                        ],
+                        "option": self.part("option", kind, met=met_option, grade=grade_for(met_option)),
+                        "feedback": self.part("feedback", kind, right=right, met=met_feedback, grade=grade_for(met_feedback)),
                     }
                 )
         return {
             "id": item["id"],
             "resolution": resolution,
-            "parts": [self.part(name, kind) for name in criteria.required_parts(kind)],
+            **{name: self.part(name, kind) for name in criteria.QUESTION_PARTS},
+            "options_as_a_set": self.part(criteria.SET_PART, kind) if kind == "choice" else None,
             "options": options,
             "overall_feedback": "The question works as written. Nothing needs to change first.",
         }

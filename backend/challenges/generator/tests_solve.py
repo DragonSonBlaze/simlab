@@ -293,6 +293,23 @@ class TheValidatorTests(SolveBase):
         self.assertEqual(len(self.fake.calls_of("evaluate_solve")), 2)
         self.assertEqual(list(LLMCall.objects.values_list("ok", flat=True)), [False, False])
 
+    def test_a_failed_reply_is_kept_cut_short_and_a_good_one_never_is(self):
+        self.setup_example()
+        broken = lambda payload, honest: {"candidates": honest["candidates"][:-1]}
+        self.fake.script["evaluate_solve"] = [broken, broken]
+        failed = self.run_pass_a()
+        self.assertFalse(failed.ok)
+        self.assertTrue(failed.reply_excerpt.startswith('{"candidates": [{"id": "c1"'), "the last reply the validator refused, as text")
+        self.assertLessEqual(len(failed.reply_excerpt), solve.EXCERPT_CHARS + 3)
+        self.fake.script["evaluate_solve"] = []
+        self.assertEqual(self.run_pass_a().reply_excerpt, "")
+        self.fake.script["evaluate_solve"] = [Raw("", "incomplete", "max_output_tokens")] * 2
+        self.assertEqual(self.run_pass_a().reply_excerpt, "", "no reply to read")
+        long = lambda payload, honest: {"candidates": [{**honest["candidates"][0], "written": "x" * 6000}]}
+        self.fake.script["evaluate_solve"] = [long, long]
+        cut = self.run_pass_a()
+        self.assertEqual(len(cut.reply_excerpt), solve.EXCERPT_CHARS + 3)
+
     def test_through_complete_json_the_retry_can_succeed(self):
         self.setup_example()
         self.fake.script["evaluate_solve"] = [lambda payload, honest: {"candidates": []}]

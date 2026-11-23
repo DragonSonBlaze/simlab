@@ -341,7 +341,7 @@ class Holes(FeatureBase):
 
     def test_a_missing_criterion_is_unsure_not_malformed(self):
         def edit(payload, honest):
-            next(p for p in honest["questions"][0]["parts"] if p["part"] == "value")["checks"].pop()
+            honest["questions"][0]["value"]["checks"].pop()
             return honest
 
         self.fake.edits["evaluate_audit"] = edit
@@ -359,7 +359,7 @@ class Holes(FeatureBase):
         verified core no or a code cap (D.2), so the question is kept as Review, flagged, and no twin is audited."""
         def edit(payload, honest):
             if honest["questions"][0]["id"] == "c1":
-                next(p for p in honest["questions"][0]["parts"] if p["part"] == "question")["grade"] = 1  # every check is yes
+                honest["questions"][0]["question"]["grade"] = 1  # every check is yes
             return honest
 
         self.fake.edits["evaluate_audit"] = edit
@@ -374,7 +374,7 @@ class Holes(FeatureBase):
 
     def test_the_challenge_isnt_dropped_on_the_models_grade_alone(self):
         def edit(payload, honest):
-            honest["challenge"]["parts"][0]["grade"] = 2  # builds, every check yes
+            honest["challenge"]["builds"]["grade"] = 2  # builds, every check yes
             return honest
 
         self.fake.edits["evaluate_audit"] = edit

@@ -176,27 +176,75 @@ class TheSchemaTests(AuditBase):
             with self.subTest(title):
                 self.setup_example(title)
                 node = audit.reply_schema([c.id for c in self.leaders], [c.id for c in self.leaders])
-                self.assertEqual(schema.strict_problems(node), [])
+                self.assertEqual(schema.strict_problems(node, max_properties=audit.MAX_PROPERTIES), [])
                 deepest, properties, enums, chars = schema.measure(node)
-                self.assertLessEqual(deepest, 5, "reply, question, option, part, check")
-                self.assertEqual(deepest, 5)
-                self.assertLess(properties, 50)
-                self.assertLess(enums, 250, "the part shape's enums are counted once for each place it is used")
+                self.assertEqual(deepest, schema.MAX_NESTING, "reply, question, option, part, check")
+                self.assertEqual(properties, 112)
+                self.assertGreater(properties, schema.MAX_OBJECT_PROPERTIES, "over call 1's limit: pass B's own, higher one is what lets it through")
+                self.assertLessEqual(properties, audit.MAX_PROPERTIES)
+                self.assertLess(enums, schema.MAX_ENUM_VALUES)
+                self.assertLess(chars, schema.MAX_SCHEMA_CHARS)
 
-    def test_one_part_shape_reused_with_part_and_criterion_as_enums(self):
+    def test_call_1s_limit_is_unchanged_and_pass_bs_is_only_for_pass_b(self):
+        node = audit.reply_schema(["c1"], ["c1"])
+        self.assertEqual(schema.MAX_OBJECT_PROPERTIES, 100)
+        self.assertTrue(any("112 properties, over 100" in p for p in schema.strict_problems(node)))
+        self.assertEqual(schema.strict_problems(node, max_properties=audit.MAX_PROPERTIES), [])
+
+    def test_every_part_is_a_named_required_field(self):
+        """No free list: strict mode makes every property required, so the model can't leave a part out."""
+        node = audit.reply_schema(["c1"], ["c1"])
+        question = node["properties"]["questions"]["items"]
+        self.assertEqual(list(question["properties"]), ["id", "resolution", "answer", "sim_can_show_it", "sim_needed", "question", "value", "options_as_a_set", "options", "overall_feedback"])
+        challenge = node["properties"]["challenge"]
+        self.assertEqual(list(challenge["properties"]), ["builds", "fits_the_sim", "goals_covered", "pairs"])
+        everything = [(question, "question"), (challenge, "challenge")]
+        part_names = [*criteria.QUESTION_PARTS, criteria.SET_PART, *criteria.CHALLENGE_PARTS]
+        self.assertEqual(sorted(part_names), sorted(p for p in criteria.PARTS if p not in criteria.OPTION_PARTS))
+
+        def every_object(sub):
+            found = []
+            if "anyOf" in sub:
+                for branch in sub["anyOf"]:
+                    found += every_object(branch)
+            elif sub.get("type") == "object":
+                found.append(sub)
+                for child in sub["properties"].values():
+                    found += every_object(child)
+            elif sub.get("type") == "array":
+                found += every_object(sub["items"])
+            return found
+
+        objects = every_object(node)
+        self.assertGreater(len(objects), 20)
+        for sub in objects:
+            self.assertEqual(sub["required"], list(sub["properties"]), "every property is required")
+            self.assertIs(sub["additionalProperties"], False)
+        for holder, name in everything:
+            for part in [n for n in part_names if n in holder["properties"]]:
+                self.assertEqual(list(every_object(holder["properties"][part])[0]["properties"]), ["checks", "reason", "grade", "confidence", "fix"], part)
+                self.assertIn(part, holder["required"])
+        for field in ("options_as_a_set", "options"):
+            self.assertIn(field, question["required"])
+            self.assertEqual(question["properties"][field]["anyOf"][1], {"type": "null"}, "null unless it's a choice question")
+
+    def test_one_part_shape_reused_with_no_part_field_and_criterion_as_an_enum(self):
         node = audit.reply_schema(["c1"], ["c1"])
         question = node["properties"]["questions"]["items"]["properties"]
-        part = question["parts"]["items"]
-        self.assertEqual(part, question["options"]["items"]["properties"]["parts"]["items"])
-        self.assertEqual(part, node["properties"]["challenge"]["properties"]["parts"]["items"])
-        self.assertEqual(list(part["properties"]), ["part", "checks", "reason", "grade", "confidence", "fix"])
-        self.assertEqual(part["properties"]["part"]["enum"], list(criteria.PARTS))
+        part = question["answer"]
+        self.assertEqual(part, question["value"])
+        self.assertEqual(part, question["options_as_a_set"]["anyOf"][0])
+        option = question["options"]["anyOf"][0]["items"]["properties"]
+        self.assertEqual(part, option["option"])
+        self.assertEqual(part, option["feedback"])
+        self.assertEqual(part, node["properties"]["challenge"]["properties"]["builds"])
+        self.assertEqual(list(part["properties"]), ["checks", "reason", "grade", "confidence", "fix"])
+        self.assertNotIn("part", part["properties"])
         check = part["properties"]["checks"]["items"]["properties"]
         self.assertEqual(check["criterion"]["enum"], criteria.ALL_CRITERIA)
         self.assertEqual(list(check), ["criterion", "met", "quote"])
-        self.assertEqual(list(question), ["id", "resolution", "parts", "options", "overall_feedback"])
-        self.assertEqual(list(question["options"]["items"]["properties"]), ["option", "type", "parts"])
-        self.assertEqual(question["options"]["items"]["properties"]["type"]["enum"], list(criteria.OPTION_TYPES))
+        self.assertEqual(list(option), ["number", "type", "option", "feedback"])
+        self.assertEqual(option["type"]["enum"], list(criteria.OPTION_TYPES))
 
     def test_the_ids_are_enums_of_the_audited_and_the_chosen(self):
         node = audit.reply_schema(["c2"], ["c2", "c3"])
@@ -205,6 +253,46 @@ class TheSchemaTests(AuditBase):
         self.assertEqual(pair["ids"]["items"]["enum"], ["c2", "c3"])
         self.assertEqual(list(pair), ["ids", "problem", "quote", "why"])
         self.assertEqual(pair["problem"]["enum"], ["gives_away_another", "same_idea_twice"])
+
+
+class TheConverterTests(AuditBase):
+    """internal(): the named-field reply, in the list shape verdict.py reads."""
+
+    def test_a_full_reply_round_trips(self):
+        self.setup_example()
+        reply = self.honest()
+        kinds = {c.id: c.answer_type for c in self.leaders}
+        found = audit.internal(copy.deepcopy(reply), kinds)
+        self.assertEqual([q["id"] for q in found["questions"]], ["c1", "c3", "c5"])
+        for question, original in zip(found["questions"], reply["questions"]):
+            kind = kinds[question["id"]]
+            self.assertEqual([p["part"] for p in question["parts"]], criteria.required_parts(kind))
+            for part in question["parts"]:
+                self.assertEqual({k: v for k, v in part.items() if k != "part"}, original[part["part"]], "each part keeps every field the model wrote")
+            self.assertEqual((question["resolution"], question["overall_feedback"]), (original["resolution"], original["overall_feedback"]))
+            if kind == "choice":
+                self.assertEqual([o["option"] for o in question["options"]], [o["number"] for o in original["options"]])
+                for option, wrote in zip(question["options"], original["options"]):
+                    self.assertEqual(option["type"], wrote["type"])
+                    self.assertEqual([p["part"] for p in option["parts"]], ["option", "feedback"])
+                    self.assertEqual({k: v for k, v in option["parts"][1].items() if k != "part"}, wrote["feedback"])
+            else:
+                self.assertEqual(question["options"], [])
+        challenge = found["challenge"]
+        self.assertEqual([p["part"] for p in challenge["parts"]], ["builds", "fits_the_sim", "goals_covered"])
+        for part in challenge["parts"]:
+            self.assertEqual({k: v for k, v in part.items() if k != "part"}, reply["challenge"][part["part"]])
+        self.assertEqual(challenge["pairs"], reply["challenge"]["pairs"])
+
+    def test_a_question_that_isnt_multiple_choice_loses_what_the_model_wrote_for_options(self):
+        self.setup_example()
+        reply = self.honest()
+        reply["questions"][1]["options_as_a_set"] = self.fake.part("options_as_a_set", "choice")
+        reply["questions"][1]["options"] = copy.deepcopy(reply["questions"][0]["options"])
+        self.assertIsNone(self.validate(reply), "ignored, not a failure")
+        found = audit.internal(reply, {c.id: c.answer_type for c in self.leaders})
+        written = found["questions"][1]
+        self.assertEqual((written["options"], [p["part"] for p in written["parts"]]), ([], criteria.required_parts("text")))
 
 
 class TheValidatorTests(AuditBase):
@@ -223,46 +311,48 @@ class TheValidatorTests(AuditBase):
             self.setup_example(title)
             self.assertIsNone(self.validate(self.honest()), title)
 
-    def test_a_missing_part(self):
-        problem = self.broken(lambda r: r["questions"][0]["parts"].pop(1))
-        self.assertIn("c1: the parts must be exactly", problem)
-        self.assertIn("missing sim_can_show_it", problem)
+    def test_a_part_left_out_is_malformed_whichever_it_is(self):
+        """The schema makes this impossible for the model; the validator still catches a reply that skips it."""
+        for name in (*criteria.QUESTION_PARTS, "options_as_a_set", "options", "overall_feedback"):
+            self.assertIn(f"questions.0.{name} is missing", self.broken(lambda r: r["questions"][0].pop(name)), name)
+        for name in criteria.CHALLENGE_PARTS:
+            self.assertIn(f"challenge.{name} is missing", self.broken(lambda r: r["challenge"].pop(name)), name)
 
-    def test_a_missing_options_as_a_set_for_choice_but_not_for_the_others(self):
-        self.assertIn("missing options_as_a_set", self.broken(lambda r: r["questions"][0]["parts"].pop()))
-        self.assertIn("the parts must be exactly", self.broken(lambda r: r["questions"][1]["parts"].append(self.fake.part("options_as_a_set", "text"))))
+    def test_a_choice_question_needs_options_as_a_set(self):
+        self.assertIn("c1: options_as_a_set must be graded for a multiple-choice question", self.broken(lambda r: r["questions"][0].update(options_as_a_set=None)))
+        self.assertIn("c1: options must have one entry for each option, numbered 0 to 3, not null", self.broken(lambda r: r["questions"][0].update(options=None)))
 
-    def test_a_repeated_part(self):
-        self.assertIn("the parts must be exactly", self.broken(lambda r: r["questions"][0]["parts"].append(r["questions"][0]["parts"][0])))
+    def test_a_question_that_isnt_multiple_choice_may_leave_both_null_or_fill_them_in(self):
+        self.assertIsNone(self.validate(self.honest()))
+        stray = lambda r: r["questions"][1].update(options_as_a_set=self.fake.part("options_as_a_set", "choice"), options=copy.deepcopy(r["questions"][0]["options"]))
+        self.assertIsNone(self.broken(stray))
 
     def test_a_missing_or_repeated_criterion_is_not_malformed(self):
         """A criterion left out counts as unsure and one named twice counts once (criteria.band_checks), so neither
         voids the reply."""
-        self.assertIsNone(self.broken(lambda r: r["questions"][0]["parts"][0]["checks"].pop(0)))
-        self.assertIsNone(self.broken(lambda r: r["questions"][0]["parts"][0]["checks"].append(dict(r["questions"][0]["parts"][0]["checks"][0]))))
+        self.assertIsNone(self.broken(lambda r: r["questions"][0]["answer"]["checks"].pop(0)))
+        self.assertIsNone(self.broken(lambda r: r["questions"][0]["answer"]["checks"].append(dict(r["questions"][0]["answer"]["checks"][0]))))
 
     def test_a_criterion_of_another_part_is_malformed(self):
-        problem = self.broken(lambda r: r["questions"][0]["parts"][0]["checks"].append({"criterion": "one_task", "met": "yes", "quote": ""}))
+        problem = self.broken(lambda r: r["questions"][0]["answer"]["checks"].append({"criterion": "one_task", "met": "yes", "quote": ""}))
         self.assertIn("answer may check only key_follows_from_card, explanation_supports_key, holds_for_real_setup (not allowed: one_task)", problem)
 
     def test_conventions_stated_is_required_for_algebra_only(self):
-        algebra = lambda r: next(p for p in r["questions"][2]["parts"] if p["part"] == "question")
-        self.assertIn("conventions_stated", [c["criterion"] for c in algebra(self.good)["checks"]])
-        self.assertIsNone(self.broken(lambda r: algebra(r)["checks"].pop()), "a missing one counts as unsure")
-        choice = lambda r: next(p for p in r["questions"][0]["parts"] if p["part"] == "question")
-        self.assertIn("not allowed", self.broken(lambda r: choice(r)["checks"].append({"criterion": "conventions_stated", "met": "yes", "quote": ""})))
+        self.assertIn("conventions_stated", [c["criterion"] for c in self.good["questions"][2]["question"]["checks"]])
+        self.assertIsNone(self.broken(lambda r: r["questions"][2]["question"]["checks"].pop()), "a missing one counts as unsure")
+        self.assertIn("not allowed", self.broken(lambda r: r["questions"][0]["question"]["checks"].append({"criterion": "conventions_stated", "met": "yes", "quote": ""})))
 
     def test_a_written_question_has_the_written_answer_criteria(self):
-        answer = next(p for p in self.good["questions"][1]["parts"] if p["part"] == "answer")
+        answer = self.good["questions"][1]["answer"]
         self.assertEqual([c["criterion"] for c in answer["checks"]], ["references_correct", "blind_answer_agrees_in_substance", "holds_for_real_setup"])
 
     def test_a_grade_of_0_or_11_or_not_a_whole_number(self):
         for grade in (0, 11, -3, 100):
-            self.assertIn("grade must be a whole number from 1 to 10", self.broken(lambda r: r["questions"][0]["parts"][0].update(grade=grade)))
+            self.assertIn("grade must be a whole number from 1 to 10", self.broken(lambda r: r["questions"][0]["answer"].update(grade=grade)))
         for grade in (7.5, "8", None, True):
-            self.assertIsNotNone(self.broken(lambda r: r["questions"][0]["parts"][0].update(grade=grade)), grade)
+            self.assertIsNotNone(self.broken(lambda r: r["questions"][0]["answer"].update(grade=grade)), grade)
         for grade in (1, 10):
-            self.assertIsNone(self.broken(lambda r: r["questions"][0]["parts"][0].update(grade=grade)))
+            self.assertIsNone(self.broken(lambda r: r["questions"][0]["answer"].update(grade=grade)))
 
     def test_the_resolution_must_agree_with_the_comparison(self):
         self.assertIn("the comparison agreed, so the resolution must be agreed", self.broken(lambda r: r["questions"][0].update(resolution="key_right")))
@@ -290,26 +380,51 @@ class TheValidatorTests(AuditBase):
     def test_an_id_that_wasnt_audited(self):
         self.assertIsNotNone(self.broken(lambda r: r["questions"][0].update(id="c2")))
 
-    def test_options_one_per_option_for_choice_none_for_the_others(self):
+    def test_options_one_per_option_for_a_choice_question(self):
         self.assertIn("options must have one entry for each option", self.broken(lambda r: r["questions"][0]["options"].pop()))
-        self.assertIn("options must have one entry for each option", self.broken(lambda r: r["questions"][0]["options"][1].update(option=0)))
-        self.assertIn("options must have one entry for each option", self.broken(lambda r: r["questions"][0]["options"][1].update(option=7)))
-        self.assertIn("has no options to grade", self.broken(lambda r: r["questions"][1]["options"].append(r["questions"][0]["options"][0])))
+        self.assertIn("options must have one entry for each option", self.broken(lambda r: r["questions"][0]["options"][1].update(number=0)))
+        self.assertIn("options must have one entry for each option", self.broken(lambda r: r["questions"][0]["options"][1].update(number=7)))
 
     def test_each_option_has_its_option_and_feedback_parts(self):
-        self.assertIn("option 1: the parts must be exactly option, feedback", self.broken(lambda r: r["questions"][0]["options"][1]["parts"].pop()))
-        self.assertIn("option 1: the parts must be exactly", self.broken(lambda r: r["questions"][0]["options"][1]["parts"].append(r["questions"][0]["options"][1]["parts"][0])))
+        for name in criteria.OPTION_PARTS:
+            self.assertIn(f"questions.0.options.1.{name} is missing", self.broken(lambda r: r["questions"][0]["options"][1].pop(name)), name)
+        self.assertIn("option 1: option may check only", self.broken(lambda r: r["questions"][0]["options"][1]["option"]["checks"].append({"criterion": "one_task", "met": "yes", "quote": ""})))
 
     def test_no_giveaway_is_for_wrong_options_only(self):
         wrong, right = self.good["questions"][0]["options"][0], self.good["questions"][0]["options"][2]
-        self.assertIn("no_giveaway", [c["criterion"] for c in wrong["parts"][1]["checks"]])
-        self.assertNotIn("no_giveaway", [c["criterion"] for c in right["parts"][1]["checks"]])
-        self.assertIn("option 2: feedback may check only", self.broken(lambda r: r["questions"][0]["options"][2]["parts"][1]["checks"].append({"criterion": "no_giveaway", "met": "yes", "quote": ""})))
-        self.assertIsNone(self.broken(lambda r: r["questions"][0]["options"][0]["parts"][1]["checks"].pop(1)), "a missing one counts as unsure")
+        self.assertIn("no_giveaway", [c["criterion"] for c in wrong["feedback"]["checks"]])
+        self.assertNotIn("no_giveaway", [c["criterion"] for c in right["feedback"]["checks"]])
+        self.assertIn("option 2: feedback may check only", self.broken(lambda r: r["questions"][0]["options"][2]["feedback"]["checks"].append({"criterion": "no_giveaway", "met": "yes", "quote": ""})))
+        self.assertIsNone(self.broken(lambda r: r["questions"][0]["options"][0]["feedback"]["checks"].pop(1)), "a missing one counts as unsure")
 
     def test_the_challenge_has_its_three_parts(self):
-        self.assertIn("challenge: the parts must be exactly builds, fits_the_sim, goals_covered", self.broken(lambda r: r["challenge"]["parts"].pop()))
-        self.assertIn("challenge: builds may check only", self.broken(lambda r: r["challenge"]["parts"][0]["checks"].append({"criterion": "one_task", "met": "yes", "quote": ""})))
+        self.assertIn("challenge: builds may check only", self.broken(lambda r: r["challenge"]["builds"]["checks"].append({"criterion": "one_task", "met": "yes", "quote": ""})))
+        self.assertIn("challenge: goals_covered's grade must be a whole number from 1 to 10", self.broken(lambda r: r["challenge"]["goals_covered"].update(grade=0)))
+
+    def test_every_problem_of_every_question_is_listed_together(self):
+        def edit(r):
+            r["questions"][0]["answer"].update(grade=0)
+            r["questions"][0]["question"]["checks"].append({"criterion": "key_follows_from_card", "met": "yes", "quote": ""})
+            r["questions"][0]["resolution"] = "key_right"
+            r["questions"][0]["options"].pop()
+            r["questions"][1]["value"].update(grade=11)
+            r["questions"][2]["resolution"] = "key_right"
+            r["challenge"]["builds"].update(grade=12)
+            r["challenge"]["pairs"].append({"ids": ["c1", "c1"], "problem": "same_idea_twice", "quote": "x", "why": "y"})
+
+        problem = self.broken(edit)
+        for part in (
+            "c1: answer's grade must be a whole number from 1 to 10",
+            "c1: question may check only",
+            "c1: the comparison agreed, so the resolution must be agreed",
+            "c1: options must have one entry for each option",
+            "c3: value's grade must be a whole number from 1 to 10",
+            "c5: the comparison agreed",
+            "challenge: builds's grade must be a whole number from 1 to 10",
+            "challenge: a pair must name two different chosen questions",
+        ):
+            self.assertIn(part, problem)
+        self.assertEqual(problem.count("; "), 7, "eight problems, joined")
 
     def test_a_pair_names_two_different_chosen_questions(self):
         pair = {"ids": ["c1", "c3"], "problem": "gives_away_another", "quote": "the bulb", "why": "It gives it away."}
@@ -320,10 +435,11 @@ class TheValidatorTests(AuditBase):
         self.assertIsNotNone(self.broken(lambda r: r["challenge"]["pairs"].append({**pair, "problem": "boring"})))
 
     def test_a_wrong_type_an_enum_or_an_extra_field(self):
-        self.assertIsNotNone(self.broken(lambda r: r["questions"][0]["parts"][0]["checks"][0].update(met="maybe")))
-        self.assertIsNotNone(self.broken(lambda r: r["questions"][0]["parts"][0].update(confidence="certain")))
+        self.assertIsNotNone(self.broken(lambda r: r["questions"][0]["answer"]["checks"][0].update(met="maybe")))
+        self.assertIsNotNone(self.broken(lambda r: r["questions"][0]["answer"].update(confidence="certain")))
         self.assertIsNotNone(self.broken(lambda r: r["questions"][0]["options"][0].update(type="boring")))
         self.assertIsNotNone(self.broken(lambda r: r["questions"][0].update(rewrite="a better question")))
+        self.assertIsNotNone(self.broken(lambda r: r["questions"][0]["answer"].update(part="answer")), "no field names the part")
         self.assertIsNotNone(self.broken(lambda r: r["questions"][0].pop("overall_feedback")))
 
     def test_with_nothing_to_audit_only_the_challenge_is_graded(self):
@@ -332,7 +448,7 @@ class TheValidatorTests(AuditBase):
         sent = self.payload(audited=[], chosen=chosen)
         self.assertEqual(sent["audit"], [])
         node = audit.reply_schema([], ["c3", "c5"])
-        self.assertEqual(schema.strict_problems(node), [])
+        self.assertEqual(schema.strict_problems(node, max_properties=audit.MAX_PROPERTIES), [])
         reply = self.fake.audit(sent)
         self.assertEqual(reply["questions"], [])
         self.assertIsNone(self.validate(reply, audited=[], chosen=chosen))
@@ -367,8 +483,8 @@ class TheCallTests(AuditBase):
         self.setup_example()
         for edit, expected in (
             (lambda p, honest: {**honest, "questions": honest["questions"][:-1]}, "invalid: c5 not audited"),
-            (lambda p, honest: {**honest, "questions": [{**honest["questions"][0], "parts": honest["questions"][0]["parts"][1:]}, *honest["questions"][1:]]}, "invalid: c1: the parts must be exactly"),
-            (lambda p, honest: honest["questions"][0]["parts"][0].update(grade=11) or honest, "invalid: c1: answer's grade must be a whole number from 1 to 10"),
+            (lambda p, honest: {**honest, "questions": [{k: v for k, v in honest["questions"][0].items() if k != "sim_needed"}, *honest["questions"][1:]]}, "invalid: questions.0.sim_needed is missing"),
+            (lambda p, honest: honest["questions"][0]["answer"].update(grade=11) or honest, "invalid: c1: answer's grade must be a whole number from 1 to 10"),
             (lambda p, honest: honest["questions"][0].update(resolution="key_right") or honest, "invalid: c1: the comparison agreed"),
         ):
             self.create.reset_mock()
@@ -377,6 +493,36 @@ class TheCallTests(AuditBase):
             self.assertFalse(result.ok)
             self.assertTrue(result.error.startswith(expected), result.error)
             self.assertEqual(self.create.call_count, 2)
+
+    def test_a_failed_reply_is_kept_cut_short_and_a_good_one_never_is(self):
+        self.setup_example()
+        bad = lambda p, honest: honest["questions"][0]["answer"].update(grade=11) or honest
+        self.fake.script["evaluate_audit"] = [bad, bad]
+        result = self.run_pass_b()
+        self.assertFalse(result.ok)
+        self.assertTrue(result.reply_excerpt.startswith('{"questions": [{"id": "c1"'), "the last reply the validator refused, as text")
+        self.assertIn('"grade": 11', result.reply_excerpt)
+        self.assertLessEqual(len(result.reply_excerpt), solve.EXCERPT_CHARS + 3)
+        self.fake.script["evaluate_audit"] = []
+        good = self.run_pass_b()
+        self.assertTrue(good.ok)
+        self.assertEqual(good.reply_excerpt, "")
+
+    def test_a_failed_reply_is_cut_to_4000_characters(self):
+        self.setup_example()
+        long = lambda p, honest: honest["questions"][0]["answer"].update(grade=11, reason="x" * 6000) or honest
+        self.fake.script["evaluate_audit"] = [long, long]
+        result = self.run_pass_b()
+        self.assertEqual(len(result.reply_excerpt), solve.EXCERPT_CHARS + 3)
+        self.assertTrue(result.reply_excerpt.endswith("..."))
+
+    def test_nothing_is_kept_when_there_was_no_reply_to_read(self):
+        self.setup_example()
+        self.fake.script["evaluate_audit"] = [Raw("", "incomplete", "max_output_tokens")] * 2
+        self.assertEqual(self.run_pass_b().reply_excerpt, "")
+        self.fake.script["evaluate_audit"] = [lambda p, honest: honest["questions"][0]["answer"].update(grade=11) or honest, Raw("not json")]
+        result = self.run_pass_b()
+        self.assertEqual((result.error, result.reply_excerpt), ("bad_json", ""), "the first attempt's reply isn't the last attempt's")
 
     def test_the_retry_can_succeed(self):
         self.setup_example()
@@ -401,7 +547,7 @@ class TheCallTests(AuditBase):
             ("an unknown id", {"questions": [{**good["questions"][0], "id": "zz"}] * 3, "challenge": good["challenge"]}),
             ("no challenge", {"questions": good["questions"]}),
             ("a null challenge", {"questions": good["questions"], "challenge": None}),
-            ("a wrong type in a part", {"questions": [{**good["questions"][0], "parts": "x"}] + good["questions"][1:], "challenge": good["challenge"]}),
+            ("a wrong type in a part", {"questions": [{**good["questions"][0], "answer": "x"}] + good["questions"][1:], "challenge": good["challenge"]}),
         ):
             with self.subTest(label):
                 self.fake.script["evaluate_audit"] = [reply, reply]

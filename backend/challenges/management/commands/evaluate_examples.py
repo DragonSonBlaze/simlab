@@ -83,6 +83,11 @@ class Command(BaseCommand):
             else:
                 line += "; " + "; ".join(slot["reasons"])
             self.stdout.write(line)
+        for name in ("pass_a_failures", "pass_b_failures"):
+            for failure in made[name]:
+                self.stdout.write(f"  {name.replace('_failures', '').replace('_', ' ')} call {failure['call']} failed: {failure['error']}")
+                if failure["reply_excerpt"]:
+                    self.stdout.write(f"    last reply refused (cut short): {failure['reply_excerpt'][:300]}")
         challenge = made["challenge"]
         grade = "not graded" if challenge["grade"] is None else f"grade {challenge['grade']}"
         note = "; ".join(challenge["reasons"]) or ("" if challenge["evaluated"] else challenge["why_not_evaluated"])

@@ -26,7 +26,7 @@ class VerdictBase(EvaluatorTestCase):
         self.entries = solve.run(self.card, self.reply_, self.cands).entries
         self.leaders = [c for c in self.cands if c.index == 0]
         sent = audit.payload(self.card, self.reply_, self.cands, self.leaders, self.leaders, self.entries)
-        self.honest = self.fake.audit(sent)
+        self.honest = audit.internal(self.fake.audit(sent), {c.id: c.answer_type for c in self.leaders})  # the shape verdict.py reads
         self.choice, self.written, self.algebra = self.leaders
 
     def question(self, cand):

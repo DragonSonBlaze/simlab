@@ -61,11 +61,11 @@ class TheTablesCoverTheSchemasTests(SimpleTestCase):
 
     def test_the_guarded_fields_are_the_ones_the_evaluator_writes_for_the_author(self):
         guarded = {path for table in (coverage.SOLVE, coverage.AUDIT) for path, entry in table.items() if isinstance(entry, Guarded)}
-        self.assertIn("questions.*.parts.*.reason", guarded)
-        self.assertIn("questions.*.options.*.parts.*.fix", guarded)
+        self.assertIn("questions.*.answer.reason", guarded)
+        self.assertIn("questions.*.options.*.feedback.fix", guarded)
         self.assertIn("challenge.pairs.*.why", guarded)
         self.assertIn("candidates.*.written", guarded)
-        self.assertEqual(len([p for p in guarded if p.startswith("questions.")]), 2 * 2 + 1)
+        self.assertEqual(len([p for p in guarded if p.startswith("questions.")]), 8 * 2 + 1, "a reason and a fix for each of the eight parts, and the overall feedback")
 
     def test_the_new_policies_are_author_policies(self):
         for entry in [e for table in (coverage.SOLVE, coverage.AUDIT) for e in table.values() if isinstance(e, Guarded)]:
@@ -104,7 +104,7 @@ class ThePoliciesAreAppliedTests(VerdictBase):
         self.assertEqual(result["pairs"][0]["why"], policies.HELD_BACK)
 
     def test_the_policy_each_text_is_checked_with_is_the_tables(self):
-        table = {path.split(".*.")[-1] if "parts" in path else path: entry.policy for path, entry in coverage.AUDIT.items() if isinstance(entry, Guarded)}
+        table = {path.rsplit(".", 1)[-1] if path.endswith((".reason", ".fix")) else path: entry.policy for path, entry in coverage.AUDIT.items() if isinstance(entry, Guarded)}
         seen = {}
         original = policies.guard_texts
 

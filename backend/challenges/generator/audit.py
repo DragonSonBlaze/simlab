@@ -157,13 +157,19 @@ def payload(card, plan, cands, audited, chosen, entries, challenge_signals=()):
 
 # --- What pass B returns (§4.2, §4.3) -------------------------------------------------------------------------
 
+# The reply schema has 112 object properties, over call 1's limit (schema.MAX_OBJECT_PROPERTIES, 100, the older published
+# limit). A one-off manual request on 2026-11-23 (a throwaway script, not kept; gpt-5.4-mini, strict mode, 16 output tokens)
+# was accepted by OpenAI with HTTP 200 for this schema: 5 levels, 112 properties, 489 allowed values for six slots.
+# So pass B's own check allows the measured size plus a small margin; call 1's limit is unchanged.
+MAX_PROPERTIES = 120
+NEEDS_OPTIONS = "choice"
+
 
 def part_schema():
-    """One part shape, reused in arrays, with `part` and `criterion` as enums: per-part objects would come to about
-    100 properties, at the strict-mode limit. Checks, then reason, then grade, then confidence, then fix."""
+    """A graded part, the same shape wherever it is used and with no field naming it (the name of the field it sits in
+    says which part it is): checks, then reason, then grade, then confidence, then fix."""
     string, array, obj = gschema.string, gschema.array, gschema.obj
     return obj(
-        part={"type": "string", "enum": list(criteria.PARTS)},
         checks=array(obj(criterion={"type": "string", "enum": criteria.ALL_CRITERIA}, met={"type": "string", "enum": list(MET)}, quote=string())),
         reason=string(),
         grade={"type": "integer"},
@@ -173,24 +179,32 @@ def part_schema():
 
 
 def reply_schema(audited_ids, chosen_ids):
-    """Strict structured output. `id` is an enum of the audited ids and a pair's ids are an enum of the chosen ones.
-    Reply, question, option, part, check: five levels deep."""
-    string, array, obj = gschema.string, gschema.array, gschema.obj
+    """Strict structured output with a named, required field for every part, so the model can't leave one out.
+
+    A question is id, resolution, its five parts (answer, sim_can_show_it, sim_needed, question, value), options_as_a_set
+    (null unless it's a choice question), options (null unless it's a choice question; else one {number, type, option,
+    feedback} each), overall_feedback. The challenge is builds, fits_the_sim, goals_covered, pairs. `id` is an enum of the
+    audited ids and a pair's ids are an enum of the chosen ones. Reply, question, option, part, check: five levels deep."""
+    string, array, obj, nullable = gschema.string, gschema.array, gschema.obj, gschema.nullable
     # No question to audit (every slot's leader is gone and only the challenge is re-graded): strict mode refuses an
     # empty enum, so the id is plain text and the validator insists on an empty list.
     ids = {"type": "string", "enum": list(audited_ids)} if audited_ids else string()
+    part = part_schema
     return obj(
         questions=array(
             obj(
                 id=ids,
                 resolution={"type": "string", "enum": list(criteria.RESOLUTIONS)},
-                parts=array(part_schema()),
-                options=array(obj(option={"type": "integer"}, type={"type": "string", "enum": list(criteria.OPTION_TYPES)}, parts=array(part_schema()))),
+                **{name: part() for name in criteria.QUESTION_PARTS},
+                options_as_a_set=nullable(part()),
+                options=nullable(
+                    array(obj(number={"type": "integer"}, type={"type": "string", "enum": list(criteria.OPTION_TYPES)}, option=part(), feedback=part()))
+                ),
                 overall_feedback=string(),
             )
         ),
         challenge=obj(
-            parts=array(part_schema()),
+            **{name: part() for name in criteria.CHALLENGE_PARTS},
             pairs=array(
                 obj(
                     ids=array({"type": "string", "enum": list(chosen_ids)}),
@@ -203,30 +217,34 @@ def reply_schema(audited_ids, chosen_ids):
     )
 
 
-def part_problem(part, names, answer_type, *, right=False):
-    """Why a part is wrong, "" when it is fine: a criterion that isn't one of its own, or a grade that isn't a whole
-    number from 1 to 10. A criterion left out or named twice is not a reason to refuse the reply: criteria.band_checks
-    counts a missing one as unsure (and the report says so) and a repeated one once."""
-    wanted = [name for name, _ in criteria.criteria_for(names, answer_type, right=right)]
-    extra = sorted({check["criterion"] for check in part["checks"] if check["criterion"] not in wanted})
-    if extra:
-        return f"{names} may check only {', '.join(wanted)} (not allowed: {', '.join(extra)})"
-    if part["grade"] not in GRADES:
-        return f"{names}'s grade must be a whole number from 1 to 10"
-    return ""
+# --- The reply, in the shape the rest of the evaluator reads -----------------------------------------------------
 
 
-def parts_problem(parts, wanted, answer_type, *, right=False):
-    """Why a list of parts is wrong: each wanted part exactly once, with its own criteria and a grade 1-10."""
-    names = [part["part"] for part in parts]
-    if sorted(names) != sorted(wanted):
-        missing = [n for n in wanted if n not in names]
-        return f"the parts must be exactly {', '.join(wanted)}" + (f" (missing {', '.join(missing)})" if missing else "")
-    for part in parts:
-        problem = part_problem(part, part["part"], answer_type, right=right)
-        if problem:
-            return problem
-    return ""
+def named(name, part):
+    """A graded part with its name as a field: the shape verdict.py reads."""
+    return {"part": name, **part}
+
+
+def internal(reply, answer_types):
+    """The validated reply in the shape verdict.py reads: each question's `parts` a list of parts each with its `part`
+    name, its `options` a list of {option, type, parts: [option, feedback]}, the challenge's `parts` likewise.
+
+    `answer_types` is {audited id: answer type}. A question that isn't multiple choice keeps no options_as_a_set and no
+    options, whatever the model wrote there (ignored, never a failure)."""
+    questions = []
+    for q in reply["questions"]:
+        choice = answer_types[q["id"]] == NEEDS_OPTIONS
+        parts = [named(name, q[name]) for name in criteria.QUESTION_PARTS]
+        options = []
+        if choice:
+            parts.append(named(criteria.SET_PART, q[criteria.SET_PART]))
+            options = [{"option": o["number"], "type": o["type"], "parts": [named(name, o[name]) for name in criteria.OPTION_PARTS]} for o in q["options"]]
+        questions.append({"id": q["id"], "resolution": q["resolution"], "parts": parts, "options": options, "overall_feedback": q["overall_feedback"]})
+    challenge = reply["challenge"]
+    return {"questions": questions, "challenge": {"parts": [named(name, challenge[name]) for name in criteria.CHALLENGE_PARTS], "pairs": list(challenge["pairs"])}}
+
+
+# --- The reply, checked ---------------------------------------------------------------------------------------
 
 
 def resolution_problem(comparison, resolution):
@@ -239,13 +257,70 @@ def resolution_problem(comparison, resolution):
     return ""
 
 
-def validator(audited, chosen):
-    """validate(result) for complete_json: a ValueError means malformed, which gets one retry.
+def part_problems(name, part, answer_type, *, right=False):
+    """Every reason a part is wrong, [] when it is fine: a criterion that isn't one of its own, a grade that isn't a whole
+    number from 1 to 10. A criterion left out or named twice is not a reason to refuse the reply: criteria.band_checks
+    counts a missing one as unsure (and the report says so) and a repeated one once."""
+    found = []
+    wanted = [criterion for criterion, _ in criteria.criteria_for(name, answer_type, right=right)]
+    extra = sorted({check["criterion"] for check in part["checks"] if check["criterion"] not in wanted})
+    if extra:
+        found.append(f"{name} may check only {', '.join(wanted)} (not allowed: {', '.join(extra)})")
+    if part["grade"] not in GRADES:
+        found.append(f"{name}'s grade must be a whole number from 1 to 10")
+    return found
 
-    The reply matches the schema; every audited id appears once; each question has each required part once, each
-    part only its own criteria (one left out counts as unsure), each grade a whole number 1-10; the resolution agrees with code's comparison;
-    a choice question has one entry per option, a written or algebra one has none; the challenge has its three
-    parts; a pair names two different chosen ids. `audited` is [(Cand, comparison)]."""
+
+def question_problems(question, cand, comparison):
+    """Every reason one audited question's entry is wrong, [] when it is right. Its five parts are there by the schema;
+    a choice question also needs options_as_a_set and one entry per option; for any other question those two are ignored."""
+    found = []
+    problem = resolution_problem(comparison, question["resolution"])
+    if problem:
+        found.append(problem)
+    kind = cand.answer_type
+    for name in criteria.QUESTION_PARTS:
+        found += part_problems(name, question[name], kind)
+    if kind != NEEDS_OPTIONS:
+        return found
+    if question[criteria.SET_PART] is None:
+        found.append(f"{criteria.SET_PART} must be graded for a multiple-choice question, not null")
+    else:
+        found += part_problems(criteria.SET_PART, question[criteria.SET_PART], kind)
+    options = question["options"]
+    count = len(cand.question["choices"])
+    if options is None:
+        found.append(f"options must have one entry for each option, numbered 0 to {count - 1}, not null")
+        return found
+    if sorted(o["number"] for o in options) != list(range(count)):
+        found.append(f"options must have one entry for each option, numbered 0 to {count - 1}")
+    for option in options:
+        right = option["number"] == cand.question["answer"]
+        for name in criteria.OPTION_PARTS:
+            found += [f"option {option['number']}: {problem}" for problem in part_problems(name, option[name], kind, right=right)]
+    return found
+
+
+def challenge_problems(challenge):
+    """Every reason the challenge's entry is wrong: a part with a criterion not its own or a bad grade, a pair that doesn't
+    name two different chosen questions."""
+    found = []
+    for name in criteria.CHALLENGE_PARTS:
+        found += [f"challenge: {problem}" for problem in part_problems(name, challenge[name], "choice")]
+    for pair in challenge["pairs"]:
+        if len(pair["ids"]) != 2 or pair["ids"][0] == pair["ids"][1]:
+            found.append("challenge: a pair must name two different chosen questions")
+    return found
+
+
+def validator(audited, chosen):
+    """validate(result) for complete_json: a ValueError means malformed, which gets one retry. Its message lists every
+    problem found, for every question, joined with "; ".
+
+    The reply matches the schema (which makes every named part present); every audited id appears once; each part has
+    only its own criteria (one left out counts as unsure) and a grade that is a whole number 1-10; the resolution agrees with
+    code's comparison; a choice question has options_as_a_set and one entry per option, any other question's are ignored;
+    a pair names two different chosen ids. `audited` is [(Cand, comparison)]."""
     by_id = {cand.id: (cand, comparison) for cand, comparison in audited}
     chosen_ids = [cand.id for cand in chosen]
     schema = reply_schema(list(by_id), chosen_ids)
@@ -253,52 +328,27 @@ def validator(audited, chosen):
     def validate(result):
         issues = gschema.check(result, schema)
         if issues:
-            raise ValueError("; ".join(issue.message for issue in issues[:3]))
+            raise ValueError("; ".join(issue.message for issue in issues))
+        found = []
         seen = [q["id"] for q in result["questions"]]
         unknown = [i for i in dict.fromkeys(seen) if i not in by_id]
         if unknown:
-            raise ValueError(f"{', '.join(unknown)} wasn't sent to be audited")
+            found.append(f"{', '.join(unknown)} wasn't sent to be audited")
         repeated = sorted({i for i in seen if seen.count(i) > 1})
         if repeated:
-            raise ValueError(f"{', '.join(repeated)} audited twice")
+            found.append(f"{', '.join(repeated)} audited twice")
         missing = [i for i in by_id if i not in seen]
         if missing:
-            raise ValueError(f"{', '.join(missing)} not audited")
+            found.append(f"{', '.join(missing)} not audited")
         for question in result["questions"]:
-            cand, comparison = by_id[question["id"]]
-            problem = question_problem(question, cand, comparison)
-            if problem:
-                raise ValueError(f"{cand.id}: {problem}")
-        problem = parts_problem(result["challenge"]["parts"], list(criteria.CHALLENGE_PARTS), "choice")
-        if problem:
-            raise ValueError(f"challenge: {problem}")
-        for pair in result["challenge"]["pairs"]:
-            if len(pair["ids"]) != 2 or pair["ids"][0] == pair["ids"][1]:
-                raise ValueError("a pair must name two different chosen questions")
+            if question["id"] in by_id:
+                cand, comparison = by_id[question["id"]]
+                found += [f"{cand.id}: {problem}" for problem in question_problems(question, cand, comparison)]
+        found += challenge_problems(result["challenge"])
+        if found:
+            raise ValueError("; ".join(found))
 
     return validate
-
-
-def question_problem(question, cand, comparison):
-    """Why one audited question's entry is wrong, "" when it is right."""
-    problem = resolution_problem(comparison, question["resolution"])
-    if problem:
-        return problem
-    problem = parts_problem(question["parts"], criteria.required_parts(cand.answer_type), cand.answer_type)
-    if problem:
-        return problem
-    options = question["options"]
-    if cand.answer_type != "choice":
-        return "a question that isn't multiple choice has no options to grade" if options else ""
-    count = len(cand.question["choices"])
-    if sorted(o["option"] for o in options) != list(range(count)):
-        return f"options must have one entry for each option, numbered 0 to {count - 1}"
-    for option in options:
-        right = option["option"] == cand.question["answer"]
-        problem = parts_problem(option["parts"], list(criteria.OPTION_PARTS), cand.answer_type, right=right)
-        if problem:
-            return f"option {option['option']}: {problem}"
-    return ""
 
 
 # --- The call -------------------------------------------------------------------------------------------------
@@ -308,8 +358,9 @@ def question_problem(question, cand, comparison):
 class AuditResult:
     ok: bool
     error: str = ""  # the short code when it failed
-    reply: dict = field(default_factory=dict)  # the validated reply, as the model wrote it (verdict.py reads it)
+    reply: dict = field(default_factory=dict)  # the validated reply, converted by internal() (verdict.py reads it)
     payload: dict = field(default_factory=dict)  # what was sent, for the report
+    reply_excerpt: str = ""  # when the call failed validation after its retry: the last reply, cut short (never kept for a call that worked)
 
 
 def run(card, plan, cands, audited, chosen, entries, challenge_signals=(), *, challenge=None, eval_run=None):
@@ -317,21 +368,30 @@ def run(card, plan, cands, audited, chosen, entries, challenge_signals=(), *, ch
     failed call is `ok=False` with its code, and those questions are then "not evaluated" (§6.5).
 
     `entries` is pass A's entries by id; every audited candidate needs one."""
-    sent = {}
+    sent, last = {}, {}
     try:
         sent = payload(card, plan, cands, audited, chosen, entries, challenge_signals)
+        check = validator([(c, entries[c.id]["comparison"]) for c in audited], chosen)
+
+        def validate(result):
+            last["reply"] = result  # the reply of the latest attempt that reached the validator
+            check(result)
+
         result = llm.complete_json(
             STAGE,
             llm.load_prompt(settings.LLM_STAGES[STAGE]["prompt"]),
             sent,
             reply_schema([c.id for c in audited], [c.id for c in chosen]),
-            validate=validator([(c, entries[c.id]["comparison"]) for c in audited], chosen),
+            validate=validate,
             challenge=challenge,
             eval_run=eval_run,
         )
-        return AuditResult(ok=True, reply=result, payload=sent)
+        return AuditResult(ok=True, reply=internal(result, {c.id: c.answer_type for c in audited}), payload=sent)
     except llm.LLMError as error:
-        return AuditResult(ok=False, error=str(error), payload=sent)
+        # Only a failure of the validator (its message starts "invalid:") has a reply worth keeping: a timeout or a cut-off
+        # reply has none, and `last` may be the first attempt's.
+        kept = solve.excerpt(last["reply"]) if "reply" in last and str(error).startswith("invalid:") else ""
+        return AuditResult(ok=False, error=str(error), payload=sent, reply_excerpt=kept)
     except Exception as exc:
         if not safety.net_on():
             raise
