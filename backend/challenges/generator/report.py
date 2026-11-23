@@ -173,8 +173,9 @@ def has_evidence(part):
 
 
 def drops_on_grade_alone(run, graded):
-    """Questions, and the challenge, dropped where no part that set the overall had that evidence: the model's
-    grade was below what its own checks allow (a grade under its band is kept and can drop: criteria.grade_part)."""
+    """Questions, and the challenge, dropped where no part that set the overall had that evidence. Kept as an
+    invariant: it should always be 0, because a grade of 1 or 2 needs a verified core "no" or a cap code applied
+    (criteria.grade_part raises a bare low grade to NO_EVIDENCE_FLOOR). Anything else is a bug."""
     found = sum(1 for v in graded if verdict.is_dropped(v) and not any(has_evidence(part_named(v, name)) for name in v["set_by"]))
     challenge = run.challenge
     grade = challenge.get("grade")
@@ -207,6 +208,7 @@ def counts(run, candidates, calls):
         "drops_on_grade_alone": drops_on_grade_alone(run, graded),
         "drops_by_part": dict(Counter(part_name(name) for v in graded if verdict.is_dropped(v) for name in v["set_by"])),
         "grades_lower_than_their_checks": sum("lower than its checks" in part["flags"] for part in all_parts),
+        "grades_raised_for_lack_of_evidence": sum(any(f.startswith("raised from") for f in part["flags"]) for part in all_parts),
         "grades_above_their_band_capped": sum(part["given"] > part["band"][1] for part in all_parts),
         "grades_capped_by_a_rule": sum(bool(part["capped_by"]) for part in all_parts),
         "unverified_quotes": unverified,

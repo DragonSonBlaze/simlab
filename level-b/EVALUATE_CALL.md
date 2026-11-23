@@ -31,7 +31,7 @@ At most one pass A call and two pass B calls per run.
 2. **Pass B checks everything with the key in front of it,** and treats the generator's reasoning as claims to check against the card, never as evidence for a higher grade.
 3. **Both explain before they decide:** facts and working before the answer; checks, then reason, then grade.
 4. **Their output is LLM output.** Code checks every field, and every "no" needs a real quote: one code finds in the question, the challenge or the card.
-5. **The model grades; code decides.** Code computes every overall, drop and pick from the checks, the comparison and the thresholds, never from the model's prose. A question is dropped only on a verified core "no", a cap code applied from the blind comparison and the resolution, or a grade the model itself gave below what its own checks allow (kept, because lower is the safe direction, flagged "lower than its checks" and counted in the report as `drops_on_grade_alone`). The challenge parts have no core criteria, so a challenge is dropped on its grade only when the model graded it that low itself, or on empty slots, or with no question left. Every threshold is in one settings dict (`DECISIONS.md` D.1), recorded with every run.
+5. **The model grades; code decides.** Code computes every overall, drop and pick from the checks, the comparison and the thresholds, never from the model's prose. A question is dropped only on a verified core "no" or a cap code applied from the blind comparison and the resolution: never on the model's bare number. A grade below what its own checks allow is kept and flagged "lower than its checks", but never below 3 unless its band is 1–2 (2026-11-23; the report counts `grades_raised_for_lack_of_evidence`, and `drops_on_grade_alone` must stay 0). A challenge is dropped on a verified core "no" on `fits_the_sim` (its two criteria are core since 2026-11-23), on empty slots, or with no question left. Every threshold is in one settings dict (`DECISIONS.md` D.1), recorded with every run.
 
 ---
 
@@ -194,7 +194,7 @@ A validator error (a missing part, a criterion that isn't the part's own, a grad
 | `feedback` (per option) | choice | correct_physics*, no_giveaway* (wrong options only), names_the_idea, says_what_to_try |
 | `options_as_a_set` | choice | alike_in_form, no_overlap, covers_common_wrong_ideas |
 | `builds` | challenge | each_uses_what_came_before, storyline_holds |
-| `fits_the_sim` | challenge | story_belongs_to_this_sim, every_question_belongs_to_this_sim |
+| `fits_the_sim` | challenge | story_belongs_to_this_sim*, every_question_belongs_to_this_sim* (core since 2026-11-23) |
 | `goals_covered` | challenge | every_goal_served |
 
 ### 5.2 Option types
@@ -211,9 +211,9 @@ A validator error (a missing part, a criterion that isn't the part's own, a grad
 | a core criterion unsure, or a core no without a verified quote | 3–4 |
 | a core criterion no with a verified quote | 1–2 |
 
-- **A grade above its band is capped at the band's top.** A grade below its band is kept (the safe direction) and flagged "lower than its checks".
+- **A grade above its band is capped at the band's top.** A grade below its band is kept and flagged "lower than its checks", **but never below 3 unless the band is 1–2:** a grade that would drop a question needs a verified core "no" behind it (DECISIONS D.2, evidence before a drop). A bare 1 or 2 is raised to 3 and flagged "raised from … to 3".
 - **A quote is verified** when `folding.fold_quote` finds it in that question's text, in the challenge's text or on the card. An unverified core "no" counts as unsure. A criterion the reply left out counts as unsure too.
-- A part with no core criteria (`sim_needed`, `value`, `options_as_a_set`, the challenge parts) is banded by its other criteria alone.
+- A part with no core criteria (`sim_needed`, `value`, `options_as_a_set`, `builds`, `goals_covered`) is banded by its other criteria alone, so it can never go under 5 on its checks, nor under 3 at all.
 
 ---
 

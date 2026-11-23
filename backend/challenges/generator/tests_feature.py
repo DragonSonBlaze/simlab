@@ -354,28 +354,34 @@ class Holes(FeatureBase):
         self.assertEqual(value["band"], [7, 8], "one non-core criterion unsure")
         self.assertTrue([c for c in value["checks"] if c["criterion"] == "idea_is_new"][0]["missing"])
 
-    def test_documents_current_behaviour_a_grade_below_its_band_drops_without_evidence(self):
+    def test_a_grade_below_its_band_is_raised_not_dropped_without_evidence(self):
+        """Was a documented hole (b2f): a bare 1 dropped the question. Since 2026-11-23 a grade of 1 or 2 needs a
+        verified core no or a code cap (D.2), so the question is kept as Review, flagged, and no twin is audited."""
         def edit(payload, honest):
-            if honest["questions"][0]["id"] == "c1":  # not the twin's call
+            if honest["questions"][0]["id"] == "c1":
                 next(p for p in honest["questions"][0]["parts"] if p["part"] == "question")["grade"] = 1  # every check is yes
             return honest
 
         self.fake.edits["evaluate_audit"] = edit
         made = self.report()
         c1 = made["candidates"][0]
-        self.assertEqual((c1["status"], c1["pass_b"]["overall"]), ("dropped", 1))
-        self.assertEqual(c1["pass_b"]["parts"]["question"]["flags"], ["lower than its checks"])
-        self.assertEqual(made["counts"]["drops_on_grade_alone"], 1)
+        self.assertEqual((c1["status"], c1["pass_b"]["overall"], c1["pass_b"]["display"]), ("kept", 3, "Review"))
+        flags = c1["pass_b"]["parts"]["question"]["flags"]
+        self.assertEqual(flags[0], "lower than its checks")
+        self.assertTrue(flags[1].startswith("raised from 1 to 3"))
+        self.assertEqual(len(self.fake.calls_of("evaluate_audit")), 1, "no twin: nothing was dropped")
+        self.assertEqual((made["counts"]["drops_on_grade_alone"], made["counts"]["grades_raised_for_lack_of_evidence"]), (0, 1))
 
-    def test_documents_current_behaviour_the_challenge_drops_on_the_models_grade_alone(self):
+    def test_the_challenge_isnt_dropped_on_the_models_grade_alone(self):
         def edit(payload, honest):
-            honest["challenge"]["parts"][0]["grade"] = 2  # every check is yes; no challenge criterion is core
+            honest["challenge"]["parts"][0]["grade"] = 2  # builds, every check yes
             return honest
 
         self.fake.edits["evaluate_audit"] = edit
         made = self.report()
-        self.assertEqual((made["challenge"]["dropped"], made["challenge"]["parts"]["builds"]["band"]), (True, [9, 10]))
-        self.assertEqual(made["counts"]["drops_on_grade_alone"], 1)
+        builds = made["challenge"]["parts"]["builds"]
+        self.assertEqual((made["challenge"]["dropped"], builds["band"], builds["grade"]), (False, [9, 10], 3))
+        self.assertEqual(made["counts"]["drops_on_grade_alone"], 0)
 
 
 class F9TheAuthorPayloadFromARun(FeatureBase):

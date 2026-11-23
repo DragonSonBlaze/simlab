@@ -30,7 +30,9 @@ class TheCriteriaTests(SimpleTestCase):
         self.assertEqual(self.core("question"), ["one_task", "one_defensible_answer", "nothing_missing"])
         self.assertEqual(self.core("option"), ["is_what_it_claims"])
         self.assertEqual(self.core("feedback"), ["correct_physics", "no_giveaway"])
-        for part in ("sim_needed", "value", "options_as_a_set", "builds", "fits_the_sim", "goals_covered"):
+        # Core since 2026-11-23, so the challenge's drop rule can rest on evidence (D.2)
+        self.assertEqual(self.core("fits_the_sim"), ["story_belongs_to_this_sim", "every_question_belongs_to_this_sim"])
+        for part in ("sim_needed", "value", "options_as_a_set", "builds", "goals_covered"):
             self.assertEqual(self.core(part), [], part)
 
     def test_written_questions_have_the_written_answer_criteria(self):
@@ -148,6 +150,28 @@ class TheBandsTests(SimpleTestCase):
         self.assertTrue(banded.lower_than_checks)
         self.assertFalse(banded.capped)
 
+    def test_a_bare_1_or_2_is_raised_to_3_without_evidence(self):
+        """D.2, evidence before a drop: a grade that would drop the question needs a verified core no behind it."""
+        for grade in (1, 2):
+            banded = self.band(grade=grade)  # every check yes: band 9-10
+            self.assertEqual((banded.given, banded.grade), (grade, 3))
+            self.assertTrue(banded.raised)
+            self.assertIn("lower than its checks", banded.flags)
+            self.assertTrue(any(f.startswith(f"raised from {grade} to 3") for f in banded.flags))
+        doubtful = self.band(grade=2, one_task=(UNSURE, ""))  # band 3-4: a core doubt is not evidence
+        self.assertEqual((doubtful.band, doubtful.grade), ((3, 4), 3))
+
+    def test_a_verified_core_no_can_still_be_graded_1_or_2(self):
+        for grade in (1, 2):
+            banded = self.band(grade=grade, one_task=(NO, FOUND))
+            self.assertEqual((banded.band, banded.grade), ((1, 2), grade))
+            self.assertFalse(banded.raised)
+
+    def test_the_floor_stays_above_drop_below(self):
+        from django.conf import settings
+
+        self.assertGreater(criteria.NO_EVIDENCE_FLOOR, settings.GENERATOR_EVALUATOR["drop_below"])
+
     def test_a_grade_inside_its_band_has_no_flag(self):
         banded = self.band(grade=7, basic_level=(NO, ""))
         self.assertEqual((banded.grade, banded.flags), (7, []))
@@ -182,7 +206,8 @@ class TheBandsTests(SimpleTestCase):
         for checks in (None, "x", [None], [{}], [{"criterion": "one_task", "met": "maybe", "quote": 5}]):
             banded = grade_part(rows, checks, 7, self.verify)
             self.assertEqual(banded.band, (3, 4))
-        self.assertEqual(grade_part(rows, [], "x", self.verify).grade, 1)
+        odd = grade_part(rows, [], "x", self.verify)  # a grade that isn't a number counts as 1, then the floor applies
+        self.assertEqual((odd.given, odd.grade), (1, 3))
 
 
 class TheTypeRulesTests(SimpleTestCase):

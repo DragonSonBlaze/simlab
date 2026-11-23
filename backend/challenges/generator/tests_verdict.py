@@ -300,8 +300,21 @@ class TheOverallTests(VerdictBase):
         self.assertEqual((result["overall"], result["display"]), (6, "Review"))
 
     def test_exactly_2_is_dropped_and_exactly_3_is_kept(self):
-        self.assertEqual(self.graded(answer=2)["display"], "Dropped")
-        self.assertEqual(self.graded(answer=3)["display"], "Review")
+        """A 2 needs evidence (D.2): a verified core no. A 3 is the top of nothing worse than a core doubt."""
+        item = self.question(self.choice)
+        self.check(self.part(item, "answer"), "key_follows_from_card", "no", self.quote_of(self.choice))
+        self.part(item, "answer")["grade"] = 2
+        self.assertEqual(self.judge(self.choice, item)["display"], "Dropped")
+        item = self.question(self.choice)
+        self.check(self.part(item, "answer"), "key_follows_from_card", "unsure")
+        self.part(item, "answer")["grade"] = 3
+        self.assertEqual(self.judge(self.choice, item)["display"], "Review")
+
+    def test_a_bare_2_without_evidence_is_raised_to_3_and_kept(self):
+        """Every check yes, grade 2: the model's number alone can't drop a question (D.2, evidence before a drop)."""
+        result = self.graded(answer=2)
+        self.assertEqual((result["overall"], result["display"]), (3, "Review"))
+        self.assertTrue(any(f.startswith("raised from 2 to 3") for f in result["parts"]["answer"]["flags"]))
 
     def test_7_is_review_and_8_is_strong(self):
         self.assertEqual(self.graded(answer=7)["display"], "Review")
@@ -329,6 +342,7 @@ class TheOverallTests(VerdictBase):
 
     def test_a_low_confidence_doesnt_rescue_a_drop(self):
         item = self.question(self.choice)
+        self.check(self.part(item, "answer"), "key_follows_from_card", "no", self.quote_of(self.choice))
         self.part(item, "answer")["grade"] = 2
         self.part(item, "answer")["confidence"] = "low"
         self.assertEqual(self.judge(self.choice, item)["display"], "Dropped")
@@ -402,9 +416,14 @@ class TheChallengeTests(VerdictBase):
             result = self.challenge(lambda r: self.cpart(r, name).update(grade=6))
             self.assertEqual((result["grade"], result["set_by"]), (6, [name]), name)
 
-    def test_the_challenge_parts_are_banded_by_their_other_criteria_alone(self):
+    def test_fits_the_sim_is_core_and_the_other_challenge_parts_are_banded_by_their_criteria(self):
+        """fits_the_sim's criteria are core (2026-11-23): an unverified no is a doubt (3-4); a verified one breaks the challenge."""
         result = self.challenge(lambda r: self.cpart(r, "fits_the_sim")["checks"][0].update(met="no", quote=""))
-        self.assertEqual((result["parts"]["fits_the_sim"]["band"], result["parts"]["fits_the_sim"]["grade"]), ([7, 8], 8))
+        self.assertEqual((result["parts"]["fits_the_sim"]["band"], result["parts"]["fits_the_sim"]["grade"]), ([3, 4], 4))
+        statement = " ".join(self.reply_["statement"].split()[:5])  # words code finds in the challenge's own text
+        result = self.challenge(lambda r: self.cpart(r, "fits_the_sim")["checks"][0].update(met="no", quote=statement))
+        self.assertEqual((result["parts"]["fits_the_sim"]["band"], result["parts"]["fits_the_sim"]["grade"]), ([1, 2], 2))
+        self.assertEqual(result["grade"], 2)
         result = self.challenge(lambda r: [c.update(met="unsure") for c in self.cpart(r, "builds")["checks"]])
         self.assertEqual(result["parts"]["builds"]["grade"], 6)
 

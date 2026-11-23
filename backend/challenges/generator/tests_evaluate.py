@@ -239,12 +239,27 @@ class TheChallengeTests(EvaluateBase):
 
         self.fake.edits["evaluate_audit"] = edit
 
-    def test_a_challenge_grade_under_2_5_drops_it(self):
+    def test_a_challenge_grade_under_2_5_with_evidence_drops_it(self):
+        """A verified core no on fits_the_sim (words code finds in the challenge's statement) and a 2 drop the challenge."""
+        statement = " ".join(self.reply_["statement"].split()[:5])
+
+        def edit(payload, honest):
+            part = next(p for p in honest["challenge"]["parts"] if p["part"] == "fits_the_sim")
+            part["checks"][0].update(met="no", quote=statement)
+            part["grade"] = 2
+            return honest
+
+        self.fake.edits["evaluate_audit"] = edit
+        run = self.run_evaluator()
+        self.assertEqual((run.challenge["dropped"], run.challenge["display"], run.challenge["set_by"]), (True, "Dropped", ["fits_the_sim"]))
+        self.assertIn("its grade, 2, is under 2.5", run.challenge["reasons"][0])
+
+    def test_a_bare_challenge_grade_of_2_is_raised_to_3_and_kept(self):
+        """Every check yes, grade 2: the model's number alone can't drop the challenge (D.2, evidence before a drop)."""
         for name in ("builds", "fits_the_sim", "goals_covered"):
             self.challenge_grade(name, 2)
             run = self.run_evaluator()
-            self.assertEqual((run.challenge["dropped"], run.challenge["display"], run.challenge["set_by"]), (True, "Dropped", [name]), name)
-            self.assertIn("its grade, 2, is under 2.5", run.challenge["reasons"][0])
+            self.assertEqual((run.challenge["dropped"], run.challenge["display"], run.challenge["grade"]), (False, "Kept", 3), name)
             self.fake.calls.clear()
 
     def test_a_challenge_grade_of_3_is_kept(self):

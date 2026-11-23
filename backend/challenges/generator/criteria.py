@@ -67,7 +67,9 @@ CRITERIA = {
         ("says_what_to_try", False),
     ),
     "builds": (("each_uses_what_came_before", False), ("storyline_holds", False)),
-    "fits_the_sim": (("story_belongs_to_this_sim", False), ("every_question_belongs_to_this_sim", False)),
+    # Core (Max's "same for challenge" drop rule, 2026-11-23): a challenge whose story or a question isn't about this sim
+    # is broken. Without a core criterion a challenge could only be dropped on the model's bare grade, which D.2 forbids.
+    "fits_the_sim": (("story_belongs_to_this_sim", True), ("every_question_belongs_to_this_sim", True)),
     "goals_covered": (("every_goal_served", False),),
 }
 
@@ -161,6 +163,10 @@ BAND_ONE_OTHER = (7, 8)
 BAND_SEVERAL_OTHERS = (5, 6)
 BAND_CORE_DOUBT = (3, 4)
 BAND_CORE_NO = (1, 2)
+# The lowest grade a part can have without evidence (D.2, evidence before a drop). drop_below is 2.5, so a grade of 1
+# or 2 drops; only a verified core "no" (band 1-2) or a cap code applies puts a part there, never the model's bare
+# number. tests_criteria checks this stays above drop_below.
+NO_EVIDENCE_FLOOR = BAND_CORE_DOUBT[0]
 
 
 @dataclass
@@ -181,6 +187,10 @@ class Banded:
     @property
     def lower_than_checks(self):
         return self.given < self.band[0]
+
+    @property
+    def raised(self):
+        return self.grade > self.given
 
 
 def count_as(met, quote, core, verify):
@@ -227,8 +237,9 @@ def band_checks(rows, checks, verify):
 
 
 def grade_part(rows, checks, grade, verify):
-    """The grade pass B gave, kept inside the band its checks allow: a grade above the band is capped at its top;
-    a grade below it is kept (the safe direction) and flagged "lower than its checks"."""
+    """The grade pass B gave, kept inside the band its checks allow: a grade above the band is capped at its top; a
+    grade below it is kept and flagged "lower than its checks", but never below NO_EVIDENCE_FLOOR unless the band is
+    1-2: a grade that would drop the question needs a verified core "no" behind it (D.2), not the model's bare number."""
     band, rule, kept = band_checks(rows, checks, verify)
     given = grade if isinstance(grade, int) and not isinstance(grade, bool) else 1
     given = max(1, min(10, given))
@@ -238,4 +249,7 @@ def grade_part(rows, checks, grade, verify):
         flags.append(f"capped from {given} to {final}: {rule}")
     if given < band[0]:
         flags.append("lower than its checks")
+    if band[0] >= NO_EVIDENCE_FLOOR and final < NO_EVIDENCE_FLOOR:
+        flags.append(f"raised from {final} to {NO_EVIDENCE_FLOOR}: a grade of 1 or 2 needs a verified core no (evidence before a drop)")
+        final = NO_EVIDENCE_FLOOR
     return Banded(band=band, rule=rule, given=given, grade=final, flags=flags, checks=kept)

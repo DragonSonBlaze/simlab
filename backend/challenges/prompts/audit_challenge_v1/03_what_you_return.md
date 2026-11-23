@@ -7,4 +7,4 @@ Parts and their criteria (core ones marked *):
 - question: one_task*, one_defensible_answer*, nothing_missing*, serves_goal, basic_level, and for algebra conventions_stated.
 - value: tests_a_real_idea, wrong_answer_is_diagnostic, idea_is_new.
 - choice only: options_as_a_set: alike_in_form, no_overlap, covers_common_wrong_ideas; per option, option: is_what_it_claims*, plausible, misconception_matches, answers_the_question; feedback: correct_physics*, no_giveaway* (wrong options only), names_the_idea, says_what_to_try.
-- challenge: builds: each_uses_what_came_before, storyline_holds; fits_the_sim: story_belongs_to_this_sim, every_question_belongs_to_this_sim; goals_covered: every_goal_served.
+- challenge: builds: each_uses_what_came_before, storyline_holds; fits_the_sim: story_belongs_to_this_sim*, every_question_belongs_to_this_sim*; goals_covered: every_goal_served.
