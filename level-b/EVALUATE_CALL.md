@@ -113,7 +113,7 @@ A validator error (a missing or repeated id, the wrong answer field) is malforme
 ### 4.1 What it receives
 
 - everything pass A got, with the options in the generator's own order;
-- for each question being audited: the key; the options with their feedback; the goal it serves; for written questions the rubric points and references; for algebra the symbols and the key;
+- for each question being audited: the key; the options with their feedback; the goal it serves; `sim`, the controls it sets (`sim_setup`, `controls_used`), what it observes and what it measures with (pass A never gets these); for written questions the rubric points and references; for algebra the symbols and the key;
 - `generator_claims`: its facts with their card quotes, its scenario, its misconception per option, `why_right`, its derivation;
 - pass A's result for it, and code's `comparison`;
 - the gate's warnings and any injection signals;
@@ -152,7 +152,7 @@ One part shape, reused in arrays, with `part` and `criterion` as enums. Per-part
 | `questions[].id` | enum of the audited ids; each exactly once |
 | `resolution` | comparison `agreed` → `agreed`; `disagreed` or `couldnt_compare` → one of `key_right`, `blind_right`, `both_defensible`, `neither_right`; written (`in_substance`) → any of the five |
 | `parts[]` | required parts each once: `answer`, `sim_can_show_it`, `sim_needed`, `question`, `value`, and for choice `options_as_a_set` |
-| `parts[].checks[]` | each criterion belongs to its part (§5.1), and every required criterion appears exactly once |
+| `parts[].checks[]` | each criterion belongs to its part (§5.1); a criterion of another part is malformed. A missing criterion is tolerated: it's marked `missing` and counts as unsure (flag "… is missing: counts as unsure"); a repeated one counts once |
 | `checks[].quote` | a "no" needs a quote `folding.fold_quote` finds in that question's text (prompt, steps, options, feedback, key, references), the challenge's text or the card; otherwise it counts as unsure (§5.3) |
 | `grade` | a whole number 1–10 (validator) |
 | `confidence` | high, medium or low |
@@ -161,7 +161,7 @@ One part shape, reused in arrays, with `part` and `criterion` as enums. Per-part
 | `challenge.parts[]` | `builds`, `fits_the_sim`, `goals_covered`, each once |
 | `pairs[]` | `ids` two audited ids; `problem` is `gives_away_another` or `same_idea_twice`; `quote` verified as above |
 
-A validator error (a missing part or criterion, a grade of 0 or 11, a resolution inconsistent with the comparison, an id audited twice) is malformed: one retry. The schema passes `schema.strict_problems` for all five sims, at depth 5 or less: reply, question, option, part, check.
+A validator error (a missing part, a criterion that isn't the part's own, a grade of 0 or 11, a resolution inconsistent with the comparison, an id audited twice or missing, bad options) is malformed: one retry. A missing criterion is not malformed (above). The schema passes `schema.strict_problems` for all five sims, at depth 5 or less: reply, question, option, part, check.
 
 ### 4.4 The prompt: `prompts/audit_challenge_v1/`
 
@@ -212,7 +212,7 @@ A validator error (a missing part or criterion, a grade of 0 or 11, a resolution
 | a core criterion no with a verified quote | 1–2 |
 
 - **A grade above its band is capped at the band's top.** A grade below its band is kept (the safe direction) and flagged "lower than its checks".
-- **A quote is verified** when `folding.fold_quote` finds it in that question's text, in the challenge's text or on the card. An unverified core "no" counts as unsure.
+- **A quote is verified** when `folding.fold_quote` finds it in that question's text, in the challenge's text or on the card. An unverified core "no" counts as unsure. A criterion the reply left out counts as unsure too.
 - A part with no core criteria (`sim_needed`, `value`, `options_as_a_set`, the challenge parts) is banded by its other criteria alone.
 
 ---
@@ -229,7 +229,7 @@ For choice and algebra, the comparison is code's; for written, the resolution al
 | disagreed (or written) | key_right | at most `disagreed_key_right_cap` (6), flagged "the blind solve disagreed; check the key" |
 | disagreed (or written) | blind_right or neither_right | at most `sided_with_blind_cap` (2) |
 | disagreed (or written) | both_defensible | answer **and** question at most 2 |
-| couldnt_compare | any | at most `couldnt_compare_cap` (5) |
+| couldnt_compare | any | at most `couldnt_compare_cap` (5), **and** the resolution's own cap above still applies (blind_right or neither_right: 2; both_defensible: answer and question 2) |
 
 ### 6.2 The overall per question
 
@@ -261,8 +261,9 @@ If pass A or pass B fails (a timeout, a rate limit, a reply still malformed afte
 
 - **Per slot:** kept, dropped or empty; the overall and the part that set it.
 - **Per candidate:** the gate results; pass A's answer, facts (verified or not) and the comparison; pass B's resolution and every part (checks, reason, grade as given, grade after caps, confidence, fix); every flag (lower than its checks, unverified quote, held-back text); the option permutation.
-- **The challenge:** its parts, the pairs, kept or dropped and why.
-- **Counts,** which the eval's headlines read: each gate check fired; each comparison and resolution; drops by the part that set them; grades that disagreed with their checks; unverified quotes.
+- **The challenge:** its parts, the pairs, `between` (G17 and G18 on the final chosen set: reported, never acted on), kept or dropped and why; its display is Kept, Dropped or Not evaluated.
+- **The plan:** the gate's plan-level rejects and warnings (`plan.rejects`, `plan.warnings`).
+- **Counts,** which the eval's headlines read: each gate check fired, counted once per candidate and once for the plan; each comparison and resolution; drops by the part that set them; grades that disagreed with their checks; unverified quotes; and per slot: `slots_passed` (kept, graded by pass B, and the challenge not dropped: **the "how many passed" number**), `slots_strong`, `slots_review`, `slots_not_evaluated`, `slots_empty`; and `drops_on_grade_alone` (drops set only by the model's own grade below its checks, with no verified core "no" and no code-made cap).
 - **Versions:** the generator's and both evaluator prompts, the models and their settings, the seed, the example-bank hash and the `GENERATOR_EVALUATOR` thresholds.
 
 ---
@@ -314,10 +315,13 @@ Choices the first draft of this spec didn't settle, made by the build and kept:
 - **The type rules keep the model's own quote:** forcing `is_what_it_claims` to "no" for an `also_correct` option uses the quote the model gave on that check; if code can't find it, the band is 3–4 (Review), not a drop. A rule on the wrong option type (the key typed `also_correct`, a wrong option typed `key`) is flagged only.
 - **A pair counts only with a verified quote;** an unverified pair is shown but doesn't cap `builds`. A pair naming a question no longer chosen is ignored.
 - **A verified quote** has at least 3 characters, starts and ends on a word boundary and sits inside one text; a challenge part's quote may come from any chosen question's text.
-- **`couldnt_compare` caps the answer at 5 whatever the resolution;** `both_defensible` caps the answer and the question at `sided_with_blind_cap`.
+- **`couldnt_compare` caps the answer at 5, and the resolution's caps still apply on top:** `blind_right` or `neither_right` cap the answer at 2; `both_defensible` caps the answer and the question at `sided_with_blind_cap`.
 - **A written question's drop rests on pass B's resolution alone** (`blind_right` or `neither_right`), which code can't confirm; the report says so.
 - **Pass A's texts** (facts, work, reasons, the written answer, the expression) also go through author policies, so the coverage rule holds for both passes.
 - **The challenge's title, statement and goals** are screened for injection too; a hit is a warning on every audited question.
-- **G17 and G18 don't change the pick** (no automatic swap in v1); only G1, G13 and `INTERNAL` on the plan stop a run before the evaluator.
+- **G17 and G18 don't change the pick** (no automatic swap in v1): they're reported in `challenge.between`. **A plan-level G1, G10, G11, G13 or `INTERNAL` reject stops the run before the evaluator** (`plan_unusable`, no model call): a hidden value or a broken text in the title, statement or goals can't be graded around. Each slot then says why.
 - **The evaluator makes no moderation request;** the runner's one request per run (b5) covers its texts.
+- **A held-back pass A text** (one the output guard stopped) reaches pass B as "" with `"withheld": true` on the object that held it, never as the placeholder.
+- **A run's author payload** comes from `evaluate.author_payload(run)`: the chosen questions in slot order through `convert.challenge_payload`, or None when the challenge is dropped or the plan unusable.
+- **The b2f fix round** (`6a66ef1`…`c9b7e34`), after an end-to-end review: the items above marked plan-level stop, missing criterion, `sim` to pass B, `between`, the slot counts, the "Not evaluated" display, withheld texts, the author payload and the `couldnt_compare` caps; `generator/tests_feature.py` runs the whole pipeline (card → brief → reply → gate → pass A → pick → pass B → twins → report) in 24 cases.
 

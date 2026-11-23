@@ -1,6 +1,6 @@
 # Level (b) design: generating a challenge from a simulation
 
-**Status (2026-11-23): the gate (b1–b1d) and the evaluator arm (b2) are built and tested with fake clients: 541 generator tests, level (a)'s 366 unchanged. No real model call has been made.** Next: Max reads the prompt drafts, then `evaluate_examples` runs for real on his word; then the generation run, wiring call 1, the runner, the editor hand-off and the eval. Each section ends with what's still open, if anything. The open decisions are collected in §14.
+**Status (2026-11-23): the gate (b1–b1d) and the evaluator arm (b2) are built and tested with fake clients: 568 generator tests, level (a)'s 366 unchanged. No real model call has been made.** Next: Max reads the prompt drafts, then `evaluate_examples` runs for real on his word; then the generation run, wiring call 1, the runner, the editor hand-off and the eval. Each section ends with what's still open, if anything. The open decisions are collected in §14.
 
 The task (aiPlato's README): the author picks a simulation, optionally with a topic or a problem PDF; the system generates the challenge from the sim card (statement, learning goals, questions, set-up steps and answer keys); the author reviews and edits it before students see it; it works for any simulation with a sim card, without code changes. Check that every answer is correct and that the simulation can show every scenario, say how, and say how many problems passed. Grade the answers.
 
@@ -173,7 +173,7 @@ Plus one moderation request per run, over all the text the model wrote (fail clo
 
 ### Step 5 (code): pick, then store
 
-**Built in b2 (`generator/evaluate.py`, `report.py`).** Per slot, the candidates that passed the gate are ranked: pass A agreed with the key, then more of pass A's three reports "yes", then fewer gate warnings, then candidate order. Pass B audits every slot's leader in one call. A dropped leader's twin is audited in one more call (all such twins together, with the challenge re-graded for the new set), so a run makes at most one pass A and two pass B calls. **A slot whose candidates were all rejected or dropped stays empty, with the reasons: nothing broken reaches the author's form. This replaces D5.** The challenge is dropped when its grade is under 2.5, more than half its slots are empty, or no question is left; the author can generate again. The report (`EVALUATE_CALL.md` §7) is the "how I checked" the README asks for, per challenge, and its counts are what the eval reads.
+**Built in b2 (`generator/evaluate.py`, `report.py`).** Per slot, the candidates that passed the gate are ranked: pass A agreed with the key, then more of pass A's three reports "yes", then fewer gate warnings, then candidate order. Pass B audits every slot's leader in one call. A dropped leader's twin is audited in one more call (all such twins together, with the challenge re-graded for the new set), so a run makes at most one pass A and two pass B calls. **A slot whose candidates were all rejected or dropped stays empty, with the reasons: nothing broken reaches the author's form. This replaces D5.** The challenge is dropped when its grade is under 2.5, more than half its slots are empty, or no question is left; the author can generate again. A hidden value or a broken text in the plan (title, statement, goals: a G10 or G11 reject) stops the run before the evaluator, with no model call. The report (`EVALUATE_CALL.md` §7) is the "how I checked" the README asks for, per challenge; its `slots_passed` count is the "how many passed" number, and `evaluate.author_payload(run)` turns a kept challenge into the editor's form. `generator/tests_feature.py` runs the whole pipeline end to end with fake model replies (24 cases).
 
 ### Step 6 (author): review in the level (a) editor, then Save
 
@@ -311,7 +311,7 @@ About 5 cents and one to one and a half minutes per challenge on mini; about 7×
 | b1 | Pure code: the brief, call 1's reply schema, the converters, the gate G1–G18, the validator table, the seeded-defect tests | no | built (`726a467`, `a1b2c09`) |
 | b1c | Every known failure exits gracefully; quote tolerance; the permanent crash test | no | built (`2f47e2d`) |
 | b1d | The gate tightened (Prompt 1: G4, G6, G7, G8, G10, G11, G16, the length cue, the Wave example) | no | built (`ed60d71`…`107ad8e`) |
-| b2 | The evaluator: pass A, pass B, verdict, the pick, the report, coverage, the golden regression; `manage.py evaluate_examples` | faked in tests | built (`2a117c2`, `f5a3bae`…`4b0e463`) |
+| b2 | The evaluator: pass A, pass B, verdict, the pick, the report, coverage, the golden regression; `manage.py evaluate_examples`; then an end-to-end review's fix round (b2f) and the feature tests | faked in tests | built (`2a117c2`, `f5a3bae`…`4b0e463`, `6a66ef1`…`c9b7e34`) |
 | b3 | `GenerationRun`, the `LLMCall` link, migration | no | next |
 | b4 | Call 1 wired: the request with `generate_challenge_v1` | faked in tests | next |
 | b5 | Runner and API; the runner wraps the whole run, so any error (including the database) marks it failed with a reason | faked in tests | next |
