@@ -311,7 +311,7 @@ About 5 cents and one to one and a half minutes per challenge on mini; about 7×
 | b1 | Pure code: the brief, call 1's reply schema, the converters, the gate G1–G18, the validator table, the seeded-defect tests | no | built (`726a467`, `a1b2c09`) |
 | b1c | Every known failure exits gracefully; quote tolerance; the permanent crash test | no | built (`2f47e2d`) |
 | b1d | The gate tightened (Prompt 1: G4, G6, G7, G8, G10, G11, G16, the length cue, the Wave example) | no | built (`ed60d71`…`107ad8e`) |
-| b2 | The evaluator: pass A, pass B, verdict, the pick, the report, coverage, the golden regression; `manage.py evaluate_examples`; then an end-to-end review's fix round (b2f) and the feature tests | faked in tests | built (`2a117c2`, `f5a3bae`…`4b0e463`, `6a66ef1`…`c9b7e34`) |
+| b2 | The evaluator: pass A, pass B, verdict, the pick, the report, coverage, the golden regression; `manage.py evaluate_examples`; then an end-to-end review's fix round (b2f) and the feature tests; then b2g, no drop without evidence and `fits_the_sim` core (DECISIONS D.2) | faked in tests | built (`2a117c2`, `f5a3bae`…`4b0e463`, `6a66ef1`…`c9b7e34`, `299f272`) |
 | b3 | `GenerationRun`, the `LLMCall` link, migration | no | next |
 | b4 | Call 1 wired: the request with `generate_challenge_v1` | faked in tests | next |
 | b5 | Runner and API; the runner wraps the whole run, so any error (including the database) marks it failed with a reason | faked in tests | next |
