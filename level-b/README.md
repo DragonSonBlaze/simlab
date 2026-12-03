@@ -1,12 +1,12 @@
 # SimLab level (b): generate a challenge from a simulation
 
-This branch, `level-b`, is my work on level (b). My level (a) submission is on `submission-manav`, unchanged, and can be reviewed without reading anything here. Level (b) *reads* level (a)'s code as a library (validation, the save checks, the LaTeX reader, the output guard, the LLM layer, `grade()`) and changes none of its behaviour. Level (c) isn't attempted: the task calls it a stretch.
+This is level (b) of SimLab: an author picks a simulation, and AI drafts a challenge from its sim card. Level (b) reuses level (a)'s code as a library (validation, the save checks, the LaTeX reader, the output guard, the LLM layer, `grade()`) and changes none of its behaviour. Level (a) alone is on the `submission-manav` branch. Level (c), generating the simulation from a problem, isn't attempted. For setup and the big picture, see the [root README](../README.md).
 
-## In short, honestly
+## In short
 
 **An author can generate a challenge with AI, in a basic form.** On the author list, **Generate with AI** asks for a simulation and an optional topic; about a minute later the challenge opens in the level (a) editor, **unsaved**, with a note saying how many of its questions passed the checks. The author reviews it and presses Save as usual; nothing reaches students before that. Behind the button: one generating call, the 18 code checks, the two-pass evaluator and code that decides keep or drop.
 
-**What it is and isn't, yet:** it has been run for real (2026-11-23, Faraday: 2 of 3 questions passed, the third slot empty because the code checks rejected both its versions; see "The real runs"), and I've checked it in the browser: the button generates a challenge and the editor opens it, unsaved, with its summary. The evaluator has been run on my 15 hand-written examples (15 of 15 kept). There's no eval over many generated challenges yet, so no "x of N generated questions passed" figure beyond that one try; the generation runs synchronously (no stored run, no background job); and the "what was checked" panel in the editor is a one-line note, not the full report.
+**Where it stands:** it has been run for real (2026-11-23, Faraday: 2 of 3 questions passed, the third slot empty because the code checks rejected both its versions; see "The real runs"), and checked in the browser: the button generates a challenge and the editor opens it, unsaved, with its summary. The evaluator has been run on 15 hand-written examples (15 of 15 kept). There's no eval over many generated challenges yet, so no "x of N generated questions passed" figure beyond that one try; the generation runs synchronously (no stored run, no background job); and the "what was checked" panel in the editor is a one-line note, not the full report.
 
 ## Status
 
@@ -91,16 +91,16 @@ flowchart TD
 
 **Run 1 (2026-11-23), the evaluator on the 5 example activities:** 15 calls, about $0.24.
 - Pass A, blind, answered all 15 questions; it matched every choice and algebra key (10 of 10), and the 5 written ones went to pass B to compare in substance.
-- Pass B failed on all 10 calls: its format was a free list of parts, so the model left most of them out; my validator rejected every reply, and every question ended "not evaluated" (failing closed, as designed: nothing was kept or dropped wrongly).
+- Pass B failed on all 10 calls: its format was a free list of parts, so the model left most of them out; the validator rejected every reply, and every question ended "not evaluated" (failing closed, as designed: nothing was kept or dropped wrongly).
 - The fix: every part is now a named, required field, so strict mode won't let the model skip one.
 
 **Run 2 (2026-11-23), after making every part a named, required field:** 15 calls, about $0.33.
 - Pass A again answered all 15 questions (5 of 5 calls); OpenAI accepted pass B's larger format under strict mode (112 properties, checked live first).
-- Every pass B reply now had every part, so the format fix worked. My validator still rejected all 10, for a narrower reason: the model put some criteria in the wrong part (written-answer criteria on an algebra question; "no giveaway" on the right option's feedback; one part's criterion inside another's).
+- Every pass B reply now had every part, so the format fix worked. The validator still rejected all 10, for a narrower reason: the model put some criteria in the wrong part (written-answer criteria on an algebra question; "no giveaway" on the right option's feedback; one part's criterion inside another's).
 - The fix: a criterion in the wrong part is ignored and flagged (it can't affect a grade, since only a part's own criteria count), and the prompt now says which criteria each part checks.
 
 **Run 3 (2026-11-23), after that fix: it works.** 10 calls (one pass A and one pass B per example), no failure, no retry, about $0.18; pass A 5–7 s and pass B 15–17 s per call.
-- **All 15 example questions were graded and kept: 15 of 15 passed** (`slots_passed`). These are my hand-written examples, not AI-generated questions: the run shows the evaluator works, not yet how good the generator is. 10 are Strong (9–10) and 5 are Review (4). All 5 challenges were kept, each graded 10 for how its questions build, fit the sim and cover the goals.
+- **All 15 example questions were graded and kept: 15 of 15 passed** (`slots_passed`). These are hand-written examples, not AI-generated questions: the run shows the evaluator works, not yet how good the generator is. 10 are Strong (9–10) and 5 are Review (4). All 5 challenges were kept, each graded 10 for how its questions build, fit the sim and cover the goals.
 - **Every key was confirmed by two independent routes:** pass A, blind, matched all 10 choice and algebra keys, and pass B agreed with every key, including the 5 written questions in substance. No disagreement, nothing it couldn't compare.
 - **All 5 Reviews come from the model skipping checks, not from a flaw it found.**
   - In 3 algebra questions it used the written-question criteria for the answer, even though the prompt says not to. Code ignored those, so the real ones counted as missing, which means "unsure", which means a 4.
@@ -120,7 +120,7 @@ flowchart TD
 
 ## Run it
 
-From `backend/`, with the containers up (setup as in the root README):
+From `backend/`, with the containers up (setup is in the [root README](../README.md)):
 
 ```bash
 docker compose exec api python manage.py test challenges.generator    # level (b)'s tests, no OpenAI call
@@ -131,11 +131,11 @@ docker compose exec api python manage.py evaluate_examples --yes      # the eval
 
 To generate with AI: open http://localhost:5173/author and press **Generate with AI** (about a minute and 5 cents per challenge), or `curl -X POST http://localhost:8000/api/author/generate/ -H 'Content-Type: application/json' -d '{"simulation": 2}'`.
 
-## What I'd most like you to look at
+## Where to look first
 
-- **The evaluator's design** ([`EVALUATE_CALL.md`](EVALUATE_CALL.md)): a blind pass, an audit with the key, and code that keeps every grade inside what its own checklist allows. It's the answer to "check that every answer is correct and that the simulation can show every scenario".
+- **The evaluator's design** ([`EVALUATE_CALL.md`](EVALUATE_CALL.md)): a blind pass, an audit with the key, and code that keeps every grade inside what its own checklist allows. It checks that every answer is correct and that the simulation can show every scenario.
 - **The gate** ([`DESIGN.md`](DESIGN.md) §3 step 3): 18 checks, all code, built from the sim card, so the same code works for any sim with a card.
-- **The examples first** ([`examples/README.md`](examples/README.md)): 15 hand-checked questions that are the few-shot data, the base for tests that break them on purpose, and the reference for copies.
+- **The examples** ([`examples/README.md`](examples/README.md)): 15 hand-checked questions that are the few-shot data, the base for tests that break them on purpose, and the reference for copies.
 - **The tests:** `tests_feature.py` runs the whole pipeline end to end; `tests_seeded_defects.py` breaks every example in 14 ways and checks each is caught; `tests_never_crash.py` breaks every field of a reply in 16 ways.
 
 ## The documents
@@ -146,7 +146,7 @@ To generate with AI: open http://localhost:5173/author and press **Generate with
 | [`GENERATE_CALL.md`](GENERATE_CALL.md) | Call 1 in full: "explain, then decide", what it receives, every field it returns with its code check, the prompt's outline, a worked candidate |
 | [`EVALUATE_CALL.md`](EVALUATE_CALL.md) | Call 2 in full: pass A and pass B, every field and its code check, the criteria and bands, the caps, the overall, the pick, failing closed, the report |
 | [`DECISIONS.md`](DECISIONS.md) | The evaluator's thresholds, its scale, and the definitions of a good question, a wrong option and good feedback |
-| [`ASSUMPTIONS.md`](ASSUMPTIONS.md) | Where the task left a choice open, what I assumed, and the known limits |
+| [`ASSUMPTIONS.md`](ASSUMPTIONS.md) | Where the brief left a choice open, what I assumed, and the known limits |
 | [`RESEARCH.md`](RESEARCH.md) | What I studied and what I took from it |
 | [`FUTURE_SCOPE.md`](FUTURE_SCOPE.md) | What I would build next, and how |
 | [`examples/README.md`](examples/README.md) | The example bank's format and how it was checked; the files are in [`backend/challenges/generator/examples/`](../backend/challenges/generator/examples/) |
